@@ -1017,7 +1017,7 @@ function card(it, style = 'poster', opts = {}) {
   if (style === 'landscape' && ud.position > 0 && it.runtime_sec) art.append(h('div.prog', null, h('i', { style: { width: Math.min(100, ud.position / it.runtime_sec * 100) + '%' } })));
   if (ud.played && it.kind !== 'season') art.append(h('span.tick', { title: T.watched }, icon('check')));
   else if (it.kind === 'series' && it.unplayed_count) art.append(h('span.count', { title: T.unwatchedTitle }, it.unplayed_count));
-  if (it.version_count > 1 && style === 'poster') art.append(h('span.vcount', { title: T.versionsN(it.version_count) }, T.versionsShort(it.version_count)));
+  if (it.version_count > 1 && (style === 'poster' || it.kind === 'episode')) art.append(h('span.vcount', { title: T.versionsN(it.version_count) }, T.versionsShort(it.version_count)));
   const href = '#/item/' + it.id;
   const el = h('div.card.' + style, { tabindex: 0, role: 'link', 'aria-label': it.title, onclick: e => { if (!e.target.closest('.more')) location.hash = opts.playOnClick ? '#/play/' + it.id : href; }, onkeydown: e => { if (e.key === 'Enter') location.hash = opts.playOnClick ? '#/play/' + it.id : href; } },
     art, h('div.cap', null, h('b', null, it.title), h('span', null, itemSub(it)), opts.reason && h('span.why', null, opts.reason)));
@@ -1268,8 +1268,9 @@ async function viewLibrary(libId, q) {
 }
 
 // ===================================================================== item detail
-// the version of a film the profile picked or played last; the detail page opens on it
+// the version of a film (or copy of an episode) the profile picked or played last; the detail page opens on it
 const versionPick = {};
+const versionKey = it => it.kind === 'episode' ? `ep:${it.series_id}:${it.season_num}:${it.episode_num}` : it.imdb_id;
 const chLabel = c => c === 1 ? '1.0' : c === 2 ? '2.0' : c === 6 ? '5.1' : c === 8 ? '7.1' : c > 0 ? c + 'ch' : '';
 const editionLabel = e => (T.editions && T.editions[e]) || e;
 function versionPicker(it, versions) {
@@ -1281,7 +1282,7 @@ function versionPicker(it, versions) {
     const sub = [v.video_codec && v.video_codec.toUpperCase(), v.audio_codec && [v.audio_codec.toUpperCase(), chLabel(v.channels)].filter(Boolean).join(' '), v.size && fmtBytes(v.size), v.library].filter(Boolean).join(' · ');
     group.append(h('button.version' + (cur ? '.on' : ''), { role: 'radio', 'aria-checked': cur ? 'true' : 'false', onclick: () => {
       if (cur) return;
-      versionPick[it.imdb_id] = v.id;
+      versionPick[versionKey(it)] = v.id;
       history.replaceState(null, '', '#/item/' + v.id);
       viewItem(v.id);
     } }, h('b', null, label, top && h('span.vres', null, top)), sub && h('span', null, sub),
@@ -1364,15 +1365,15 @@ async function viewItem(id) {
   const main = shell('item');
   const d = await GET('/api/items/' + id);
   const it = d.item, ud = it.user_data || {};
-  if (d.versions && it.imdb_id) {
+  if (d.versions && versionKey(it)) {
     // open on the picked / last played version unless the URL already points at it
-    const want = versionPick[it.imdb_id] ?? d.preferred_version;
+    const vk = versionKey(it), want = versionPick[vk] ?? d.preferred_version;
     if (want && want !== it.id && d.versions.some(v => v.id === want)) {
-      versionPick[it.imdb_id] = want;
+      versionPick[vk] = want;
       history.replaceState(null, '', '#/item/' + want);
       return viewItem(want);
     }
-    versionPick[it.imdb_id] = it.id;
+    versionPick[vk] = it.id;
   }
   document.title = it.title + ' – ' + T.appName;
   const kidsP = state.me.profile.is_kids;
@@ -1542,7 +1543,8 @@ function episodeRow(e) {
   if (ud.position > 0 && e.runtime_sec) art.append(h('div.prog', null, h('i', { style: { width: Math.min(100, ud.position / e.runtime_sec * 100) + '%' } })));
   return h('div.ep.card' + (ud.played ? '.watched' : ''), { tabindex: 0, role: 'link', onclick: ev => { if (!ev.target.closest('button')) go('#/play/' + e.id); }, onkeydown: ev => { if (ev.key === 'Enter' && ev.target === ev.currentTarget) go('#/play/' + e.id); } },
     art,
-    h('div', null, h('h3', null, e.episode_num != null ? `${e.episode_num}. ` : '', e.title), h('p', null, e.overview || ''), h('span.muted.small', null, e.runtime_sec ? fmtRuntime(e.runtime_sec) : '')),
+    h('div', null, h('h3', null, e.episode_num != null ? `${e.episode_num}. ` : '', e.title), h('p', null, e.overview || ''), h('span.muted.small', null, e.runtime_sec ? fmtRuntime(e.runtime_sec) : '',
+      e.version_count > 1 && [e.runtime_sec ? ' · ' : '', h('a.vlink', { href: '#/item/' + e.id, title: T.versionsN(e.version_count), onclick: ev => ev.stopPropagation() }, T.versionsShort(e.version_count))])),
     h('div.row-gap', null,
       h('button.btn.icon' + (ud.played ? '.on' : ''), { title: ud.played ? T.markUnplayed : T.markPlayed, 'aria-label': ud.played ? T.markUnplayed : T.markPlayed, onclick: async ev => {
         const btn = ev.currentTarget;
@@ -3340,7 +3342,7 @@ async function viewPlayer(id, q) {
     return;
   }
   item = detail.item;
-  if (item.imdb_id) versionPick[item.imdb_id] = item.id; // back on the detail page, show the version just played
+  if (versionKey(item)) versionPick[versionKey(item)] = item.id; // back on the detail page, show the version just played
   nextItem = detail.next || null;
   nextBtn.classList.toggle('hidden', !nextItem);
   nextBtn.onclick = playNext;

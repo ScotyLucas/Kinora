@@ -68,7 +68,8 @@ func TestVersionsGroupByImdb(t *testing.T) {
 	if it, _ := s.Item(matrix, f.p); it.UserData.Position != 1200 {
 		t.Fatalf("position not mirrored: %v", it.UserData.Position)
 	}
-	if pref := s.VersionPref(f.p.ID, "tt0133093"); pref != uhd {
+	m, _ := s.Item(matrix, f.p)
+	if pref := s.PreferredVersion(f.p.ID, m, mustVersions(t, s, f.p, m)); pref != uhd {
 		t.Fatalf("preferred version = %d, want %d", pref, uhd)
 	}
 
@@ -122,4 +123,88 @@ func TestFacetsCountVersionsOnce(t *testing.T) {
 	if n := count(); n != 1 {
 		t.Fatalf("genre count = %d, want 1", n)
 	}
+}
+
+// Two copies of a show joined into one series: each episode offers its copies, the watch
+// state is shared, and the copy played last is the one the next episodes come in.
+func TestEpisodeVersions(t *testing.T) {
+	f := fixture(t)
+	s := f.s
+	var season, sid int64
+	s.DB.QueryRow(`SELECT id, series_id FROM items WHERE key='show/s1'`).Scan(&season, &sid)
+	hd := map[int]int64{}
+	for i := 1; i <= 3; i++ {
+		hd[i] = f.ids["ep"+string(rune('0'+i))]
+		s.DB.Exec(`UPDATE items SET path=? WHERE id=?`, "/m/Test Show/Season 01/Test Show - S01E0"+string(rune('0'+i))+".mkv", hd[i])
+	}
+	// watched in the 1080p copy before the 4K copy arrived
+	e1, _ := s.Item(hd[1], f.p)
+	if _, err := s.ReportProgress(f.p.ID, e1, 1200, true); err != nil {
+		t.Fatal(err)
+	}
+	uhd := map[int]int64{}
+	for i := 1; i <= 3; i++ {
+		res, err := s.DB.Exec(`INSERT INTO items(library_id,kind,key,title,sort_title,parent_id,series_id,season_num,episode_num,runtime_sec,height,width,path,size,added_at,updated_at)
+			VALUES(?,'episode',?,?,?,?,?,1,?,1200,2160,3840,?,9000,?,?)`, f.libID, "uhd"+string(rune('0'+i)), "Ep "+string(rune('0'+i)), "ep",
+			season, sid, i, "/m/Test Show 2160p/Season 01/Test.Show.S01E0"+string(rune('0'+i))+".2160p.mkv", now(), now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		uhd[i], _ = res.LastInsertId()
+	}
+	if err := s.MergeEpisodeVersions(f.libID); err != nil {
+		t.Fatal(err)
+	}
+	if it, _ := s.Item(uhd[1], f.p); !it.UserData.Played {
+		t.Fatal("played state not merged into the new copy")
+	}
+
+	sn, _ := s.Item(season, f.p)
+	eps, _ := s.Children(f.p, sn)
+	if len(eps) != 4 { // 3 episodes once each + the special
+		t.Fatalf("season lists %d episodes, want 4", len(eps))
+	}
+	e2, _ := s.Item(hd[2], f.p)
+	if e2.VersionCount != 2 {
+		t.Fatalf("version count = %d", e2.VersionCount)
+	}
+	vs, _ := s.Versions(f.p, e2)
+	if len(vs) != 2 || vs[0].ID != uhd[2] {
+		t.Fatalf("versions = %v, want the 4K copy first", vs)
+	}
+
+	// playing the 4K copy: progress shared, the show continues in 4K
+	u2, _ := s.Item(uhd[2], f.p)
+	if _, err := s.ReportProgress(f.p.ID, u2, 300, false); err != nil {
+		t.Fatal(err)
+	}
+	if it, _ := s.Item(hd[2], f.p); it.UserData.Position != 300 {
+		t.Fatalf("position not mirrored: %v", it.UserData.Position)
+	}
+	if n, _ := s.NextEpisode(f.p, u2); n == nil || n.ID != uhd[3] {
+		t.Fatalf("next of the 4K copy = %v, want 4K episode 3", n)
+	}
+	if n, _ := s.NextEpisode(f.p, e1); n == nil || n.ID != uhd[2] {
+		t.Fatalf("next of episode 1 = %v, want the 4K copy", n)
+	}
+	if pn, _ := s.PlayNext(f.p, sid); pn == nil || pn.ID != uhd[2] {
+		t.Fatalf("play next = %v, want the 4K episode 2 in progress", pn)
+	}
+	e3, _ := s.Item(hd[3], f.p)
+	if pref := s.PreferredVersion(f.p.ID, e3, mustVersions(t, s, f.p, e3)); pref != uhd[3] {
+		t.Fatalf("preferred copy of episode 3 = %d, want %d", pref, uhd[3])
+	}
+	cw, _ := s.ContinueWatching(f.p, 10)
+	if len(cw) != 1 || cw[0].ID != uhd[2] {
+		t.Fatalf("continue watching = %v, want the 4K copy", cw)
+	}
+}
+
+func mustVersions(t *testing.T, s *Store, p *Profile, it *Item) []*Item {
+	t.Helper()
+	vs, err := s.Versions(p, it)
+	if err != nil || len(vs) < 2 {
+		t.Fatalf("versions: %v %v", vs, err)
+	}
+	return vs
 }

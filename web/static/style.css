@@ -518,6 +518,8 @@ main { padding: 0 var(--gutter) var(--s8); }
 .ep h3 { font-family: var(--text); font-size: var(--f2); margin-bottom: var(--s1); font-weight: 700; }
 .ep p { color: var(--t2); font-size: var(--f1); margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: var(--measure); }
 .ep.watched h3 { color: var(--t2); }
+.ep .vlink { color: var(--t1); text-decoration: underline; text-underline-offset: 2px; }
+.ep .vlink:hover { color: var(--amber); }
 @media (max-width: 760px) {
   .detail { grid-template-columns: 1fr; gap: var(--s4); }
   .detail .poster { display: none; }

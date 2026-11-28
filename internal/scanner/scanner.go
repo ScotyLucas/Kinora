@@ -569,6 +569,9 @@ feed:
 	if err := sc.st.FinishScan(libID); err != nil {
 		return err
 	}
+	if err := sc.st.MergeEpisodeVersions(libID); err != nil {
+		sc.log.Warn("episode versions", "err", err)
+	}
 	sc.st.TouchLibraryScan(libID)
 	sc.update(libID, func(s *Status) { s.Removed = len(gone) })
 	sc.log.Info("scan finished", "library", lib.Name, "files", len(files), "unchanged", unchanged,

@@ -120,7 +120,8 @@ public struct ItemDetail: Codable, Sendable {
     public var seasons: [Item]?
     public var playNext: Item?
     public var similar: [Item]?
-    /// Every file of a film that exists in several versions (same IMDb id); nil for one.
+    /// Every file of a film that exists in several versions (same IMDb id), or every copy of an
+    /// episode of a show kept in several copies; nil for one.
     public var versions: [FilmVersion]?
     /// The version the profile played last.
     public var preferredVersion: Int?

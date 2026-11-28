@@ -91,12 +91,13 @@ func (s *Store) ReportProgress(profileID int64, it *Item, position float64, ende
 	if it.SeriesID != nil {
 		tx.Exec(`UPDATE user_data SET hidden=0 WHERE profile_id=? AND item_id=?`, profileID, *it.SeriesID)
 	}
-	if it.Kind == "movie" && it.ImdbID != "" {
+	if (it.Kind == "movie" && it.ImdbID != "") || it.Kind == "episode" {
 		if err := mirrorUserData(tx, profileID, it.ID); err != nil {
 			return false, err
 		}
-		tx.Exec(`INSERT INTO version_prefs(profile_id,imdb_id,item_id,updated_at) VALUES(?,?,?,?)
-			ON CONFLICT(profile_id,imdb_id) DO UPDATE SET item_id=excluded.item_id, updated_at=excluded.updated_at`, profileID, it.ImdbID, it.ID, t)
+		if it.Kind == "movie" || it.VersionCount > 1 { // the copy of a show matters only when it has several
+			setVersionPref(tx, profileID, it, t)
+		}
 	}
 	return done, tx.Commit()
 }
@@ -155,7 +156,7 @@ func (s *Store) SetPlayed(profileID int64, it *Item, played bool) error {
 			unrecordEvent(tx, profileID, id)
 		}
 	}
-	if it.Kind == "movie" {
+	if it.Kind == "movie" || it.Kind == "episode" {
 		if err := mirrorUserData(tx, profileID, it.ID); err != nil {
 			return err
 		}

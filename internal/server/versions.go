@@ -91,11 +91,11 @@ func resolutionOf(w, h int) string {
 	return ""
 }
 
-// versionsOf describes the versions of a movie for the detail page.
-func (s *Server) versionsOf(p *store.Profile, it *store.Item) []versionInfo {
+// versionsOf describes the versions of a movie or the copies of an episode for the detail page.
+func (s *Server) versionsOf(p *store.Profile, it *store.Item) ([]versionInfo, []*store.Item) {
 	vs, err := s.st.Versions(p, it)
 	if err != nil || len(vs) < 2 {
-		return nil
+		return nil, nil
 	}
 	libs := map[int64]string{}
 	multiLib := false
@@ -126,5 +126,5 @@ func (s *Server) versionsOf(p *store.Profile, it *store.Item) []versionInfo {
 		}
 		out = append(out, vi)
 	}
-	return out
+	return out, vs
 }

@@ -188,14 +188,12 @@ func (s *Server) handleItem(w http.ResponseWriter, r *http.Request, c *reqCtx) {
 		if n, _ := s.st.NextEpisode(p, it); n != nil {
 			resp["next"] = n
 		}
-	case "movie":
-		if vs := s.versionsOf(p, it); vs != nil {
+	}
+	if it.Kind == "movie" || it.Kind == "episode" {
+		if vs, items := s.versionsOf(p, it); vs != nil {
 			resp["versions"] = vs
-			pref := s.st.VersionPref(p.ID, it.ImdbID)
-			for _, v := range vs {
-				if v.ID == pref {
-					resp["preferred_version"] = pref
-				}
+			if pref := s.st.PreferredVersion(p.ID, it, items); pref != 0 {
+				resp["preferred_version"] = pref
 			}
 		}
 	}

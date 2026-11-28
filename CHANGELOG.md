@@ -9,6 +9,10 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
   kártya lesz, ha a mappák IMDb-azonosítót viselnek (`[imdbid-tt…]`, `{imdb-tt…}`) vagy a tvshow.nfo megadja,
   TMDB-találat nélkül is. Az IMDb-azonosítóval jelölt sorozatot a TMDB-ben is ezzel keressük meg először, és a
   TMDB-ről párosított sorozatok IMDb-azonosítója is eltárolódik.
+- **Új (epizódverziók):** ha egy sorozatnak több példánya van (például 1080p és 4K), az epizód oldalán választható,
+  melyik példány induljon, a webes, az androidos, az iOS- és az Apple TV-alkalmazásban is. A megnézett állapot és a
+  lejátszási pozíció a példányok között közös. A sorozat a legutóbb lejátszott példányban folytatódik: a következő
+  epizód, a „Folytatás” sor és az évad listája is azt mutatja.
 
 ## 1.1.101 – 2026-11-28
 

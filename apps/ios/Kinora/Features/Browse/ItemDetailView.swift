@@ -120,15 +120,14 @@ struct ItemDetailView: View {
 
     private var playTarget: Item? {
         switch current.kind {
-        case .movie: chosenVersion.map { $0.item(from: current) } ?? current
-        case .episode: current
+        case .movie, .episode: chosenVersion.map { $0.item(from: current) } ?? current
         default: detail?.playNext
         }
     }
 
-    /// The film's versions when there are several (Director's Cut, 4K…).
+    /// The film's versions or the episode's copies when there are several (Director's Cut, 4K…).
     private var versions: [FilmVersion] {
-        guard current.kind == .movie, let vs = detail?.versions, vs.count > 1 else { return [] }
+        guard current.kind == .movie || current.kind == .episode, let vs = detail?.versions, vs.count > 1 else { return [] }
         return vs
     }
 

@@ -13,8 +13,12 @@ func (s *Store) Children(p *Profile, it *Item) ([]*Item, error) {
 		return s.QueryItems(p, ` AND i.parent_id=? AND i.kind='season' AND i.missing=0`, []any{it.ID},
 			`ORDER BY CASE WHEN i.season_num=0 THEN 1 ELSE 0 END, i.season_num`)
 	case "season":
-		return s.QueryItems(p, ` AND i.parent_id=? AND i.kind='episode' AND i.missing=0`+NotAltEpisode, []any{it.ID},
+		eps, err := s.QueryItems(p, ` AND i.parent_id=? AND i.kind='episode' AND i.missing=0`+NotAltEpisode, []any{it.ID},
 			`ORDER BY i.episode_num IS NULL, i.episode_num, i.sort_title`)
+		for i, e := range eps {
+			eps[i] = s.PreferredCopy(p, e) // the copy of the show the profile watches
+		}
+		return eps, err
 	}
 	return []*Item{}, nil
 }
@@ -22,7 +26,17 @@ func (s *Store) Children(p *Profile, it *Item) ([]*Item, error) {
 // episodeOrder sorts episodes in watch order; specials (season 0) go last.
 const episodeOrder = `ORDER BY CASE WHEN i.season_num=0 THEN 1 ELSE 0 END, i.season_num, i.episode_num IS NULL, i.episode_num, i.sort_title`
 
-// NextEpisode returns the episode after `ep` in the same series (nil if last).
+// sameEpisode reports whether e is ep or another copy of it (lists show one copy).
+func sameEpisode(e, ep *Item) bool {
+	if e.ID == ep.ID {
+		return true
+	}
+	return e.EpisodeNum != nil && ep.EpisodeNum != nil && *e.EpisodeNum == *ep.EpisodeNum &&
+		(e.SeasonNum == nil) == (ep.SeasonNum == nil) && (e.SeasonNum == nil || *e.SeasonNum == *ep.SeasonNum)
+}
+
+// NextEpisode returns the episode after `ep` in the same series (nil if last), in the copy
+// of the show the profile watches.
 func (s *Store) NextEpisode(p *Profile, ep *Item) (*Item, error) {
 	if ep.Kind != "episode" || ep.SeriesID == nil {
 		return nil, nil
@@ -32,20 +46,26 @@ func (s *Store) NextEpisode(p *Profile, ep *Item) (*Item, error) {
 		return nil, err
 	}
 	for i, e := range eps {
-		if e.ID == ep.ID && i+1 < len(eps) {
+		if sameEpisode(e, ep) && i+1 < len(eps) {
 			n := eps[i+1]
 			if n.SeasonNum != nil && *n.SeasonNum == 0 && (ep.SeasonNum == nil || *ep.SeasonNum != 0) {
 				return nil, nil // don't roll from the finale into specials
 			}
-			return n, nil
+			return s.PreferredCopy(p, n), nil
 		}
 	}
 	return nil, nil
 }
 
 // PlayNext picks the episode a "Play" button on a series should start:
-// an in-progress episode, else the next up, else the first episode.
+// an in-progress episode, else the next up, else the first episode, in the copy of the
+// show the profile watches.
 func (s *Store) PlayNext(p *Profile, seriesID int64) (*Item, error) {
+	e, err := s.playNext(p, seriesID)
+	return s.PreferredCopy(p, e), err
+}
+
+func (s *Store) playNext(p *Profile, seriesID int64) (*Item, error) {
 	eps, err := s.QueryItems(p, ` AND i.series_id=? AND i.kind='episode' AND i.missing=0`+NotAltEpisode, []any{seriesID}, episodeOrder)
 	if err != nil || len(eps) == 0 {
 		return nil, err
@@ -76,12 +96,17 @@ func (s *Store) PlayNext(p *Profile, seriesID int64) (*Item, error) {
 	return eps[0], nil
 }
 
-// ContinueWatching returns in-progress movies/episodes, newest first.
+// ContinueWatching returns in-progress movies/episodes, newest first (an episode in the copy
+// of the show the profile watches).
 func (s *Store) ContinueWatching(p *Profile, limit int) ([]*Item, error) {
-	return s.QueryItems(p, ` AND i.kind IN ('movie','episode') AND i.missing=0 AND ud.position>0 AND COALESCE(ud.played,0)=0
+	items, err := s.QueryItems(p, ` AND i.kind IN ('movie','episode') AND i.missing=0 AND ud.position>0 AND COALESCE(ud.played,0)=0
 		AND COALESCE(ud.hidden,0)=0
 		AND NOT EXISTS(SELECT 1 FROM user_data su WHERE su.item_id=i.series_id AND su.profile_id=ud.profile_id AND su.hidden=1)`+NotAltVersion,
 		nil, `ORDER BY ud.last_played_at DESC LIMIT ?`, limit)
+	for i, it := range items {
+		items[i] = s.PreferredCopy(p, it)
+	}
+	return items, err
 }
 
 // NextUp returns, per recently watched series, the first unplayed episode after
@@ -131,7 +156,7 @@ func (s *Store) NextUp(p *Profile, limit int) ([]*Item, error) {
 			if e.UserData.Position > 0 || e.UserData.Hidden {
 				break // in Continue Watching, or explicitly hidden
 			}
-			out = append(out, e)
+			out = append(out, s.PreferredCopy(p, e))
 			break
 		}
 	}

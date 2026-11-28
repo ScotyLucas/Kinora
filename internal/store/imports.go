@@ -200,7 +200,7 @@ func (s *Store) MergeUserData(profileID, itemID int64, in ImportedUserData) (boo
 		recordWatched(tx, profileID, itemID, at)
 		recordEvent(tx, profileID, itemID, at, "import")
 	}
-	if kind == "movie" {
+	if kind == "movie" || kind == "episode" {
 		if err := mirrorUserData(tx, profileID, itemID); err != nil {
 			return false, err
 		}
