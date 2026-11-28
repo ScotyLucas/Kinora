@@ -206,6 +206,9 @@ type tvDetails struct {
 			Rating  string `json:"rating"`
 		} `json:"results"`
 	} `json:"content_ratings"`
+	ExternalIDs struct {
+		IMDb string `json:"imdb_id"`
+	} `json:"external_ids"`
 }
 
 type seasonDetails struct {
@@ -303,6 +306,7 @@ type target struct {
 	kind      string
 	title     string
 	year      int
+	imdb      string // a series' IMDb id (folder tag, tvshow.nfo): found by it before a title search
 }
 
 // appliedLangKey stores the metadata language every matched item was last fetched in.
@@ -404,14 +408,14 @@ func (f *Fetcher) refresh(ctx context.Context, retryNoMatch bool) error {
 	if repair {
 		cond = "(" + cond + " OR (tmdb_id>0 AND has_poster=0 AND has_backdrop=0))"
 	}
-	rows, err := f.st.DB.Query(`SELECT id,library_id,kind,title,COALESCE(year,0),COALESCE(tmdb_id,0) FROM items WHERE kind IN ('movie','series') AND missing=0 AND ` + cond)
+	rows, err := f.st.DB.Query(`SELECT id,library_id,kind,title,COALESCE(year,0),COALESCE(tmdb_id,0),imdb_id FROM items WHERE kind IN ('movie','series') AND missing=0 AND ` + cond)
 	if err != nil {
 		return err
 	}
 	var ts []target
 	for rows.Next() {
 		var t target
-		rows.Scan(&t.id, &t.libID, &t.kind, &t.title, &t.year, &t.tmdbID)
+		rows.Scan(&t.id, &t.libID, &t.kind, &t.title, &t.year, &t.tmdbID, &t.imdb)
 		if t.tmdbID < 0 {
 			t.tmdbID = 0
 		}
@@ -492,6 +496,14 @@ func (f *Fetcher) Match(ctx context.Context, itemID, tmdbID int64) error {
 
 func (f *Fetcher) fetchOne(ctx context.Context, t target, forceID int64) (bool, error) {
 	id := forceID
+	if id == 0 && t.kind == "series" && t.imdb != "" {
+		// copies of a show under different folder names all land on the same show
+		found, err := f.FindByExternal(ctx, "tv", "imdb_id", t.imdb)
+		if err != nil {
+			return false, err
+		}
+		id = found
+	}
 	if id == 0 {
 		res, err := f.Search(ctx, t.kind, t.title, t.year)
 		if err != nil {
@@ -559,7 +571,7 @@ func (f *Fetcher) applyMovie(ctx context.Context, t target, id int64) error {
 
 func (f *Fetcher) applySeries(ctx context.Context, t target, id int64) error {
 	var d tvDetails
-	if err := f.get(ctx, fmt.Sprintf("/tv/%d", id), url.Values{"append_to_response": {"content_ratings"}}, &d); err != nil {
+	if err := f.get(ctx, fmt.Sprintf("/tv/%d", id), url.Values{"append_to_response": {"content_ratings,external_ids"}}, &d); err != nil {
 		if errors.Is(err, errNotFound) {
 			return fmt.Errorf("a TMDB azonosító (%d) nem létezik", id)
 		}
@@ -580,6 +592,9 @@ func (f *Fetcher) applySeries(ctx context.Context, t target, id int64) error {
 		}
 	}
 	if err := f.st.ApplyOnline(t.id, m); err != nil {
+		return err
+	}
+	if err := f.st.SetSeriesImdbID(t.id, d.ExternalIDs.IMDb, true); err != nil {
 		return err
 	}
 	f.artwork(ctx, t.id, d.PosterPath, d.BackdropPath)

@@ -21,30 +21,59 @@ const NotAltEpisode = ` AND NOT (i.kind='episode' AND i.episode_num IS NOT NULL 
  WHERE v.kind='episode' AND v.series_id=i.series_id AND v.season_num=i.season_num AND v.episode_num=i.episode_num
  AND v.missing=0 AND v.id<i.id))`
 
-// SeriesTmdbIDsOf returns series id → TMDB id for the matched series of a library.
-func (s *Store) SeriesTmdbIDsOf(libID int64) map[int64]int64 {
-	out := map[int64]int64{}
-	rows, err := s.DB.Query(`SELECT id, tmdb_id FROM items WHERE library_id=? AND kind='series' AND COALESCE(tmdb_id,0)>0`, libID)
+// ShowIDs are the catalogue ids of a series.
+type ShowIDs struct {
+	Tmdb int64
+	Imdb string
+}
+
+// SeriesExternalIDsOf returns series id → TMDB and IMDb id for the series of a library that have one.
+func (s *Store) SeriesExternalIDsOf(libID int64) map[int64]ShowIDs {
+	out := map[int64]ShowIDs{}
+	rows, err := s.DB.Query(`SELECT id, MAX(COALESCE(tmdb_id,0),0), imdb_id FROM items WHERE library_id=? AND kind='series'
+		AND (COALESCE(tmdb_id,0)>0 OR imdb_id<>'')`, libID)
 	if err != nil {
 		return out
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, t int64
-		if rows.Scan(&id, &t) == nil {
-			out[id] = t
+		var id int64
+		var x ShowIDs
+		if rows.Scan(&id, &x.Tmdb, &x.Imdb) == nil {
+			out[id] = x
 		}
 	}
 	return out
 }
 
-// HasSplitSeries reports whether two present series of a library are the same TMDB show:
-// a scan joins them (run one after metadata matched a new copy).
+// HasSplitSeries reports whether two present series of a library are the same TMDB or IMDb
+// show: a scan joins them (run one after metadata matched a new copy).
 func (s *Store) HasSplitSeries(libID int64) bool {
 	var n int
-	s.DB.QueryRow(`SELECT COUNT(*) FROM (SELECT tmdb_id FROM items WHERE library_id=? AND kind='series' AND missing=0
-		AND COALESCE(tmdb_id,0)>0 GROUP BY tmdb_id HAVING COUNT(*)>1)`, libID).Scan(&n)
+	s.DB.QueryRow(`SELECT (SELECT COUNT(*) FROM (SELECT tmdb_id FROM items WHERE library_id=? AND kind='series' AND missing=0
+			AND COALESCE(tmdb_id,0)>0 GROUP BY tmdb_id HAVING COUNT(*)>1))
+		+ (SELECT COUNT(*) FROM (SELECT imdb_id FROM items WHERE library_id=? AND kind='series' AND missing=0
+			AND imdb_id<>'' GROUP BY imdb_id HAVING COUNT(*)>1))`, libID, libID).Scan(&n)
 	return n > 0
+}
+
+// SetSeriesImdbID stores the IMDb id of a series. A folder tag only fills an empty one;
+// replace (tvshow.nfo, TMDB) overwrites it.
+func (s *Store) SetSeriesImdbID(id int64, imdb string, replace bool) error {
+	imdb = NormalizeImdbID(imdb)
+	if imdb == "" {
+		return nil
+	}
+	cond := ` AND imdb_id=''`
+	if replace {
+		cond = ` AND imdb_id<>?`
+	}
+	args := []any{imdb, id}
+	if replace {
+		args = append(args, imdb)
+	}
+	_, err := s.DB.Exec(`UPDATE items SET imdb_id=? WHERE id=? AND kind='series'`+cond, args...)
+	return err
 }
 
 var reImdb = regexp.MustCompile(`(?i)\btt(\d{7,10})\b`)

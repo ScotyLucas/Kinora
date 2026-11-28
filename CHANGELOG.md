@@ -5,6 +5,11 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 
 ## Kiadatlan / Unreleased
 
+- **Javítás (sorozatok):** ugyanannak a sorozatnak több példánya (például egy 1080p és egy 4K mappa) akkor is egy
+  kártya lesz, ha a mappák IMDb-azonosítót viselnek (`[imdbid-tt…]`, `{imdb-tt…}`) vagy a tvshow.nfo megadja,
+  TMDB-találat nélkül is. Az IMDb-azonosítóval jelölt sorozatot a TMDB-ben is ezzel keressük meg először, és a
+  TMDB-ről párosított sorozatok IMDb-azonosítója is eltárolódik.
+
 ## 1.1.101 – 2026-11-28
 
 - **Új (hardveres dekódolás):** ha a kódoló a videokártyán fut, a dekódolás és a méretezés is ott történik, így a

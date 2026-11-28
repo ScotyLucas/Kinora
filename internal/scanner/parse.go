@@ -20,7 +20,7 @@ type Parsed struct {
 	Season     int
 	Episode    int    // 0 = unknown
 	EpisodeEnd int    // last episode of a multi-episode file (0 = single)
-	ImdbID     string // from an "[imdbid-tt0133093]" / "{imdb-tt0133093}" tag in the file or folder name
+	ImdbID     string // from an "[imdbid-tt0133093]" / "{imdb-tt0133093}" tag in the file or folder name; an episode's is its series'
 }
 
 var (
@@ -223,6 +223,12 @@ func parseEpisode(dirs []string, base string, force bool) (Parsed, bool) {
 	p := Parsed{Kind: "episode", Season: -1}
 	prefix := ""
 	matched := false
+	// the series' IMDb id: a tag on the show's folder or on a release folder below it
+	for i := len(dirs) - 1; i >= 0 && p.ImdbID == ""; i-- {
+		if _, isSeason := SeasonFromDir(dirs[i]); !isSeason {
+			p.ImdbID = ImdbFromName(dirs[i])
+		}
+	}
 
 	// Release folders ("Line.of.Fire.S01E03.1080p.WEB/…") name a download, not the series:
 	// peel them off so every episode of a show lands in the same series, whichever folder

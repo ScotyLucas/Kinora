@@ -238,6 +238,8 @@ type fileEntry struct {
 type seriesEntry struct {
 	key, title string
 	year       int
+	imdb       string // IMDb id tag on the show's folder, or its tvshow.nfo's
+	imdbNFO    bool   // imdb came from tvshow.nfo: it replaces a stored one
 	dirAbs     string
 	sig        string
 	seasons    map[int]string // season → season folder abs path ("" if none)
@@ -452,6 +454,9 @@ func (sc *Scanner) scan(ctx context.Context, libID int64) error {
 			}
 			series[se.key] = se
 		}
+		if se.imdb == "" {
+			se.imdb = f.parsed.ImdbID
+		}
 		if _, ok := se.seasons[f.parsed.Season]; !ok || se.seasons[f.parsed.Season] == "" {
 			sd := ""
 			if se.dirAbs != "" && f.dir != se.dirAbs {
@@ -471,6 +476,11 @@ func (sc *Scanner) scan(ctx context.Context, libID int64) error {
 			return err
 		}
 		containerIDs[se.key] = id
+		if se.imdb != "" {
+			if err := sc.st.SetSeriesImdbID(id, se.imdb, se.imdbNFO); err != nil {
+				sc.log.Warn("imdb id", "series", se.title, "err", err)
+			}
+		}
 		for num, sdir := range se.seasons {
 			key := fmt.Sprintf("%s/s%d", se.key, num)
 			sid, err := sc.ensureSeason(ctx, libID, id, se, num, sdir, key, containers)
@@ -686,6 +696,9 @@ func (sc *Scanner) ensureSeries(ctx context.Context, libID int64, se *seriesEntr
 	if err != nil {
 		return 0, err
 	}
+	if rec.Meta != nil && rec.Meta.ImdbID != "" {
+		se.imdb, se.imdbNFO = rec.Meta.ImdbID, true // the NFO names the show more surely than a folder tag
+	}
 	if se.dirAbs != "" {
 		poster := listing.find(se.dirAbs, posterNames...)
 		backdrop := listing.find(se.dirAbs, backdropNames...)
@@ -727,22 +740,12 @@ func (sc *Scanner) ensureSeason(ctx context.Context, libID, seriesID int64, se *
 }
 
 // storeArtwork resizes local images into the image cache and records flags.
-// joinSameShow points every copy of a show at one series: folders that metadata matched
-// to the same TMDB show (a downloaded release folder and its copy imported into the show's
-// folder, or the same show under two names) become one card, as versions of a film do.
-// The series with its own folder wins, else the oldest; the others empty and go missing.
+// joinSameShow points every copy of a show at one series: folders that are the same TMDB
+// or IMDb show (a downloaded release folder and its copy imported into the show's folder,
+// a 1080p and a 4K copy, or the same show under two names) become one card, as versions of
+// a film do. The series with its own folder wins, else the oldest; the others empty and go missing.
 func (sc *Scanner) joinSameShow(ctx context.Context, libID int64, series map[string]*seriesEntry, ids map[string]int64, known map[string]*store.KnownContainer) {
-	tmdb := sc.st.SeriesTmdbIDsOf(libID)
-	groups := map[int64][]*seriesEntry{}
-	for _, se := range series {
-		if t := tmdb[ids[se.key]]; t > 0 {
-			groups[t] = append(groups[t], se)
-		}
-	}
-	for _, g := range groups {
-		if len(g) < 2 {
-			continue
-		}
+	for _, g := range sameShowGroups(series, ids, sc.st.SeriesExternalIDsOf(libID)) {
 		lead := g[0]
 		for _, se := range g[1:] {
 			if (se.dirAbs != "") != (lead.dirAbs != "") {
@@ -772,6 +775,59 @@ func (sc *Scanner) joinSameShow(ctx context.Context, libID int64, series map[str
 			}
 		}
 	}
+}
+
+// sameShowGroups returns the series entries that share a TMDB or an IMDb id, transitively
+// (one copy matched on TMDB, another only tagged with the IMDb id the first one carries).
+func sameShowGroups(series map[string]*seriesEntry, ids map[string]int64, ext map[int64]store.ShowIDs) [][]*seriesEntry {
+	parent := map[*seriesEntry]*seriesEntry{}
+	var find func(*seriesEntry) *seriesEntry
+	find = func(e *seriesEntry) *seriesEntry {
+		if parent[e] == e {
+			return e
+		}
+		r := find(parent[e])
+		parent[e] = r
+		return r
+	}
+	for _, se := range series {
+		parent[se] = se
+	}
+	byTmdb := map[int64]*seriesEntry{}
+	byImdb := map[string]*seriesEntry{}
+	link := func(se *seriesEntry, seen **seriesEntry) {
+		if *seen == nil {
+			*seen = se
+		} else {
+			parent[find(se)] = find(*seen)
+		}
+	}
+	for _, se := range series {
+		x := ext[ids[se.key]]
+		if x.Tmdb > 0 {
+			o := byTmdb[x.Tmdb]
+			link(se, &o)
+			byTmdb[x.Tmdb] = o
+		}
+		if x.Imdb != "" {
+			o := byImdb[x.Imdb]
+			link(se, &o)
+			byImdb[x.Imdb] = o
+		}
+	}
+	groups := map[*seriesEntry][]*seriesEntry{}
+	for _, se := range series {
+		r := find(se)
+		groups[r] = append(groups[r], se)
+	}
+	var out [][]*seriesEntry
+	for _, g := range groups {
+		if len(g) > 1 {
+			sort.Slice(g, func(i, j int) bool { return g[i].key < g[j].key })
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 func (sc *Scanner) storeArtwork(ctx context.Context, id int64, poster, backdrop string) {

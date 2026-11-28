@@ -392,6 +392,66 @@ func TestSameTmdbShowIsOneCard(t *testing.T) {
 	}
 }
 
+// Two copies of a show tagged with the same IMDb id (a 1080p and a 4K folder) are one show
+// without any TMDB match: one card, each episode once, its IMDb id stored on the series.
+func TestSameImdbShowIsOneCard(t *testing.T) {
+	st, sc, media := setup(t)
+	ctx := context.Background()
+	src := filepath.Join(media, "Shows", "Test Show (2020)", "Season 01", "Test.Show.S01E01.Pilot.Part.1.mkv")
+	root := filepath.Join(media, "Media")
+	for _, rel := range []string{
+		"Sorozatok/A Test (2025) [imdbid-tt1234567]/Season 01/A Test - S01E01.mkv",
+		"Sorozatok/A Test (2025) [imdbid-tt1234567]/Season 01/A Test - S01E02.mkv",
+		"Sorozatok/A Test 2160p {imdb-tt1234567}/Season 01/A Test - S01E01 - 2160p.mkv",
+		"Sorozatok/A Test 2160p {imdb-tt1234567}/Season 01/A Test - S01E02 - 2160p.mkv",
+		"Sorozatok/A Test 2160p {imdb-tt1234567}/Season 02/A Test - S02E01 - 2160p.mkv",
+		"Sorozatok/Other Show [imdbid-tt7654321]/Season 01/Other Show - S01E01.mkv",
+	} {
+		dst := filepath.Join(root, filepath.FromSlash(rel))
+		os.MkdirAll(filepath.Dir(dst), 0o755)
+		if err := os.Link(src, dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lib, _ := st.CreateLibrary("Média", root, "shows")
+	if _, err := sc.ScanNow(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	visible := func() int {
+		return count(t, st, `SELECT COUNT(*) FROM items WHERE library_id=? AND kind='series' AND missing=0`, lib.ID)
+	}
+	if n := visible(); n != 2 || st.HasSplitSeries(lib.ID) {
+		t.Fatalf("series = %d (split %v), want 2", n, st.HasSplitSeries(lib.ID))
+	}
+	var sid int64
+	var imdb string
+	st.DB.QueryRow(`SELECT id, imdb_id FROM items WHERE library_id=? AND kind='series' AND missing=0 AND title LIKE 'A Test%'`, lib.ID).Scan(&sid, &imdb)
+	if imdb != "tt1234567" {
+		t.Errorf("series imdb_id = %q", imdb)
+	}
+
+	name := "P"
+	u, _ := st.CreateUser("u", "secret12", true)
+	p, _ := st.CreateProfile(u.ID, store.ProfileInput{Name: &name})
+	series, err := st.ItemFull(sid, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if series.EpisodeCount != 3 {
+		t.Errorf("episode count = %d, want 3", series.EpisodeCount)
+	}
+	if seasons, _ := st.Children(p, series); len(seasons) != 2 {
+		t.Errorf("seasons = %d, want 2", len(seasons))
+	}
+	s2, err := sc.ScanNow(ctx, lib.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := visible(); n != 2 || s2.Changed != 0 {
+		t.Errorf("rescan: series = %d, changed = %d", n, s2.Changed)
+	}
+}
+
 // A re-scan of a file (a new subtitle, a migration clearing sidecar_sig) must not wipe the
 // artwork TMDB downloaded for a matched item, while an unmatched item still follows its folder.
 func TestRescanKeepsOnlineArtwork(t *testing.T) {
