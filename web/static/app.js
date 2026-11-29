@@ -80,8 +80,8 @@ function compileStrings(chain) {
 const T = compileStrings(langChain(LANG));
 document.documentElement.lang = LANG;
 function setLang(l) { if (l === LANG) return; localStorage.setItem('kinora-lang', l); location.reload(); }
-function langSwitch() {
-  return h('label.lang-switch.lang-select', { onclick: e => e.stopPropagation() }, h('span.small.muted', null, T.language),
+function langSwitch(titled = true) { // titled: false under a heading that already says "Language"
+  return h('label.lang-switch.lang-select', { onclick: e => e.stopPropagation() }, titled && h('span.small.muted', null, T.language),
     h('select', { 'aria-label': T.language, onchange: e => setLang(e.target.value) }, LANGS.map(([c, name]) => h('option', { value: c, lang: c, selected: c === LANG }, name))));
 }
 // Server texts (errors, home rows, playback reasons) are Hungarian; translate the known ones:
@@ -935,7 +935,7 @@ async function viewProfiles(editMode) {
   const grid = h('div.who-grid');
   for (const p of me.profiles) {
     grid.append(h('button.who-item', { onclick: () => editMode ? profileEditor(p) : selectProfile(p), 'aria-label': p.name },
-      h('div.face', { style: { background: p.color } }, p.name.slice(0, 1).toUpperCase(), p.has_pin && h('span.lock', null, icon('lock'))),
+      h('div.face', { style: { background: p.color } }, p.name.slice(0, 1).toUpperCase(), p.has_pin && h('span.lock', null, icon('lock')), editMode && h('span.edit-mark', null, icon('pencil'))),
       h('span', null, p.name), p.is_kids && h('small', null, T.kids)));
   }
   const kidsNow = me.profile && me.profile.is_kids;
@@ -2454,7 +2454,7 @@ async function viewAccount() {
   main.append(h('div.page-head', null, h('h1', null, T.account)),
     h('div.panel', { class: 'narrow' }, h('h2', null, T.changePw), field(T.currentPw, cur), field(T.newPw, nw),
       h('button.btn.primary', { onclick: async () => { await POST('/api/me/password', { current: cur.value, new: nw.value }); cur.value = nw.value = ''; toast(T.saved); } }, T.save)),
-    h('div.panel', { class: 'narrow' }, h('h2', null, T.language), langSwitch()),
+    h('div.panel', { class: 'narrow' }, h('h2', null, T.language), langSwitch(false)),
     pushPanel(),
     snowPanel(),
     devicesPanel(),
@@ -3139,7 +3139,11 @@ async function viewPlayer(id, q) {
     seekBy(d); flashPreview(to);
   });
   playBtn.onclick = togglePlay;
-  video.addEventListener('click', togglePlay);
+  // touch: a tap shows or hides the controls (play/pause is the big button); a mouse click toggles playback
+  video.addEventListener('click', e => {
+    if (e.pointerType !== 'touch') return togglePlay();
+    if (!idleAtDown && !video.paused && pop.classList.contains('hidden')) { clearTimeout(idleT); player.classList.add('idle'); }
+  });
   video.addEventListener('dblclick', toggleFS);
   vol.oninput = () => { video.volume = +vol.value; video.muted = false; localStorage.setItem('kinora-vol', vol.value); paintVol(); };
   volBtn.onclick = () => { video.muted = !video.muted; paintVol(); };
@@ -3211,9 +3215,11 @@ async function viewPlayer(id, q) {
   video.addEventListener('error', () => { if (!dead && mode === 'direct' && video.error && video.getAttribute('src')) { force = 'remux'; start(pos()); } });
 
   // idle hide
-  let idleT;
+  let idleT, idleAtDown = false;
   const wake = () => { player.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => { if (!video.paused && pop.classList.contains('hidden')) player.classList.add('idle'); }, 3000); };
   stage.addEventListener('mousemove', wake); stage.addEventListener('touchstart', wake, { passive: true });
+  // a click with no move first would open a menu over hidden controls; remember whether they were hidden for the tap above
+  stage.addEventListener('pointerdown', () => { idleAtDown = player.classList.contains('idle'); wake(); }, true);
   wake();
 
   // keyboard
@@ -3520,7 +3526,7 @@ function adminSideNav(groups, cur, link) {
           const now = !grp.classList.toggle('open');
           if (now) folded.add(id); else folded.delete(id);
           items.inert = now; grp.querySelector('.admin-nav-h').setAttribute('aria-expanded', String(!now)); save();
-        } }, h('span', null, title), h('span.admin-nav-n', null, ks.length), !here && icon('chevDown')),
+        } }, h('span', null, title), h('span.admin-nav-n', null, ks.length), icon('chevDown')), // the current group's chevron is hidden but keeps the counts aligned
       items);
     return grp;
   }));

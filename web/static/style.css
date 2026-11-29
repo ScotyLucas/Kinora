@@ -572,6 +572,7 @@ pre.code { background: var(--g1); border-left: var(--hair) solid var(--rule-hi);
 .admin-nav-n { font-variant-numeric: tabular-nums; letter-spacing: 0; color: var(--t2); }
 .admin-nav-h svg { width: 1rem; height: 1rem; flex: none; transition: rotate var(--t-out) var(--ease); }
 .admin-grp:not(.open) .admin-nav-h svg { rotate: -90deg; }
+.admin-grp.cur .admin-nav-h svg { visibility: hidden; }
 .admin-nav-items { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-out) var(--ease); }
 .admin-grp.open .admin-nav-items { grid-template-rows: 1fr; }
 .admin-nav-items > div { overflow: hidden; display: grid; min-height: 0; }
@@ -811,6 +812,9 @@ label.switch-row > span { color: var(--t0); }
 .who-item .face.add { background: transparent; border-color: var(--rule-hi); color: var(--t2); }
 .who-item .face.add svg { width: var(--i-xxl); height: var(--i-xxl); }
 .who-item .lock { position: absolute; bottom: var(--s2); right: var(--s2); width: var(--i); height: var(--i); }
+/* edit mode: every face says it opens the editor */
+.who-item .edit-mark { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(var(--scrim) / .55); border-radius: inherit; color: var(--t0); }
+.who-item .edit-mark svg { width: var(--i-xl); height: var(--i-xl); }
 .who-item small { font-size: var(--f0); color: var(--amber-dim); }
 .swatches { display: flex; gap: var(--s2); flex-wrap: wrap; }
 .swatches button { width: var(--hit); height: var(--hit); border-radius: var(--r2); border: var(--frame) solid transparent; }
