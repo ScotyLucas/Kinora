@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node build.mjs",
     "build:release": "node build.mjs --release",
+    "build:bundle": "node build.mjs --bundle",
     "install-device": "node build.mjs --install"
   },
   "dependencies": {

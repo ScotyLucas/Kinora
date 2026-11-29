@@ -7,10 +7,11 @@ android {
         applicationId "io.github.scotylucas.kinora"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // KINORA_VERSION=1.2.3 → versionName 1.2.3, versionCode 10203
+        // KINORA_VERSION=1.2.3 → versionName 1.2.3, versionCode 1002003 (three digits each for
+        // minor and patch: release patches pass 99, and Google Play needs every code to grow)
         def ver = (System.getenv("KINORA_VERSION") ?: "1.0.0").replaceAll(/^v/, "")
         def nums = (ver.split(/[^0-9]+/).findAll { it } + ["0", "0", "0"]).take(3).collect { it.toInteger() }
-        versionCode nums[0] * 10000 + nums[1] * 100 + nums[2]
+        versionCode nums[0] * 1000000 + nums[1] * 1000 + nums[2]
         versionName ver
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
