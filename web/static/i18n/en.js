@@ -161,6 +161,7 @@
   "discCountryNot": "Except",
   "discNotIn": "Not {0}",
   "discTrailer": "Trailer",
+  "noTrailer": "No trailer for this title.",
   "discOnlyNew": "Only what I don't have",
   "discServices": "Streaming",
   "discRegion": "Streaming catalogue of: {0}",
@@ -1237,6 +1238,11 @@
    "episode": "Episode"
   },
   "app": {
+   "Előzetes": "Trailer",
+   "Megnyitás a YouTube-ban": "Open in YouTube",
+   "Ehhez a címhez nincs előzetes.": "No trailer for this title.",
+   "Az előzetes a telefonodon": "The trailer on your phone",
+   "Olvasd be a kódot a telefonod kamerájával: az előzetes a YouTube-on nyílik meg.": "Scan the code with your phone's camera: the trailer opens on YouTube.",
    "Kezdd el valami újat": "Start something new",
    "ÚJ · KEZDD EL": "NEW · START IT",
    "ÚJ": "NEW",

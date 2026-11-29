@@ -1161,7 +1161,12 @@ async function viewSearch(q) {
   const s = $('.search-box input'); // focus before the fetch, so keys typed meanwhile land in the field
   if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
   const items = await GET('/api/search?group=1&q=' + encodeURIComponent(q)); // one card per series
-  main.append(items.length ? h('div.grid', null, items.map(it => card(it, 'poster'))) : h('p.empty', null, T.searchEmpty));
+  // films and series: the card's menu plays the trailer without opening the title
+  const menu = (it, btn) => popMenu(btn, [
+    it.kind === 'movie' && [T.play, () => go('#/play/' + it.id)],
+    (it.kind === 'movie' || it.kind === 'series') && [T.discTrailer, () => playTrailerOf(it)],
+    [T.details, () => go('#/item/' + it.id)]]);
+  main.append(items.length ? h('div.grid', null, items.map(it => card(it, 'poster', { menu }))) : h('p.empty', null, T.searchEmpty));
 }
 
 // ===================================================================== library browser
@@ -1466,7 +1471,7 @@ async function viewItem(id) {
       d.versions && h('div.versions-wrap', null, h('div.vhead', null, T.versionsN(d.versions.length)), versionPicker(it, d.versions)),
       h('div.actions', null,
         playTarget && h('button.btn.primary.big', { onclick: () => go('#/play/' + playTarget.id) }, icon('play'), playLabel),
-        playedBtn, favBtn, hideBtn, stars, langBtn, moreBtn)))));
+        itemTrailerBtn(it), playedBtn, favBtn, hideBtn, stars, langBtn, moreBtn)))));
   main.append(h('div.below', null,
     sideInfo.childElementCount > 0 && h('section', null, h('h2', null, T.data), sideInfo), // a series without metadata has nothing to list
     boxSlot,
@@ -4952,13 +4957,33 @@ function trailerSlot(kind, id) {
   const slot = h('div.disc-trailer', { hidden: true });
   GET(`/api/discover/${kind}/${id}/trailer`).then(t => {
     if (!t || !t.key) return;
-    const play = h('button.btn', { onclick: () => put(slot, h('div.disc-trailer-frame', null, h('iframe', {
-      src: 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(t.key) + '?autoplay=1&rel=0&hl=' + encodeURIComponent(T.locale),
-      title: t.name || T.discTrailer, allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', allowfullscreen: true,
-      referrerpolicy: 'strict-origin-when-cross-origin' }))) }, icon('play'), T.discTrailer);
+    const play = h('button.btn', { onclick: () => put(slot, ytEmbed(t)) }, icon('play'), T.discTrailer);
     put(slot, play); slot.hidden = false;
   }).catch(() => {});
   return slot;
+}
+
+// a library title's trailer in a dialog; the frame closes (and stops) with it
+const ytEmbed = t => h('div.disc-trailer-frame', null, h('iframe', {
+  src: 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(t.key) + '?autoplay=1&rel=0&hl=' + encodeURIComponent(T.locale),
+  title: t.name || T.discTrailer, allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', allowfullscreen: true,
+  referrerpolicy: 'strict-origin-when-cross-origin' }));
+function trailerModal(it, t) {
+  const m = modal(it.title + ' – ' + T.discTrailer, ytEmbed(t), close => [h('button.btn', { onclick: close }, T.close)]);
+  m.box.classList.add('trailer-modal');
+}
+const trailerOf = it => GET(`/api/items/${it.id}/trailer`, { quiet: true }).catch(() => null);
+// the title page's button: it shows only once the server found a trailer
+function itemTrailerBtn(it) {
+  if (it.kind !== 'movie' && it.kind !== 'series') return null;
+  const b = h('button.btn', { hidden: true }, icon('play'), T.discTrailer);
+  trailerOf(it).then(t => { if (t && t.key) { b.onclick = () => trailerModal(it, t); b.hidden = false; } });
+  return b;
+}
+// search results: a card's menu plays its trailer (asked for only when chosen)
+async function playTrailerOf(it) {
+  const t = await trailerOf(it);
+  if (t && t.key) trailerModal(it, t); else toast(T.noTrailer);
 }
 
 async function discoverDialog(id, onChange) {

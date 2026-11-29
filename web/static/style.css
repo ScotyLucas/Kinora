@@ -1646,3 +1646,5 @@ a.j-poster-link:hover .art, a.j-poster-link:focus-visible .art { border-color: v
 .disc-trailer { margin: var(--s3) 0; }
 .disc-trailer-frame { position: relative; aspect-ratio: 16 / 9; width: 100%; border-radius: var(--r2, 8px); overflow: hidden; background: #000; }
 .disc-trailer-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.modal.trailer-modal { width: min(calc(100vw - var(--s6)), 64rem); }
+.modal.trailer-modal .disc-trailer-frame { background: var(--g0); }

@@ -72,3 +72,31 @@ extension KinoraClient {
         try await get("/api/discover/\(series ? "series" : "movies")/\(tmdbId)/scores")
     }
 }
+
+/// A title's YouTube trailer (GET /api/items/{id}/trailer); `key` is the YouTube video id, "" when none.
+public struct Trailer: Codable, Sendable, Hashable, Identifiable {
+    public var key: String
+    public var name: String?
+    public var id: String { key }
+
+    public init(key: String, name: String? = nil) { self.key = key; self.name = name }
+
+    /// The page on youtube.com, for a phone that scans the code or a share sheet.
+    public var watchURL: URL? { URL(string: "https://www.youtube.com/watch?v=\(key)") }
+    /// The YouTube app's own link (iOS and tvOS); nil when the key is empty.
+    public var appURL: URL? { key.isEmpty ? nil : URL(string: "youtube://www.youtube.com/watch?v=\(key)") }
+}
+
+extension KinoraClient {
+    /// The YouTube trailer of a film or series in the library; nil when it has none.
+    public func itemTrailer(_ id: Int) async throws -> Trailer? {
+        let t: Trailer = try await get("/api/items/\(id)/trailer")
+        return t.key.isEmpty ? nil : t
+    }
+
+    /// The YouTube trailer of a TMDB title (Felfedezés); nil when it has none.
+    public func discoverTrailer(_ tmdbId: Int, series: Bool) async throws -> Trailer? {
+        let t: Trailer = try await get("/api/discover/\(series ? "series" : "movies")/\(tmdbId)/trailer")
+        return t.key.isEmpty ? nil : t
+    }
+}

@@ -254,6 +254,9 @@ struct TVDetailView: View {
     @State private var scores: Scores?
     /// The full overview with the file's tracks, opened from the overview or an info tile.
     @State private var showAbout = false
+    /// The title's YouTube trailer, if it has one; shown as a QR code when the YouTube app is missing.
+    @State private var trailer: Trailer?
+    @State private var trailerQR: Trailer?
 
     private var current: Item { detail?.item ?? item }
 
@@ -305,6 +308,7 @@ struct TVDetailView: View {
         .onChange(of: model.playbackGeneration) { Task { await load() } }
         .task(id: season) { await loadEpisodes() }
         .task(id: current.id) { await loadScores() }
+        .task(id: current.id) { await loadTrailer() }
         .confirmationDialog(L("Változat"), isPresented: $askVersion, titleVisibility: .visible) {
             ForEach(versions) { v in
                 Button((v.id == chosenVersion?.id ? "✓ " : "") + [v.title, v.details].filter { !$0.isEmpty }.joined(separator: " — ")) {
@@ -317,6 +321,7 @@ struct TVDetailView: View {
         }
         .sheet(item: $subSearch) { TVSubtitleSearchView(item: $0) }
         .fullScreenCover(isPresented: $showAbout) { TVAboutView(item: current) }
+        .fullScreenCover(item: $trailerQR) { TVTrailerQRView(item: current, trailer: $0) }
     }
 
     private var header: some View {
@@ -361,6 +366,10 @@ struct TVDetailView: View {
                 .focused($playFocused)
                 if let t = playTarget, t.progress != nil {
                     Button { model.play(t, from: 0) } label: { Label(L("Elölről"), systemImage: "arrow.counterclockwise") }
+                        .buttonStyle(TVPillStyle())
+                }
+                if let t = trailer {
+                    Button { openTrailer(t) } label: { Label(L("Előzetes"), systemImage: "play.rectangle") }
                         .buttonStyle(TVPillStyle())
                 }
                 if !versions.isEmpty {
@@ -443,6 +452,18 @@ struct TVDetailView: View {
         guard current.kind == .movie || current.kind == .series, scores == nil else { return }
         let found = try? await model.api { [id = current.id] in try await $0.itemScores(id) }
         withAnimation(.easeOut(duration: 0.3)) { scores = found }
+    }
+
+    private func loadTrailer() async {
+        guard current.kind == .movie || current.kind == .series, trailer == nil else { return }
+        let found = try? await model.api { [id = current.id] in try await $0.itemTrailer(id) }
+        withAnimation(.easeOut(duration: 0.3)) { trailer = found }
+    }
+
+    /// The YouTube app when it is installed, else the QR code for the phone.
+    private func openTrailer(_ t: Trailer) {
+        guard let app = t.tvAppURL else { return }
+        UIApplication.shared.open(app) { ok in if !ok { trailerQR = t } }
     }
 
     private var playLabel: String {

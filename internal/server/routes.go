@@ -52,6 +52,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/items/{id}/children", s.withProfile(s.handleChildren))
 	m.HandleFunc("GET /api/items/{id}/next", s.withProfile(s.handleNext))
 	m.HandleFunc("GET /api/items/{id}/scores", s.withProfile(s.handleItemScores))
+	m.HandleFunc("GET /api/items/{id}/trailer", s.withProfile(s.handleItemTrailer))
 	m.HandleFunc("POST /api/items/{id}/{action}", s.withProfile(s.handleItemAction))
 	m.HandleFunc("PUT /api/items/{id}/tags", s.withProfile(notKids(s.handleTags)))
 	m.HandleFunc("POST /api/party", s.withProfile(s.handlePartyCreate))

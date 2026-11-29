@@ -6,6 +6,9 @@ struct SearchView: View {
     @State private var query = ""
     @State private var results: [Item]?
     @State private var error: String?
+    /// A result's trailer, asked for from its context menu.
+    @State private var trailer: (title: String, trailer: Trailer)?
+    @State private var noTrailer = false
 
     @Environment(\.metrics) private var metrics
 
@@ -20,6 +23,14 @@ struct SearchView: View {
                         ForEach(results) { item in
                             NavigationLink(value: item) { PosterCard(item: item, fillsColumn: true) }
                                 .buttonStyle(.plain)
+                                .contextMenu {
+                                    if item.kind == .movie {
+                                        Button(L("Lejátszás"), systemImage: "play.fill") { model.play(item) }
+                                    }
+                                    if item.kind == .movie || item.kind == .series {
+                                        Button(L("Előzetes"), systemImage: "play.rectangle") { Task { await openTrailer(item) } }
+                                    }
+                                }
                         }
                     }
                     .padding(.horizontal, metrics.regular ? metrics.gutter : 16)
@@ -39,6 +50,10 @@ struct SearchView: View {
         .navigationTitle(L("Keresés"))
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("Cím"))
         .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountMenu() } }
+        .sheet(isPresented: Binding(get: { trailer != nil }, set: { if !$0 { trailer = nil } })) {
+            if let t = trailer { TrailerSheet(title: t.title, trailer: t.trailer) }
+        }
+        .alert(L("Ehhez a címhez nincs előzetes."), isPresented: $noTrailer) { Button("OK", role: .cancel) {} }
         // Typing restarts the task: a short pause before asking the server.
         .task(id: query) {
             let q = query.trimmingCharacters(in: .whitespaces)
@@ -64,6 +79,11 @@ struct SearchView: View {
             .foregroundStyle(Theme.amber)
             .frame(maxWidth: .infinity)
         }
+    }
+
+    private func openTrailer(_ item: Item) async {
+        let found = try? await model.api { try await $0.itemTrailer(item.id) }
+        if let found { Haptic.tap.play(); trailer = (item.title, found) } else { noTrailer = true }
     }
 
     private func search(_ q: String) async {

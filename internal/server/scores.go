@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"time"
+
+	"github.com/ScotyLucas/kinora/internal/meta"
 )
 
 // Ratings from other sites and the box office, loaded by the detail page and the Felfedezés dialog
@@ -29,6 +31,27 @@ func (s *Server) handleItemScores(w http.ResponseWriter, r *http.Request, c *req
 	ctx, cancel := context.WithTimeout(r.Context(), scoresTimeout)
 	defer cancel()
 	writeJSON(w, http.StatusOK, s.Meta.TitleScores(ctx, it.Kind, tmdb, it.ImdbID))
+}
+
+// handleItemTrailer: GET /api/items/{id}/trailer – the YouTube trailer of a film or series in the library,
+// found by its TMDB id; {"key": ""} when it has none or TMDB cannot be reached (the clients then hide the button).
+func (s *Server) handleItemTrailer(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+	it, err := s.st.ItemFull(pathID(r, "id"), c.Profile) // also applies the profile's rating limit
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "az elem nem található")
+		return
+	}
+	if (it.Kind != "movie" && it.Kind != "series") || it.TmdbID == nil || *it.TmdbID <= 0 {
+		writeJSON(w, http.StatusOK, meta.Trailer{})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), scoresTimeout)
+	defer cancel()
+	t, err := s.Meta.TitleTrailer(viewCtx(r.WithContext(ctx), c), it.Kind, *it.TmdbID)
+	if err != nil {
+		t = meta.Trailer{}
+	}
+	writeJSON(w, http.StatusOK, t)
 }
 
 // handleDiscoverScores: GET /api/discover/{movies|series}/{id}/scores – a TMDB title.

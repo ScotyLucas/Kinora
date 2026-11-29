@@ -161,6 +161,7 @@
   "discCountryNot": "Kivéve",
   "discNotIn": "{0} nélkül",
   "discTrailer": "Előzetes",
+  "noTrailer": "Ehhez a címhez nincs előzetes.",
   "discOnlyNew": "Csak ami még nincs meg",
   "discServices": "Streaming",
   "discRegion": "A streaming-kínálat országa: {0}",

@@ -30,6 +30,9 @@ struct ItemDetailView: View {
     @State private var tracksFor: Item?
     /// Other sites' ratings and the box office (films and series), loaded after the page.
     @State private var scores: Scores?
+    /// The YouTube trailer (films and series), when TMDB knows one; `playingTrailer` opens it.
+    @State private var trailer: Trailer?
+    @State private var playingTrailer: Trailer?
 
     private struct Notice {
         var title: String
@@ -61,6 +64,7 @@ struct ItemDetailView: View {
         .onChange(of: model.playbackGeneration) { Task { await load() } }
         .task(id: season) { await loadEpisodes() }
         .task(id: current.id) { await loadScores() }
+        .task(id: current.id) { await loadTrailer() }
         .confirmationDialog(L("Évad letöltése"), isPresented: $askSeasonQuality, titleVisibility: .visible) {
             ForEach(DownloadButton.qualities, id: \.0) { q in
                 Button(q.1) { downloadSeason(q.0) }
@@ -77,6 +81,7 @@ struct ItemDetailView: View {
         .sheet(item: $subSearch) { SubtitleSearchView(item: $0) }
         .sheet(item: $langsFor) { TitleLangsSheet(item: $0) }
         .sheet(item: $tracksFor) { TracksSheet(item: $0) }
+        .sheet(item: $playingTrailer) { TrailerSheet(title: current.title, trailer: $0) }
         .kinoraScreen()
         .navigationTitle(current.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -167,17 +172,23 @@ struct ItemDetailView: View {
             if let chosen = chosenVersion {
                 versionPicker(chosen)
             }
-            if let t = playTarget, t.kind == .movie || t.kind == .episode {
+            let playable = playTarget.flatMap { $0.kind == .movie || $0.kind == .episode ? $0 : nil }
+            if playable != nil || trailer != nil {
                 // Equal tiles, icon above a short label: the row never breaks into ragged lines on a
                 // narrow phone or in a longer language.
                 HStack(spacing: 10) {
-                    SecondaryAction(title: L("Watch party"), icon: "person.2") { model.startParty(t) }
-                        .disabled(model.partyJoining)
-                    if current.kind == .movie || current.kind == .episode {
-                        SecondaryAction(title: L("Felirat keresése"), icon: "text.magnifyingglass") { subSearch = t }
+                    if let trailer {
+                        SecondaryAction(title: L("Előzetes"), icon: "play.rectangle") { playingTrailer = trailer }
                     }
-                    // the film's or series' own audio and subtitle language
-                    SecondaryAction(title: L("Nyelv"), icon: "captions.bubble") { langsFor = current }
+                    if let t = playable {
+                        SecondaryAction(title: L("Watch party"), icon: "person.2") { model.startParty(t) }
+                            .disabled(model.partyJoining)
+                        if current.kind == .movie || current.kind == .episode {
+                            SecondaryAction(title: L("Felirat keresése"), icon: "text.magnifyingglass") { subSearch = t }
+                        }
+                        // the film's or series' own audio and subtitle language
+                        SecondaryAction(title: L("Nyelv"), icon: "captions.bubble") { langsFor = current }
+                    }
                 }
                 .accessibilityElement(children: .contain)
             }
@@ -269,6 +280,12 @@ struct ItemDetailView: View {
     }
 
     /// Films and series only; offline or on an older server the page simply goes without.
+    private func loadTrailer() async {
+        guard current.kind == .movie || current.kind == .series, trailer == nil else { return }
+        let found = try? await model.api { [id = current.id] in try await $0.itemTrailer(id) }
+        withAnimation(.easeOut(duration: 0.25)) { trailer = found }
+    }
+
     private func loadScores() async {
         guard current.kind == .movie || current.kind == .series, scores == nil else { return }
         let found = try? await model.api { [id = current.id] in try await $0.itemScores(id) }
