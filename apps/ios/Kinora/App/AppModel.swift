@@ -54,6 +54,8 @@ final class AppModel {
     var journalOpenRecap = false
     /// The Napló widget was tapped: open the Napló once on home.
     private var journalPending = false
+    /// A request Live Activity was tapped: Felfedezés opens its Kéréseim page (once on home).
+    var requestsPending = false
     /// A watch party could not be started or joined (shown as an alert, or on the join screen).
     var partyError: String? { didSet { if partyError != nil { Haptic.error.play() } } }
     /// The join screen (code or QR) is shown; it shows join errors itself.
@@ -701,6 +703,7 @@ final class AppModel {
         guard let me else { return } // between servers: the store keeps the last profile until the next one
         DownloadStore.shared.use(profile: me.profile)
         if let p = me.profile, let id = server?.id { LastProfile.save(p, server: id) }
+        if requestsPending { handlePendingLink() }
         #endif
     }
 
@@ -766,6 +769,11 @@ final class AppModel {
         if url.scheme == KinoraLink.scheme, url.host() == "downloads" {
             if screen == .home, player == nil || !playerVisible { tab = .downloads }
             return
+        }
+        // kinora://requests, from a request Live Activity: Felfedezés → Kéréseim (once on home).
+        if url.scheme == KinoraLink.scheme, url.host() == "requests" {
+            requestsPending = true
+            return handlePendingLink()
         }
         // kinora://journal, from the Napló widget: this month's Napló (once on home).
         if url.scheme == KinoraLink.scheme, url.host() == "journal" {
@@ -854,6 +862,12 @@ final class AppModel {
             playerVisible = false
             journalVisible = true
         }
+        #if os(iOS)
+        // The profile must be known to tell whether Felfedezés is there; a playing title stays.
+        if screen == .home, requestsPending, client != nil, me != nil {
+            if canRequest, player == nil || !playerVisible { tab = .discover } else { requestsPending = false }
+        }
+        #endif
         guard screen == .home, let link = pendingLink, client != nil else { return }
         pendingLink = nil
         let start = pendingStart

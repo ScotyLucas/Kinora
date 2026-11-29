@@ -17,6 +17,17 @@ struct DiscoverTab: View {
                 .browseDestinations()
                 .navigationDestination(for: DiscoverRoute.self) { _ in RequestsView { path.append($0) } }
         }
+        .onAppear(perform: takeRequestsLink)
+        .onChange(of: model.requestsPending) { takeRequestsLink() }
+    }
+
+    @Environment(AppModel.self) private var model
+
+    /// A tapped request Live Activity: straight to Kéréseim.
+    private func takeRequestsLink() {
+        guard model.requestsPending else { return }
+        model.requestsPending = false
+        path = NavigationPath([DiscoverRoute.requests])
     }
 }
 

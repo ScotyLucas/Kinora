@@ -5,6 +5,11 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 
 ## Kiadatlan / Unreleased
 
+- **iOS (kérések):** a kérés letöltésének Live Activityje koppintásra a Felfedezés → Kéréseim oldalra visz (a megérkezett
+  cím a saját oldalára), és ha nem tudja megnyitni a titkosított állapotot, „Letöltöm, amit kértél” szöveggel szól a
+  semmitmondó „Kérés beszerzése” helyett. / The request download Live Activity opens Discover → My requests when tapped
+  (an arrived title opens its own page) and reads “Downloading what you asked for” instead of “Getting your request”.
+
 ## 1.1.102 – 2026-11-28
 
 - **Javítás (sorozatok):** ugyanannak a sorozatnak több példánya (például egy 1080p és egy 4K mappa) akkor is egy

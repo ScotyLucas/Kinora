@@ -319,7 +319,7 @@ enum RequestLive {
     }
 
     static func headline(_ s: PushLiveState?, stale: Bool) -> String {
-        guard let s else { return L("Kérés beszerzése") }
+        guard let s else { return L("Letöltöm, amit kértél") }
         switch s.st {
         case "available": return s.k == "series" ? L("Megérkezett a sorozat") : L("Megérkezett a film")
         case "failed": return L("Nem sikerült beszerezni")
@@ -329,9 +329,11 @@ enum RequestLive {
         }
     }
 
+    /// The arrived title itself; anything else (still downloading, failed, or a state it can't
+    /// open) goes to Felfedezés → Kéréseim, where the request is.
     static func link(_ s: PushLiveState?) -> URL? {
-        guard let s, s.st == "available", let item = s.item else { return nil }
-        return KinoraLink.item(Int(item)).url
+        if let s, s.st == "available", let item = s.item { return KinoraLink.item(Int(item)).url }
+        return URL(string: "\(KinoraLink.scheme)://requests")
     }
 }
 
@@ -362,7 +364,7 @@ struct RequestLockView: View {
                         Text(L("Már nézheted.")).font(.caption).foregroundStyle(Palette.muted)
                     }
                 } else {
-                    Text(L("Nyisd meg az appot a részletekért.")).font(.caption).foregroundStyle(Palette.muted)
+                    Text(L("Koppints rá, és a Kéréseim között látod, hol tart.")).font(.caption).foregroundStyle(Palette.muted)
                 }
             }
         }
