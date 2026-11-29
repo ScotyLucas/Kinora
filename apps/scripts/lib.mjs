@@ -31,7 +31,9 @@ export function buildShared(extraEnv = {}) {
 export function fresh(dir) { rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true }); }
 export function copy(from, to) { cpSync(from, to, { recursive: true }); }
 
+/** The apps' version: KINORA_VERSION (a store build passes the server release, e.g. 1.1.102), else apps/launcher/package.json. */
 export function version() {
+  if (process.env.KINORA_VERSION) return process.env.KINORA_VERSION.replace(/^v/, '');
   return JSON.parse(readFileSync(join(appsDir, 'launcher', 'package.json'), 'utf8')).version;
 }
 

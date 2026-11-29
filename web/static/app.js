@@ -1271,6 +1271,12 @@ async function viewLibrary(libId, q) {
 // the version of a film (or copy of an episode) the profile picked or played last; the detail page opens on it
 const versionPick = {};
 const versionKey = it => it.kind === 'episode' ? `ep:${it.series_id}:${it.season_num}:${it.episode_num}` : it.imdb_id;
+// the clock time a film ends if started (or resumed) now: "21:45"
+const endClock = it => {
+  const ud = it.user_data || {};
+  const left = it.runtime_sec - (ud.position > 0 && !ud.played ? ud.position : 0);
+  return new Date(Date.now() + Math.max(0, left) * 1000).toLocaleTimeString(T.locale, { hour: '2-digit', minute: '2-digit' });
+};
 const chLabel = c => c === 1 ? '1.0' : c === 2 ? '2.0' : c === 6 ? '5.1' : c === 8 ? '7.1' : c > 0 ? c + 'ch' : '';
 const editionLabel = e => (T.editions && T.editions[e]) || e;
 function versionPicker(it, versions) {
@@ -1350,7 +1356,7 @@ async function fillScores(url, ratingsSlot, boxSlot, compact, onRatings) {
   try { s = await GET(url); } catch { return; }
   const strip = scoreStrip(s.ratings);
   if (ratingsSlot) {
-    const hint = !s.omdb && state.me.user.is_admin && !compact && h('p.muted.small.score-hint', null, T.scoresOmdbHint);
+    const hint = !s.omdb && state.me.user.is_admin && !compact && !APP && h('p.muted.small.score-hint', null, T.scoresOmdbHint);
     put(ratingsSlot, strip, hint);
     ratingsSlot.hidden = !strip && !hint;
   }
@@ -1433,11 +1439,20 @@ async function viewItem(id) {
   const tagBox = !kidsP && tagEditor(it);
   const sideInfo = h('dl.side-info', null,
     it.genres && [h('dt', null, T.genres), h('dd', null, it.genres.join(', '))],
+    it.runtime_sec > 0 && (it.kind === 'movie' || it.kind === 'episode') && [h('dt', null, T.runtimeLabel), h('dd', null, `${fmtRuntime(it.runtime_sec)} · ${T.endsAt(endClock(it))}`)],
     video && [h('dt', null, T.video), h('dd', null, `${video.codec.toUpperCase()} ${it.width}×${it.height}${it.hdr ? ' ' + it.hdr : ''}${it.bitrate ? ', ' + num(it.bitrate / 1e6, 1) + ' Mbps' : ''}`)],
-    audios.length > 0 && [h('dt', null, T.audio), h('dd', null, audios.map(a => `${(a.lang || T.unknownLang)} ${a.codec}${a.channels ? ' ' + a.channels + 'ch' : ''}`).join(', '))],
-    subs.length > 0 && [h('dt', null, T.subtitles), h('dd', null, subs.map(s => (s.lang || T.unknownLang) + (s.forced ? ` (${T.forced})` : '') + (s.text_based ? '' : ` [${T.imageSub}]`)).join(', '))],
+    audios.length > 0 && [h('dt', null, T.audio), h('dd', null, audios.map(a => `${langName(a.lang)} · ${a.codec.toUpperCase()}${a.channels ? ' ' + chLabel(a.channels) : ''}`).join(', '))],
+    subs.length > 0 && [h('dt', null, T.subtitles), h('dd', null, subs.map(s => langName(s.lang) + (s.forced ? ` (${T.forced})` : '') + (s.text_based ? '' : ` [${T.imageSub}]`)).join(', '))],
     it.container && [h('dt', null, T.file), h('dd', null, `${it.container.toUpperCase()}, ${fmtBytes(it.size)}`)],
     d.collections && d.collections.length > 0 && [h('dt', null, T.inCollections), h('dd', null, d.collections.map((c, i) => [i ? ', ' : '', h('a', { href: '#/collections/' + c.id }, c.name)]))]);
+
+  // on a phone a long overview would push Play off the screen: it shows four lines and opens on a tap
+  const overview = it.overview && h('p.overview', null, it.overview);
+  const overviewMore = overview && h('button.overview-more', { type: 'button', hidden: true, 'aria-expanded': 'false', onclick: () => {
+    const open = overview.classList.toggle('open');
+    overviewMore.textContent = open ? T.readLess : T.readMore;
+    overviewMore.setAttribute('aria-expanded', open ? 'true' : 'false');
+  } }, T.readMore);
 
   const titleBlock = it.kind === 'episode'
     ? [h('div.sub', null, h('a', { href: '#/item/' + it.series_id }, it.series_title), '  ', T.ep(it.season_num, it.episode_num)), h('h1', null, it.title)]
@@ -1445,7 +1460,7 @@ async function viewItem(id) {
 
   main.append(h('section.detail-hero', null, bg, h('div.detail', null,
     h('div.poster', null, artImg(it, it.kind === 'episode' ? 'thumb' : 'poster', it.title)),
-    h('div', null, titleBlock, facts, scoresSlot, it.overview && h('p.overview', null, it.overview),
+    h('div', null, titleBlock, facts, scoresSlot, overview, overviewMore,
       d.versions && h('div.versions-wrap', null, h('div.vhead', null, T.versionsN(d.versions.length)), versionPicker(it, d.versions)),
       h('div.actions', null,
         playTarget && h('button.btn.primary.big', { onclick: () => go('#/play/' + playTarget.id) }, icon('play'), playLabel),
@@ -1454,6 +1469,8 @@ async function viewItem(id) {
     sideInfo.childElementCount > 0 && h('section', null, h('h2', null, T.data), sideInfo), // a series without metadata has nothing to list
     boxSlot,
     tagBox && h('section', null, h('h2', null, T.tags), tagBox)));
+
+  if (overviewMore) requestAnimationFrame(() => { overviewMore.hidden = overview.scrollHeight <= overview.clientHeight + 1; });
 
   if (it.kind === 'series' && d.seasons) {
     const tabs = h('div.tabs', { role: 'tablist' });
@@ -2612,7 +2629,16 @@ function detectCaps() {
   caps.hdr = !!(window.matchMedia && matchMedia('(dynamic-range: high)').matches && caps.video.includes('hevc'));
   return APP ? APP.extraCaps(caps) : caps;
 }
-const langName = l => T.langNames[l] || l || T.unknownLang;
+// a track's language: the pack's own name, else the browser's ("eng" → "Angol"), else the code itself
+const langName = l => {
+  if (!l || l === 'und') return T.unknownLang;
+  if (T.langNames[l]) return T.langNames[l];
+  try {
+    const n = new Intl.DisplayNames([T.locale], { type: 'language' }).of(l);
+    if (n && n !== l) return n.charAt(0).toLocaleUpperCase(T.locale) + n.slice(1);
+  } catch { /* not a language code */ }
+  return l;
+};
 
 async function viewPlayer(id, q) {
   const profile = state.me.profile;
