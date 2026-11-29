@@ -110,9 +110,13 @@ struct TVPlayerView: View {
                     default: show()
                     }
                 }
-                .onTapGesture { player.togglePlay(); show() }
-                // A long press switches the right end between the time left and the clock time the film ends.
-                .onLongPressGesture(minimumDuration: 0.5) { showEnd.toggle(); show() }
+                // A long press switches the right end between the time left and the clock time the film ends;
+                // a short click plays/pauses. One exclusive gesture, so the tap no longer swallows the long press.
+                .gesture(
+                    LongPressGesture(minimumDuration: 0.5)
+                        .onEnded { _ in showEnd.toggle(); show() }
+                        .exclusively(before: TapGesture().onEnded { player.togglePlay(); show() })
+                )
                 .accessibilityAction(named: L("Vált a hátralévő idő és a befejezés időpontja között.")) { showEnd.toggle() }
             if chrome {
                 TVMenuRow(player: player, focus: $focus)
@@ -275,6 +279,8 @@ private struct TVMenuRow: View, Equatable {
     @State private var subSearch = false
     /// Playback was running when the subtitle search opened; it goes on when it closes.
     @State private var resumeAfterSearch = false
+    /// Same setting as the long press on the timeline: time left or the clock time the film ends.
+    @AppStorage("kinora.playerEndTime") private var showEnd = false
 
     nonisolated static func == (a: Self, b: Self) -> Bool { a.player === b.player }
 
@@ -381,6 +387,10 @@ private struct TVMenuRow: View, Equatable {
                     ForEach(PlaybackSpeeds.all, id: \.self) { r in
                         Button { player.setSpeed(r) } label: { check(PlaybackSpeeds.label(r), r == player.speed) }
                     }
+                }
+                Section(L("Időkijelzés")) {
+                    Button { showEnd = false } label: { check(L("Hátralévő idő"), !showEnd) }
+                    Button { showEnd = true } label: { check(L("Befejezés időpontja"), showEnd) }
                 }
                 if player.party == nil, !player.isOffline {
                     Section(L("Watch party")) {
