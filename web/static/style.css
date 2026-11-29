@@ -617,6 +617,8 @@ pre.code { background: var(--g1); border-left: var(--hair) solid var(--rule-hi);
 .empty-note p { margin: 0; }
 .empty-note p + p { margin-top: var(--s1); }
 .empty-note .btn { margin-top: var(--s4); }
+/* a page-level note sits in the flow: keep the next section off its border */
+.empty-note:not(:last-child) { margin-bottom: var(--s7); }
 .u-ini { display: inline-grid; place-items: center; width: calc(var(--hit) - var(--s3)); height: calc(var(--hit) - var(--s3)); border-radius: var(--round); background: var(--g3); color: var(--t0); font-weight: 700; margin-right: var(--s3); vertical-align: middle; flex: none; }
 .u-cell { display: flex; align-items: center; }
 .u-cell .badge { margin-left: 8px; white-space: nowrap; }
@@ -653,7 +655,7 @@ pre.code { background: var(--g1); border-left: var(--hair) solid var(--rule-hi);
 .a-ledger-g + .a-ledger-g { padding-left: var(--s7); border-left: var(--hair) solid var(--rule); }
 .a-eyebrow { font-family: var(--text); font-size: var(--f0); font-weight: 700; color: var(--t2); letter-spacing: .08em; text-transform: uppercase; margin-bottom: var(--s3); }
 .a-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); }
-.a-stats .stat b { font-size: var(--f5); font-family: var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.a-stats .stat b { display: block; font-size: var(--f5); font-family: var(--display); line-height: 1.05; overflow-wrap: anywhere; }
 .a-stats .stat span { margin-top: var(--s1); }
 /* text values (version string): smaller body face, wrap instead of clipping */
 .a-ver { margin: var(--s4) 0 0; font-size: var(--f0); color: var(--t2); overflow-wrap: anywhere; }

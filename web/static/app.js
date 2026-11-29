@@ -1018,9 +1018,11 @@ function card(it, style = 'poster', opts = {}) {
   if (ud.played && it.kind !== 'season') art.append(h('span.tick', { title: T.watched }, icon('check')));
   else if (it.kind === 'series' && it.unplayed_count) art.append(h('span.count', { title: T.unwatchedTitle }, it.unplayed_count));
   if (it.version_count > 1 && (style === 'poster' || it.kind === 'episode')) art.append(h('span.vcount', { title: T.versionsN(it.version_count) }, T.versionsShort(it.version_count)));
+  // a started title on the continue shelf: how much is left
+  const left = style === 'landscape' && ud.position > 0 && it.runtime_sec > ud.position ? ' · ' + T.timeLeft(fmtRuntime(it.runtime_sec - ud.position)) : '';
   const href = '#/item/' + it.id;
   const el = h('div.card.' + style, { tabindex: 0, role: 'link', 'aria-label': it.title, onclick: e => { if (!e.target.closest('.more')) location.hash = opts.playOnClick ? '#/play/' + it.id : href; }, onkeydown: e => { if (e.key === 'Enter') location.hash = opts.playOnClick ? '#/play/' + it.id : href; } },
-    art, h('div.cap', null, h('b', null, it.title), h('span', null, itemSub(it)), opts.reason && h('span.why', null, opts.reason)));
+    art, h('div.cap', null, h('b', null, it.title), h('span', null, itemSub(it), left),  opts.reason && h('span.why', null, opts.reason)));
   el._item = it; el._reason = opts.reason || '';
   if (opts.menu) {
     const btn = h('button.more', { 'aria-label': T.moreActions, onclick: e => { e.stopPropagation(); opts.menu(it, btn); } }, icon('more', true));
@@ -1733,7 +1735,7 @@ async function viewCollections() {
   const kids = state.me.profile.is_kids;
   main.append(h('div.page-head', null, h('h1', null, T.collections), !kids && h('div.row-gap', null,
     h('button.btn', { onclick: newManual }, icon('plus'), T.newManual), h('a.btn.primary', { href: '#/collections/new?smart=1' }, icon('plus'), T.newSmart))));
-  if (!cols.length) { main.append(h('p.empty', null, T.collEmpty)); return; }
+  if (!cols.length) { main.append(emptyNote(T.collNone, T.collEmpty)); return; }
   const shelves = await Promise.all(cols.map(c => GET(`/api/collections/${c.id}?limit=20`, { quiet: true }).catch(() => null)));
   for (const [i, c] of cols.entries()) {
     const r = shelves[i];
@@ -1867,7 +1869,7 @@ async function viewDownloads() {
     if (dead) return; // left while the request was out: start no new timer
     const dev = deviceSection(() => { clearTimeout(timer); render(); });
     if (DEV && (devCall(() => DEV.list()) || []).some(x => x.state === 'preparing' || x.state === 'downloading')) { clearTimeout(timer); timer = setTimeout(render, 2000); }
-    if (!r.jobs.length) { put(box, h('p.empty', null, T.dlEmpty), dev); return; }
+    if (!r.jobs.length) { put(box, emptyNote(T.dlNone, T.dlEmpty, h('a.btn', { href: '#/home' }, T.home)), dev); return; }
     put(box, h('div.scroll-x', null, h('table.tbl', null, h('thead', null, h('tr', null, h('th', null, T.title), h('th', null, T.quality), h('th', null, T.status), h('th', null, ''))),
       h('tbody', null, r.jobs.map(j => h('tr', null,
         h('td', null, h('a', { href: '#/item/' + j.item_id }, j.file_name)),
