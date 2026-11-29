@@ -252,6 +252,8 @@ struct TVDetailView: View {
     @State private var subSearch: Item?
     /// Other sites' ratings and the box office (films and series), loaded after the page.
     @State private var scores: Scores?
+    /// The full overview with the file's tracks, opened from the overview or an info tile.
+    @State private var showAbout = false
 
     private var current: Item { detail?.item ?? item }
 
@@ -284,15 +286,21 @@ struct TVDetailView: View {
                     header
                     if let message = error ?? actionError { TVErrorText(message: message).padding(.horizontal, 80) }
                     if current.kind == .series || current.kind == .season { seasonsSection }
+                    reception
                     if let similar = detail?.similar, !similar.isEmpty {
                         TVShelf(title: L("Hasonlók"), items: similar)
                     }
+                    // Always something below the buttons to move down to, even for a film with no
+                    // similar titles: the tracks of the file and the full overview.
+                    infoSection
                 }
                 .padding(.top, 60)
                 .padding(.bottom, 80)
             }
             .scrollClipDisabled()
         }
+        // Play, not the overview above it, takes the focus when the page opens.
+        .defaultFocus($playFocused, true)
         .task { await load() }
         .onChange(of: model.playbackGeneration) { Task { await load() } }
         .task(id: season) { await loadEpisodes() }
@@ -308,6 +316,7 @@ struct TVDetailView: View {
             Text(L("{0} változat közül választhatsz", versions.count))
         }
         .sheet(item: $subSearch) { TVSubtitleSearchView(item: $0) }
+        .fullScreenCover(isPresented: $showAbout) { TVAboutView(item: current) }
     }
 
     private var header: some View {
@@ -324,9 +333,13 @@ struct TVDetailView: View {
                 Text(g.prefix(4).joined(separator: " · ")).font(.callout).foregroundStyle(Theme.muted)
             }
             if let o = current.overview, !o.isEmpty {
-                Text(o).font(.callout).foregroundStyle(Theme.plaster).lineLimit(5).frame(maxWidth: 1100, alignment: .leading)
+                // Focusable, so a long overview can be opened in full (Up from the buttons).
+                Button { showAbout = true } label: {
+                    Text(o).font(.callout).lineLimit(4).multilineTextAlignment(.leading)
+                        .frame(maxWidth: 1100, alignment: .leading)
+                }
+                .buttonStyle(TVTextStyle())
             }
-            reception
             if let v = chosenVersion {
                 Text([L("Változat: {0}", v.title), v.details].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.callout).foregroundStyle(Theme.plaster)
@@ -379,7 +392,7 @@ struct TVDetailView: View {
         .padding(.horizontal, 80)
     }
 
-    /// Ratings beside the budget and gross, read at a glance above the buttons.
+    /// Ratings beside the budget and gross, right under the buttons.
     @ViewBuilder private var reception: some View {
         let ratings = scores?.ratings ?? []
         let box = scores.flatMap { $0.hasBoxOffice && current.kind == .movie ? $0 : nil }
@@ -397,8 +410,31 @@ struct TVDetailView: View {
                     .frame(width: 600, alignment: .leading)
                 }
             }
-            .padding(.top, 10)
+            .padding(.horizontal, 80)
             .transition(.opacity)
+        }
+    }
+
+    /// Tiles with what the file holds (picture, sound, subtitles) and the overview; any of them
+    /// opens the full page of it.
+    @ViewBuilder private var infoSection: some View {
+        let tiles = InfoFact.facts(for: current)
+        if !tiles.isEmpty {
+            VStack(alignment: .leading, spacing: 20) {
+                TVHeading(text: L("Információk")).padding(.horizontal, 80)
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 36) {
+                        ForEach(tiles) { tile in
+                            Button { showAbout = true } label: { TVInfoTileLabel(tile: tile) }
+                                .buttonStyle(TVTileStyle())
+                        }
+                    }
+                    .padding(.horizontal, 80)
+                    .padding(.vertical, 24)
+                }
+                .scrollClipDisabled()
+            }
+            .focusSection()
         }
     }
 
@@ -425,7 +461,7 @@ struct TVDetailView: View {
                 HStack(spacing: 20) {
                     ForEach(seasons) { s in
                         Button { season = s.id } label: { Text(s.title) }
-                            .buttonStyle(TVPillStyle(prominent: s.id == season))
+                            .buttonStyle(TVPillStyle(selected: s.id == season))
                     }
                 }
                 .padding(.horizontal, 80)
@@ -527,7 +563,7 @@ struct TVLibrariesTab: View {
                     ForEach(libraries) { lib in
                         NavigationLink(value: lib) {
                             VStack(alignment: .leading, spacing: 10) {
-                                Image(systemName: icon(lib.kind)).font(.system(size: 56)).foregroundStyle(Theme.amber)
+                                TVRowIcon(systemName: icon(lib.kind)).font(.system(size: 56))
                                 Text(lib.name).font(.title3.weight(.semibold))
                                 if let n = lib.count { Text(L("{0} cím", n)).font(.callout).opacity(0.75) }
                             }
@@ -577,11 +613,11 @@ struct TVLibraryGrid: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 HStack(spacing: 20) {
-                    Text(library.name).font(Theme.display(64)).lineLimit(1)
-                    Spacer()
+                    Text(library.name).font(Theme.display(64)).lineLimit(1).minimumScaleFactor(0.6)
+                    Spacer(minLength: 40)
                     ForEach(ItemSort.allCases) { s in
                         Button(s.label) { sort = s }
-                            .buttonStyle(TVPillStyle(prominent: s == sort))
+                            .buttonStyle(TVPillStyle(selected: s == sort))
                     }
                 }
                 .focusSection()
@@ -605,14 +641,22 @@ struct TVLibraryGrid: View {
         .scrollClipDisabled()
         .background(Theme.black)
         .task(id: sort) { await load() }
-        .onChange(of: model.playbackGeneration) { Task { await load() } }
+        .onChange(of: model.playbackGeneration) { Task { await load(keepPages: true) } }
     }
 
-    private func load() async {
+    /// `keepPages`: after a playback only the watched marks change, so the first page is updated
+    /// in place and the pages loaded past it stay. Starting over would drop the card the focus
+    /// came back to, deep in a long library, and leave the focus nowhere.
+    private func load(keepPages: Bool = false) async {
         error = nil
         do {
             let page = try await model.api { [library, sort] in try await $0.items(library: library.id, sort: sort) }
-            items = page.items
+            if keepPages, items.count > page.items.count {
+                let fresh = Dictionary(page.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                items = items.map { fresh[$0.id] ?? $0 }
+            } else {
+                items = page.items
+            }
             total = page.total
             loaded = true
         } catch is CancellationError {
@@ -747,7 +791,7 @@ struct TVSettingsTab: View {
                                 style.size = s
                                 AppSettings.subtitleStyle = style
                             }
-                            .buttonStyle(TVPillStyle(prominent: s == subtitleSize))
+                            .buttonStyle(TVPillStyle(selected: s == subtitleSize))
                         }
                     }
                     .focusSection()
@@ -803,7 +847,7 @@ struct TVSettingsTab: View {
                 if model.languageLoading && model.languageChoice == code && Language.shared.code != code { ProgressView() }
             }
         }
-        .buttonStyle(TVPillStyle(prominent: model.languageChoice == code))
+        .buttonStyle(TVPillStyle(selected: model.languageChoice == code))
     }
 
     private func sizeLabel(_ s: SubtitleStyle.Size) -> String {

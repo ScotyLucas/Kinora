@@ -67,6 +67,8 @@ public struct Item: Codable, Sendable, Identifiable, Hashable {
     public var episodeCount: Int?
     public var unplayedCount: Int?
     public var userData: UserData?
+    /// The file's video, audio and subtitle streams; only the detail page (`item(_:)`) sends them.
+    public var streams: [MediaStream]?
 
     public init(id: Int, kind: Kind, title: String) {
         self.id = id; self.kind = kind; self.title = title

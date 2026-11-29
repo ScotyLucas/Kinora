@@ -26,6 +26,8 @@ struct ItemDetailView: View {
     @State private var selectedVersion: Int?
     @State private var subSearch: Item?
     @State private var langsFor: Item?
+    /// The file's every audio and subtitle track, opened from the "Információk" block.
+    @State private var tracksFor: Item?
     /// Other sites' ratings and the box office (films and series), loaded after the page.
     @State private var scores: Scores?
 
@@ -44,6 +46,7 @@ struct ItemDetailView: View {
                 ratings
                 overview
                 boxOffice
+                infoSection
                 if current.kind == .series || current.kind == .season { episodesSection }
                 if let similar = detail?.similar, !similar.isEmpty { similarSection(similar) }
                 if let error, detail == nil {
@@ -73,6 +76,7 @@ struct ItemDetailView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
         .sheet(item: $subSearch) { SubtitleSearchView(item: $0) }
         .sheet(item: $langsFor) { TitleLangsSheet(item: $0) }
+        .sheet(item: $tracksFor) { TracksSheet(item: $0) }
         .kinoraScreen()
         .navigationTitle(current.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -164,39 +168,30 @@ struct ItemDetailView: View {
                 versionPicker(chosen)
             }
             if let t = playTarget, t.kind == .movie || t.kind == .episode {
-                HStack(spacing: 20) {
-                    Button { Haptic.tap.play(); model.startParty(t) } label: {
-                        Label(L("Watch party indítása"), systemImage: "person.2")
-                            .padding(.vertical, 6)
-                            .contentShape(.rect)
-                    }
-                    .disabled(model.partyJoining)
+                // Equal tiles, icon above a short label: the row never breaks into ragged lines on a
+                // narrow phone or in a longer language.
+                HStack(spacing: 10) {
+                    SecondaryAction(title: L("Watch party"), icon: "person.2") { model.startParty(t) }
+                        .disabled(model.partyJoining)
                     if current.kind == .movie || current.kind == .episode {
-                        Button { Haptic.tap.play(); subSearch = t } label: {
-                            Label(L("Felirat keresése"), systemImage: "text.magnifyingglass")
-                                .padding(.vertical, 6)
-                                .contentShape(.rect)
-                        }
+                        SecondaryAction(title: L("Felirat keresése"), icon: "text.magnifyingglass") { subSearch = t }
                     }
                     // the film's or series' own audio and subtitle language
-                    Button { Haptic.tap.play(); langsFor = current } label: {
-                        Label(L("Nyelv"), systemImage: "captions.bubble")
-                            .padding(.vertical, 6)
-                            .contentShape(.rect)
-                    }
+                    SecondaryAction(title: L("Nyelv"), icon: "captions.bubble") { langsFor = current }
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.plaster)
+                .accessibilityElement(children: .contain)
             }
             if let t = playTarget, let p = t.progress {
                 HStack(spacing: 10) {
-                    ProgressView(value: p).tint(Theme.amber).frame(maxWidth: 120)
+                    ProgressView(value: p).tint(Theme.amber).frame(minWidth: 60, maxWidth: 120)
                     if let left = Format.runtime((t.runtimeSec ?? 0) - (t.userData?.position ?? 0)) {
-                        Text(L("még {0}", left)).font(.caption).foregroundStyle(Theme.muted)
+                        Text(L("még {0}", left)).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
                     }
                     Spacer()
                     Button { Haptic.tap.play(); model.play(t, from: 0) } label: {
                         Label(L("Lejátszás elölről"), systemImage: "arrow.counterclockwise")
+                            .lineLimit(1)
+                            .fixedSize()
                             .padding(.vertical, 12)
                             .contentShape(.rect)
                     }
@@ -374,6 +369,25 @@ struct ItemDetailView: View {
         Array(repeating: GridItem(.flexible(), spacing: 28, alignment: .top), count: metrics.regular ? 2 : 1)
     }
 
+    /// Length and the clock time it ends, the picture, the audio and subtitle languages of the file.
+    @ViewBuilder private var infoSection: some View {
+        let facts = InfoFact.facts(for: current)
+        if !facts.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L("Információk")).font(Theme.display(metrics.sectionTitle, weight: .bold))
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10, alignment: .top)], spacing: 10) {
+                    ForEach(facts) { fact in
+                        Button { Haptic.tap.play(); tracksFor = current } label: { FactTile(fact: fact) }
+                            .buttonStyle(.plain)
+                            .disabled(current.streams == nil)
+                    }
+                }
+            }
+            .frame(maxWidth: metrics.regular ? 760 : nil, alignment: .leading)
+            .padding(.horizontal, metrics.gutter)
+        }
+    }
+
     private func similarSection(_ items: [Item]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(L("Hasonlók")).font(Theme.display(metrics.sectionTitle, weight: .bold)).padding(.horizontal, metrics.gutter)
@@ -479,6 +493,87 @@ struct ItemDetailView: View {
         userData = u
         // Marking a series or season changes its episodes and the next one up.
         if current.kind == .series || current.kind == .season { await load() }
+    }
+}
+
+/// A secondary action under Play: icon above a short label, in an equal share of the row.
+private struct SecondaryAction: View {
+    var title: String
+    var icon: String
+    var action: () -> Void
+
+    var body: some View {
+        Button { Haptic.tap.play(); action() } label: {
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.body.weight(.semibold))
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(Theme.plaster)
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .padding(.horizontal, 6)
+            .background(Theme.panel, in: .rect(cornerRadius: 10))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// One fact of the "Információk" block.
+private struct FactTile: View {
+    var fact: InfoFact
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(fact.title, systemImage: fact.icon)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.muted)
+            ForEach(fact.lines, id: \.self) { line in
+                Text(line).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.plasterBright).lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
+        .padding(12)
+        .background(Theme.panel, in: .rect(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Every audio and subtitle track of the file, with the picture, from the "Információk" block.
+private struct TracksSheet: View {
+    var item: Item
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                let video = TrackText.video(item)
+                if !video.isEmpty {
+                    Section(L("Kép")) { Text(video.joined(separator: " · ")) }.listRowBackground(Theme.panel)
+                }
+                let audio = TrackText.streams(item, "audio")
+                if !audio.isEmpty {
+                    Section(L("Hang")) { ForEach(audio, id: \.self) { Text(TrackText.audio($0)) } }
+                        .listRowBackground(Theme.panel)
+                }
+                let subs = TrackText.streams(item, "subtitle")
+                Section(L("Feliratok")) {
+                    if subs.isEmpty { Text(L("Nincs felirat")).foregroundStyle(Theme.muted) }
+                    ForEach(subs, id: \.self) { Text(TrackText.subtitle($0)) }
+                }
+                .listRowBackground(Theme.panel)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.black)
+            .navigationTitle(item.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button(L("Kész")) { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

@@ -25,7 +25,7 @@ struct DownloadsView: View {
                     }
                     if !store.visible.isEmpty {
                         Section {
-                            ForEach(store.visible) { d in
+                            ForEach(ordered) { d in
                                 Button { model.play(d.item) } label: { SavedRow(download: d) }
                                     .buttonStyle(.plain)
                                     .swipeActions {
@@ -50,6 +50,14 @@ struct DownloadsView: View {
         .kinoraScreen()
         .navigationTitle(L("Letöltések"))
         .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountMenu() } }
+    }
+
+    /// Newest first, but a show's episodes stay together, in season and episode order.
+    private var ordered: [SavedDownload] {
+        let groups = Dictionary(grouping: store.visible) { d in d.item.seriesId.map { "s\($0)" } ?? "i\(d.id)" }
+        return groups.values
+            .sorted { ($0.map(\.savedAt).max() ?? .distantPast) > ($1.map(\.savedAt).max() ?? .distantPast) }
+            .flatMap { $0.sorted { ($0.item.seasonNum ?? 0, $0.item.episodeNum ?? 0) < ($1.item.seasonNum ?? 0, $1.item.episodeNum ?? 0) } }
     }
 
     private var usage: String {

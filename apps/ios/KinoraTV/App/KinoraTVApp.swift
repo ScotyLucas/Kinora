@@ -20,13 +20,29 @@ struct KinoraTVApp: App {
                 .environment(model)
                 .preferredColorScheme(.dark)
                 .tint(Theme.amber)
-                .task { _ = NetworkStatus.shared; HomeScenes.shared.warmUp(); await model.start() }
+                .task {
+                    _ = NetworkStatus.shared; HomeScenes.shared.warmUp(); await model.start()
+                    await devSignIn()
+                }
                 .onOpenURL { model.open($0) }
                 .onReceive(NotificationCenter.default.publisher(for: NetworkStatus.cameOnline)) { _ in model.syncOffline() }
         }
         .onChange(of: phase) { _, now in
             if now == .active { model.syncOffline() }
         }
+    }
+
+    /// Debug builds only: the simulator has no usable keyboard, so a test run signs in from the
+    /// environment (`SIMCTL_CHILD_KINORA_DEV_SERVER`, `…_USER`, `…_PASS` with `simctl launch`).
+    private func devSignIn() async {
+        #if DEBUG
+        let env = ProcessInfo.processInfo.environment
+        guard let address = env["KINORA_DEV_SERVER"] else { return }
+        try? await model.connect(to: address)
+        if let user = env["KINORA_DEV_USER"], let pass = env["KINORA_DEV_PASS"] {
+            try? await model.login(username: user, password: pass)
+        }
+        #endif
     }
 }
 

@@ -1,7 +1,7 @@
 import Foundation
 
 /// A stream of the file as the server probed it (video, audio or subtitle).
-public struct MediaStream: Decodable, Sendable, Hashable {
+public struct MediaStream: Codable, Sendable, Hashable {
     public var type: String
     public var typeIndex: Int
     public var codec: String?

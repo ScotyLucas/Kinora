@@ -5,11 +5,14 @@ import KinoraKit
 // so these read `isFocused` and lift the focused control in the foyer palette.
 
 /// Pill button: panel at rest (amber when prominent), light like the system buttons when focused.
+/// `selected` marks the current choice of a group (sort, season, size) with an amber ring and
+/// amber text, so it never looks like the focused pill or like a play button.
 struct TVPillStyle: ButtonStyle {
     var prominent = false
+    var selected = false
 
     func makeBody(configuration: Configuration) -> some View {
-        PillBody(configuration: configuration, prominent: prominent)
+        PillBody(configuration: configuration, prominent: prominent, selected: selected)
     }
 
     private struct PillBody: View {
@@ -17,6 +20,12 @@ struct TVPillStyle: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
         let configuration: Configuration
         let prominent: Bool
+        let selected: Bool
+
+        private var ink: Color {
+            if focused || prominent { return Theme.amberInk }
+            return selected ? Theme.amber : Theme.plasterBright
+        }
 
         var body: some View {
             configuration.label
@@ -28,8 +37,9 @@ struct TVPillStyle: ButtonStyle {
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 34)
                 .frame(minHeight: 66)
-                .foregroundStyle(focused || prominent ? Theme.amberInk : Theme.plasterBright)
+                .foregroundStyle(ink)
                 .background(focused ? Theme.plasterBright : prominent ? Theme.amber : Theme.raised, in: .capsule)
+                .overlay { if selected && !focused { Capsule().strokeBorder(Theme.amber, lineWidth: 3) } }
                 .opacity(enabled ? 1 : 0.45)
                 .scaleEffect(focused ? (configuration.isPressed ? 1.02 : 1.08) : 1)
                 .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: 18, y: 10)
@@ -54,6 +64,56 @@ struct TVCardStyle: ButtonStyle {
                 .shadow(color: .black.opacity(focused ? 0.6 : 0), radius: 24, y: 14)
                 .zIndex(focused ? 1 : 0)
                 .animation(.easeOut(duration: 0.18), value: focused)
+                .environment(\.tvCardFocused, focused)
+        }
+    }
+}
+
+/// A paragraph that can take the focus (the detail page's overview): at rest only text, focused it
+/// sits on a light panel, so it reads as something to open.
+struct TVTextStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TextBody(configuration: configuration)
+    }
+
+    private struct TextBody: View {
+        @Environment(\.isFocused) private var focused
+        let configuration: Configuration
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(focused ? Theme.amberInk : Theme.plaster)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+                .background(focused ? Theme.plasterBright : .clear, in: .rect(cornerRadius: 18))
+                // The panel grows out of the text instead of pushing it right.
+                .padding(.horizontal, -24)
+                .padding(.vertical, -16)
+                .scaleEffect(focused ? (configuration.isPressed ? 1.0 : 1.02) : 1)
+                .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: 18, y: 10)
+                .animation(.easeOut(duration: 0.15), value: focused)
+        }
+    }
+}
+
+/// Info tile (detail page): a panel that turns light and lifts when focused.
+struct TVTileStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TileBody(configuration: configuration)
+    }
+
+    private struct TileBody: View {
+        @Environment(\.isFocused) private var focused
+        let configuration: Configuration
+
+        var body: some View {
+            configuration.label
+                .padding(28)
+                .foregroundStyle(focused ? Theme.amberInk : Theme.plasterBright)
+                .background(focused ? Theme.plasterBright : Theme.panel.opacity(0.85), in: .rect(cornerRadius: 20))
+                .scaleEffect(focused ? (configuration.isPressed ? 1.02 : 1.06) : 1)
+                .shadow(color: .black.opacity(focused ? 0.55 : 0), radius: 20, y: 12)
+                .animation(.easeOut(duration: 0.15), value: focused)
                 .environment(\.tvCardFocused, focused)
         }
     }
@@ -141,6 +201,17 @@ struct TVButtonRow: Layout {
         }
         if !line.items.isEmpty { lines.append(line) }
         return lines
+    }
+}
+
+/// An amber icon in a row or card that turns dark on the amber of the focused row, instead of
+/// vanishing into it.
+struct TVRowIcon: View {
+    var systemName: String
+    @Environment(\.tvCardFocused) private var focused
+
+    var body: some View {
+        Image(systemName: systemName).foregroundStyle(focused ? Theme.amberInk : Theme.amber)
     }
 }
 

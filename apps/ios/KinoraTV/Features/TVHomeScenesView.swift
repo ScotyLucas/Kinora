@@ -55,6 +55,6 @@ struct TVHomeScenesView: View {
             picks[moment] = id
             homes.setScene(id, for: moment)
         }
-        .buttonStyle(TVPillStyle(prominent: picks[moment] == id))
+        .buttonStyle(TVPillStyle(selected: picks[moment] == id))
     }
 }

@@ -34,7 +34,7 @@ struct TVSubtitleSearchView: View {
                             Button { toggle(code) } label: {
                                 if on { Label(langName(code), systemImage: "checkmark") } else { Text(langName(code)) }
                             }
-                            .buttonStyle(TVPillStyle(prominent: on))
+                            .buttonStyle(TVPillStyle(selected: on))
                         }
                     }
                     .focusSection()

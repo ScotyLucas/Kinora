@@ -171,11 +171,21 @@ struct WideCard: View {
                 .pointerLift(cornerRadius: 8)
             Text(item.kind == .episode ? (item.seriesTitle ?? item.title) : item.title)
                 .font(.subheadline.weight(.semibold)).lineLimit(1)
-            Text(item.kind == .episode ? [item.episodeLabel, item.title].compactMap { $0 }.joined(separator: " · ") : Format.subtitle(item))
+            Text(caption)
                 .font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
         }
         .frame(width: metrics.wide)
         .accessibilityElement(children: .combine)
+    }
+
+    /// "1. évad 3. rész · Pilot", or for a started title how much is left: "2012 · még 48 perc".
+    private var caption: String {
+        let base = item.kind == .episode ? [item.episodeLabel, item.title].compactMap { $0 }.joined(separator: " · ")
+                                         : Format.subtitle(item)
+        guard item.progress != nil, let len = item.runtimeSec,
+              let left = Format.runtime(len - (item.userData?.position ?? 0)) else { return base }
+        let lead = item.kind == .episode ? item.episodeLabel ?? "" : base
+        return [lead, L("még {0}", left)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
@@ -268,7 +278,7 @@ enum Format {
         return parts.joined(separator: " · ")
     }
 
-    private static func resolution(_ w: Int, _ h: Int) -> String {
+    static func resolution(_ w: Int, _ h: Int) -> String {
         switch max(w, h * 16 / 9) {
         case 3200...: "4K"
         case 1800...: "1080p"
