@@ -5,6 +5,22 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 
 ## Kiadatlan / Unreleased
 
+## 1.1.103 – 2026-11-30
+
+- **Új (előzetesek):** a filmek és sorozatok YouTube-előzetese a cím oldaláról és a keresőből is elindítható: a webes
+  és az androidos alkalmazásban ablakban, az iOS-alkalmazásban beágyazott lejátszóban, az Apple TV-n a YouTube
+  alkalmazásban, vagy ha az nincs telepítve, QR-kóddal a telefonon. TMDB-kulcs kell hozzá. / Films and series play
+  their YouTube trailer from the title page and from search: in a window on web and Android, in an embedded player on
+  iOS, and in the YouTube app on Apple TV, or as a QR code for the phone when it is not installed. Needs a TMDB key.
+- **Web:** érintőképernyőn a lejátszóra koppintás a vezérlőket mutatja vagy rejti; rendezettebb üres állapotok; a
+  folytatható kártyákon a hátralévő idő; telefonon rövidített leírás „Több” gombbal és a film végének időpontja. / On
+  touch a tap shows or hides the player controls; tidier empty states; time left on continue cards; on a phone a
+  shortened overview with More and the time the film ends.
+- **Apple TV és iOS:** „Információk” blokk a részletek oldalon (hossz a befejezés idejével, kép, hang, felirat) és
+  teljes sávlista; a Lejátszás kapja a fókuszt; hosszan nyomva újra váltható a befejezési idő. / An Info block on the
+  detail page with the full track list; Play takes the focus; a long press toggles the end time again.
+- **Android:** aláírt App Bundle a Google Playhez. / Signed App Bundle for Google Play.
+
 - **iOS (kérések):** a kérés letöltésének Live Activityje koppintásra a Felfedezés → Kéréseim oldalra visz (a megérkezett
   cím a saját oldalára), és ha nem tudja megnyitni a titkosított állapotot, „Letöltöm, amit kértél” szöveggel szól a
   semmitmondó „Kérés beszerzése” helyett. / The request download Live Activity opens Discover → My requests when tapped
