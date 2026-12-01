@@ -5,6 +5,14 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 
 ## Kiadatlan / Unreleased
 
+## 1.2.0 – 2026-12-01
+
+- **iOS (Üzenetek):** a kinagyított Kinora-panelen az „Új a könyvtárban” rácsként tölti ki a helyet, az elküldött
+  watch party meghívó a cím képével a panel tetején jelenik meg, a matricák nagyobbak, és az „Indítás a Kinorában”
+  felirata nem törik. / On the expanded Kinora panel in Messages, New in the library is a grid that fills the space,
+  a sent watch party invite shows the title's art at the top, stickers are bigger, and Start in Kinora stays on one
+  line.
+
 ## 1.1.103 – 2026-11-30
 
 - **Új (előzetesek):** a filmek és sorozatok YouTube-előzetese a cím oldaláról és a keresőből is elindítható: a webes
