@@ -56,7 +56,9 @@ final class MessagesModel {
     private(set) var sending = false
     var error: String?
     /// The invite just put into the message field: the panel offers to start the room.
-    var sent: KinoraInvite?
+    var sent: KinoraInvite? { didSet { if sent == nil { sentItem = nil } } }
+    /// The title of the sent invite, for its artwork on a tall panel.
+    private(set) var sentItem: Item?
     var received: Received?
 
     private var client: KinoraClient?
@@ -179,7 +181,10 @@ final class MessagesModel {
             SentLog.add(message.url)
             Haptics.success()
             self.pick = nil
-            if invite.partyCode != nil { sent = invite }
+            if invite.partyCode != nil {
+                sent = invite
+                sentItem = art
+            }
             actions?.collapse()
         } catch let e as MessagesError {
             error = e.text

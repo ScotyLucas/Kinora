@@ -85,8 +85,18 @@ struct TabStrip: View {
 
 struct PartyTab: View {
     @Bindable var model: MessagesModel
+    /// Tall enough for a grid: the expanded sheet, or the iPad's floating panel. A short compact
+    /// panel keeps the posters in one scrolling row.
+    @State private var tall = false
+
+    private let columns = [GridItem(.adaptive(minimum: 96, maximum: 140), spacing: 12)]
 
     var body: some View {
+        content
+            .onGeometryChange(for: Bool.self) { $0.size.height > 420 } action: { tall = $0 }
+    }
+
+    @ViewBuilder private var content: some View {
         if model.phase == .signedOut {
             SignedOutView(model: model)
         } else if model.phase == .loading {
@@ -112,7 +122,17 @@ struct PartyTab: View {
                             }
                         }
                     }
-                    if !model.recentItems.isEmpty {
+                    if !model.recentItems.isEmpty && tall {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ShelfTitle(title: L("Új a könyvtárban"))
+                            LazyVGrid(columns: columns, spacing: 14) {
+                                ForEach(model.recentItems, id: \.id) { item in
+                                    PosterCard(model: model, item: item, width: nil) { model.choose(item, mode: .party) }
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                        }
+                    } else if !model.recentItems.isEmpty {
                         Shelf(title: L("Új a könyvtárban")) {
                             ForEach(model.recentItems, id: \.id) { item in
                                 PosterCard(model: model, item: item, width: 92) { model.choose(item, mode: .party) }
@@ -196,11 +216,16 @@ struct SignedOutView: View {
 
 struct StickersGrid: View {
     @State private var stickers: [(StickerDesign, MSSticker)] = []
-    private let columns = [GridItem(.adaptive(minimum: 96, maximum: 130), spacing: 8)]
+    /// The expanded panel: bigger stickers, so the dozen of them fill it.
+    @State private var tall = false
+    private var columns: [GridItem] {
+        tall ? [GridItem(.adaptive(minimum: 100, maximum: 180), spacing: 12)]
+             : [GridItem(.adaptive(minimum: 96, maximum: 130), spacing: 8)]
+    }
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 8) {
+            LazyVGrid(columns: columns, spacing: tall ? 12 : 8) {
                 ForEach(stickers, id: \.0.id) { design, sticker in
                     StickerCell(sticker: sticker)
                         .aspectRatio(1, contentMode: .fit)
@@ -217,6 +242,7 @@ struct StickersGrid: View {
                 .padding(.bottom, 20)
         }
         .scrollIndicators(.hidden)
+        .onGeometryChange(for: Bool.self) { $0.size.height > 420 } action: { tall = $0 }
         .task {
             guard stickers.isEmpty else { return }
             stickers = StickerDesign.all.compactMap { d in StickerStore.sticker(d).map { (d, $0) } }
@@ -232,17 +258,25 @@ struct Shelf<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title.uppercased())
-                .font(Theme.display(17, weight: .bold))
-                .tracking(1.5)
-                .foregroundStyle(Theme.plaster)
-                .padding(.horizontal, 16)
+            ShelfTitle(title: title)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) { content }
                     .padding(.horizontal, 16)
             }
             .scrollIndicators(.hidden)
         }
+    }
+}
+
+struct ShelfTitle: View {
+    var title: String
+
+    var body: some View {
+        Text(title.uppercased())
+            .font(Theme.display(17, weight: .bold))
+            .tracking(1.5)
+            .foregroundStyle(Theme.plaster)
+            .padding(.horizontal, 16)
     }
 }
 
@@ -497,9 +531,36 @@ struct PickView: View {
 struct SentView: View {
     var model: MessagesModel
     var invite: KinoraInvite
+    /// A tall panel (the iPad's, or an expanded sheet) shows the title's art above the code and
+    /// keeps everything at the top instead of floating in the middle.
+    @State private var tall = false
 
     var body: some View {
         VStack(spacing: 12) {
+            if tall, let item = model.sentItem {
+                ZStack(alignment: .bottomLeading) {
+                    Artwork(model: model, item: item, kind: item.kind == .episode ? .thumb : .backdrop, showsTitle: false)
+                        .frame(height: 180)
+                        .frame(maxWidth: .infinity)
+                    LinearGradient(colors: [.clear, Theme.black.opacity(0.9)], startPoint: .center, endPoint: .bottom)
+                    VStack(alignment: .leading, spacing: 4) {
+                        MarqueeLabel(text: "Watch party", size: 13)
+                        Text(invite.title)
+                            .font(Theme.display(26, weight: .bold))
+                            .foregroundStyle(Theme.plasterBright)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.7)
+                        if !invite.subtitle.isEmpty {
+                            Text(invite.subtitle).font(.footnote).foregroundStyle(Theme.plaster)
+                        }
+                    }
+                    .padding(14)
+                }
+                .frame(height: 180)
+                .clipShape(.rect(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.rule))
+                .padding(.bottom, 6)
+            }
             HStack(spacing: 12) {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 30)).foregroundStyle(Theme.amber)
                 VStack(alignment: .leading, spacing: 2) {
@@ -523,6 +584,8 @@ struct SentView: View {
                     model.startSent()
                 } label: {
                     Label(L("Indítás a Kinorában"), systemImage: "play.fill")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
                 .buttonStyle(PrimaryButtonStyle())
             }
@@ -531,7 +594,8 @@ struct SentView: View {
                 .foregroundStyle(Theme.plaster)
         }
         .padding(16)
-        .frame(maxHeight: .infinity)
+        .frame(maxHeight: .infinity, alignment: tall ? .top : .center)
+        .onGeometryChange(for: Bool.self) { $0.size.height > 420 } action: { tall = $0 }
     }
 }
 
