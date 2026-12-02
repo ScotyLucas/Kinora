@@ -85,15 +85,25 @@ route('play', async (parts, q) => {
   const duration = () => (info && info.duration) || (video.duration && isFinite(video.duration) ? offset + video.duration : 0);
 
   // ---------------------------------------------------------------- start / restart
+  let startGen = 0; // bumped by every start(): a response to an older one is stale
   async function start(at: number) {
+    const gen = ++startGen;
     put(center, h('div.spinner'));
     const body: any = { caps, start: at, max_bitrate: maxBitrate, prev_session: session || undefined };
+    // The server stops prev_session now; forget it so a seek while this request is still
+    // waiting does not name it again (and leave this request's new session running).
+    session = '';
     if (audioIdx !== null) body.audio_idx = audioIdx;
     if (burnIdx !== null) body.burn_sub_idx = burnIdx;
     if (force) body.force = force;
     let r: PlayResp;
     try { r = await api().post<PlayResp>(`/api/items/${id}/playback`, body); }
-    catch (e: any) { return fail(e.message, e.body && e.body.reasons); }
+    catch (e: any) { if (gen === startGen) fail(e.message, e.body && e.body.reasons); return; }
+    if (gen !== startGen) {
+      // A later seek asked for another session meanwhile: this one is not needed.
+      if (r.session) api().del('/api/hls/' + r.session).catch(() => { /* */ });
+      return;
+    }
     info = r;
     session = r.session || '';
     audioIdx = r.audio_idx;
@@ -428,6 +438,7 @@ route('play', async (parts, q) => {
     video.pause();
     video.removeAttribute('src');
     try { video.load(); } catch { /* */ }
+    startGen++; // a playback request still on its way stops its own session when it lands
     if (session) api().del('/api/hls/' + session).catch(() => { /* */ });
     if (isNative) KinoraNative.keepAwake({ on: false }).catch(() => { /* */ });
     try { if (getPlatform() === 'tizen' && w.webapis && w.webapis.appcommon) w.webapis.appcommon.setScreenSaver(w.webapis.appcommon.AppCommonScreenSaverState.SCREEN_SAVER_ON); } catch { /* */ }

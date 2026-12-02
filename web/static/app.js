@@ -2704,6 +2704,7 @@ async function viewPlayer(id, q) {
 
   // ---------------------------------------------------------------- state
   let info = null, item = null, hls = null, offset = 0, mode = 'direct', session = null;
+  let startGen = 0; // bumped by every start(): a response to an older one is stale
   let audioIdx = null, burnIdx = null, maxBitrate = 0, force = '', subIdx = -1, showAllLangs = false;
   let duration = 0, credits = null, nextItem = null, nextShown = false, nextTimer = null, lastReport = 0, exiting = false;
   let dragging = false, dead = false;
@@ -2735,13 +2736,18 @@ async function viewPlayer(id, q) {
     if (dead) return;
     clearUpNext();
     put(mid, spinner);
+    const gen = ++startGen;
     const body = { caps: casting ? CAST_CAPS : caps, start: startAt, max_bitrate: maxBitrate, force: casting && force === 'remux' ? '' : force, prev_session: session || '' };
+    // The server stops prev_session now; forget it so a seek while this request is still
+    // waiting does not name it again (and leave this request's new session running).
+    session = null;
     if (audioIdx != null) body.audio_idx = audioIdx;
     if (burnIdx != null) body.burn_sub_idx = burnIdx;
     let r;
     try { r = await POST(`/api/items/${id}/playback`, body, { quiet: true }); }
-    catch (e) { return showError(e.message, e.body && e.body.reasons); }
-    if (dead) { if (r.session) fetch('/api/hls/' + r.session, { method: 'DELETE', credentials: 'same-origin' }); return; }
+    catch (e) { if (gen === startGen && !dead) showError(e.message, e.body && e.body.reasons); return; }
+    // closed, or a later seek asked for another session meanwhile: this one is not needed
+    if (dead || gen !== startGen) { if (r.session) fetch('/api/hls/' + r.session, { method: 'DELETE', credentials: 'same-origin' }); return; }
     // the server sends chapters with Go field names (Start, Title)
     r.chapters = (r.chapters || []).map(c => ({ start: c.start ?? c.Start ?? 0, title: c.title ?? c.Title ?? '' }));
     info = r; mode = r.mode; session = r.session || null; offset = r.start_offset || 0;
