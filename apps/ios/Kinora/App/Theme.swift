@@ -10,8 +10,25 @@ enum Theme {
     static let plasterBright = Color(hex: 0xEFE7DA)
     static let plaster = Color(hex: 0xCFC5B6)
     static let muted = Color(hex: 0x9D9387)
-    static let amber = Color(hex: 0xF0B44C)
-    static let amberInk = Color(hex: 0x2B1C00)
+    /// The accent: Kinora's amber, or the colour the server admin chose (GET /api/branding).
+    static var amber: Color { Color(hex: accentHex) }
+    /// Text on the accent: dark ink on a light accent, near-white on a dark one.
+    static var amberInk: Color { accentIsLight ? Color(hex: 0x2B1C00) : Color(hex: 0xFFF8EE) }
+
+    static let defaultAccent: UInt32 = 0xF0B44C
+    /// Written on the main actor only (BrandAccent.apply); read while drawing.
+    nonisolated(unsafe) private(set) static var accentHex: UInt32 = BrandAccent.saved() ?? defaultAccent
+    nonisolated(unsafe) private static var accentIsLight = BrandAccent.isLight(accentHex)
+
+    /// Sets the accent; true when it changed (the caller redraws the views).
+    @MainActor @discardableResult
+    static func setAccent(_ hex: UInt32?) -> Bool {
+        let v = hex ?? defaultAccent
+        guard v != accentHex else { return false }
+        accentHex = v
+        accentIsLight = BrandAccent.isLight(v)
+        return true
+    }
     static let danger = Color(hex: 0xE8705F)
     /// Going the right way: a goal ahead of plan, a number up on the period before.
     static let ok = Color(hex: 0x8FC27A)
@@ -31,6 +48,54 @@ extension Color {
     init(css: String) {
         let v = UInt32(css.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16)
         self = v.map { Color(hex: $0) } ?? Theme.raised
+    }
+}
+
+/// The server's accent colour, kept between launches so the app opens in it.
+enum BrandAccent {
+    private static let key = "brandAccent"
+
+    static func saved() -> UInt32? {
+        UserDefaults.standard.string(forKey: key).flatMap(parse)
+    }
+
+    /// "#c97c5d" → 0xC97C5D; nil for anything that is not a 6-digit hex colour.
+    static func parse(_ css: String) -> UInt32? {
+        let t = css.trimmingCharacters(in: .whitespaces)
+        guard t.count == 7, t.hasPrefix("#") else { return nil }
+        return UInt32(t.dropFirst(), radix: 16)
+    }
+
+    static func isLight(_ hex: UInt32) -> Bool {
+        func lin(_ c: UInt32) -> Double {
+            let v = Double(c & 0xFF) / 255
+            return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        let l = 0.2126 * lin(hex >> 16) + 0.7152 * lin(hex >> 8) + 0.0722 * lin(hex)
+        return l > 0.18
+    }
+
+    /// Applies (and remembers) the server's accent; "" or nil means Kinora's own amber.
+    /// Returns true when the colour changed.
+    @MainActor @discardableResult
+    static func apply(_ css: String?) -> Bool {
+        let hex = css.flatMap(parse)
+        if let hex { UserDefaults.standard.set(String(format: "#%06X", hex), forKey: key) }
+        else { UserDefaults.standard.removeObject(forKey: key) }
+        return Theme.setAccent(hex)
+    }
+
+    private struct Branding: Decodable { let accent: String? }
+
+    /// Fetches the public branding of a server (no sign-in needed).
+    static func fetch(_ baseURL: String) async -> String?? {
+        guard let url = URL(string: baseURL + "/api/branding") else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let b = try? JSONDecoder().decode(Branding.self, from: data) else { return nil }
+        return .some(b.accent)
     }
 }
 

@@ -15,7 +15,7 @@ struct KinoraTVApp: App {
     var body: some Scene {
         WindowGroup {
             TVRootView()
-                .id(model.languageGeneration)
+                .id("\(model.languageGeneration)-\(model.accentGeneration)")
                 .environment(\.locale, Language.shared.locale)
                 .environment(model)
                 .preferredColorScheme(.dark)
@@ -28,7 +28,7 @@ struct KinoraTVApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: NetworkStatus.cameOnline)) { _ in model.syncOffline() }
         }
         .onChange(of: phase) { _, now in
-            if now == .active { model.syncOffline() }
+            if now == .active { model.syncOffline(); Task { await model.refreshAccent() } }
         }
     }
 

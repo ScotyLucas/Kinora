@@ -576,9 +576,30 @@ function applyBranding() {
   if (!b) return;
   if (b.favicon) document.querySelector('link[rel="icon"]')?.setAttribute('href', b.favicon);
   if (b.icon_192) document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href', b.icon_192);
-  if (b.accent && /^#[0-9a-f]{6}$/i.test(b.accent)) document.documentElement.style.setProperty('--amber', b.accent);
-  else document.documentElement.style.removeProperty('--amber');
+  setAccent(b.accent);
 }
+
+// The admin's accent (Admin → Branding) with the colours derived from it: the ink on top of it
+// (dark on a light accent, near-white on a dark one) and the dimmed variant.
+function setAccent(accent) {
+  const st = document.documentElement.style;
+  if (!accent || !/^#[0-9a-f]{6}$/i.test(accent)) { for (const v of ['--amber', '--amber-ink', '--amber-dim']) st.removeProperty(v); return; }
+  const n = parseInt(accent.slice(1), 16), ch = [n >> 16 & 255, n >> 8 & 255, n & 255];
+  const lin = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const lum = 0.2126 * lin(ch[0]) + 0.7152 * lin(ch[1]) + 0.0722 * lin(ch[2]);
+  st.setProperty('--amber', accent);
+  st.setProperty('--amber-ink', lum > 0.18 ? '#2b1c00' : '#fff8ee');
+  st.setProperty('--amber-dim', '#' + ch.map(c => Math.round(c * 0.69).toString(16).padStart(2, '0')).join(''));
+}
+
+// An app (Android, TV) stays open for days: pick up an accent the admin changed meanwhile.
+let brandingCheckedAt = Date.now();
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || Date.now() - brandingCheckedAt < 60000) return;
+  brandingCheckedAt = Date.now();
+  const b = await GET('/api/branding', { quiet: true }).catch(() => null);
+  if (b && (b.accent || '') !== ((state.branding && state.branding.accent) || '')) { state.branding = b; applyBranding(); }
+});
 
 function authPage(title, lede, form) {
   put(app(), h('div.center', null, h('div.auth', null, brandMark('span'), h('h1', null, title), h('p.lede', null, lede), form, langSwitch(),

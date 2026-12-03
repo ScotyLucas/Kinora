@@ -11,7 +11,7 @@ struct KinoraApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .id(model.languageGeneration)
+                .id("\(model.languageGeneration)-\(model.accentGeneration)")
                 .environment(\.locale, Language.shared.locale)
                 .environment(model)
                 .preferredColorScheme(.dark)
@@ -44,7 +44,7 @@ struct KinoraApp: App {
         // refreshing on the way out catches all of them.
         .onChange(of: phase) { _, now in
             if now == .background { model.reloadWidgets() }
-            if now == .active { model.syncOffline() }
+            if now == .active { model.syncOffline(); Task { await model.refreshAccent() } }
         }
     }
 }

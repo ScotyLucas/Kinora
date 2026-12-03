@@ -104,6 +104,25 @@
     });
   }
 
+  // ------------------------------------------------------------------ server accent colour
+  // The admin's accent (Admin → Branding) of the last server colours the launcher too.
+  function applyAccent(accent) {
+    var st = document.documentElement.style;
+    if (!accent || !/^#[0-9a-fA-F]{6}$/.test(accent)) { st.removeProperty('--amber'); st.removeProperty('--amber-ink'); return; }
+    var n = parseInt(accent.slice(1), 16), lum = 0, w = [0.0722, 0.7152, 0.2126];
+    for (var k = 0; k < 3; k++) { var c = ((n >> (8 * k)) & 255) / 255; lum += w[k] * (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)); }
+    st.setProperty('--amber', accent);
+    st.setProperty('--amber-ink', lum > 0.18 ? '#2b1c00' : '#fff8ee');
+  }
+  /** Reads the server's accent (resolves with undefined on any failure, never later than `ms`). */
+  function fetchAccent(base, ms) {
+    return new Promise(function (resolve) {
+      var timer = setTimeout(function () { resolve(undefined); }, ms);
+      fetch(base + '/api/branding', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (b) { clearTimeout(timer); resolve(b ? (b.accent || '') : undefined); }, function () { clearTimeout(timer); resolve(undefined); });
+    });
+  }
+
   // ------------------------------------------------------------------ opening a server
   var opening = 0; // generation: Cancel or Back abandons a running attempt
   function launcherURL() { return /^https?:$/.test(location.protocol) ? location.href.split('#')[0] : ''; }
@@ -139,8 +158,12 @@
         if (gen !== opening) return;
         if (r.status.server_id && s.id && s.id.indexOf('http') !== 0 && r.status.server_id !== s.id) return next(); // another server there now
         s.url = r.url; s.urls = merge(r.url, s.urls, r.status.public_url); s.name = r.status.server_name || s.name; s.lastUsed = Date.now();
-        remember(s);
-        go(r.url);
+        fetchAccent(r.url, 1200).then(function (accent) {
+          if (gen !== opening) return;
+          if (accent !== undefined) s.accent = accent;
+          remember(s);
+          go(r.url);
+        });
       }, next);
     })();
   }
@@ -499,6 +522,7 @@
   var intent = location.hash.replace('#', '');
   if (intent === 'exit') { exit(); return; }
   var servers = load().sort(function (a, b) { return (b.lastUsed || 0) - (a.lastUsed || 0); });
+  if (servers.length) applyAccent(servers[0].accent);
   if (intent !== 'servers' && !session('kinora.launched') && servers.length) open(servers[0]);
   else showList();
   window.addEventListener('pageshow', function (e) { if (e.persisted) { opening++; showList(); } });

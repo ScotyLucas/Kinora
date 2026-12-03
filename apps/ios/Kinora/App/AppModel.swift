@@ -66,6 +66,8 @@ final class AppModel {
     private(set) var playbackGeneration = 0
     /// Bumped when the app's language changes; the root view is rebuilt with it.
     private(set) var languageGeneration = 0
+    /// Bumped when the server's accent colour changes, so the views redraw in it.
+    private(set) var accentGeneration = 0
     /// The languages the picker offers (the device's and the server's last list).
     private(set) var languages: [LanguageInfo] = Language.shared.known
     /// A language is being downloaded for the picker.
@@ -175,6 +177,7 @@ final class AppModel {
         servers = store.servers
         use(store.current ?? s)
         status = r.status
+        Task { await refreshAccent() }
         screen = store.token(for: id) == nil ? .login : .profiles
         if screen == .profiles { try? await loadMe() }
     }
@@ -255,6 +258,13 @@ final class AppModel {
     private func refreshStatus() async {
         guard let server else { return }
         status = try? await Discovery.probe(server.url).status
+        await refreshAccent()
+    }
+
+    /// The admin's accent colour (Admin → Branding) also colours the apps.
+    func refreshAccent() async {
+        guard let server, case .some(let accent) = await BrandAccent.fetch(server.url) else { return }
+        if BrandAccent.apply(accent) { accentGeneration += 1 }
     }
 
     // MARK: - login
