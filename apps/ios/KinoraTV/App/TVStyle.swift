@@ -10,9 +10,11 @@ import KinoraKit
 struct TVPillStyle: ButtonStyle {
     var prominent = false
     var selected = false
+    /// A round button with only the symbol (a toggle such as watched or favourite); the title stays the VoiceOver label.
+    var iconOnly = false
 
     func makeBody(configuration: Configuration) -> some View {
-        PillBody(configuration: configuration, prominent: prominent, selected: selected)
+        PillBody(configuration: configuration, prominent: prominent, selected: selected, iconOnly: iconOnly)
     }
 
     private struct PillBody: View {
@@ -21,6 +23,7 @@ struct TVPillStyle: ButtonStyle {
         let configuration: Configuration
         let prominent: Bool
         let selected: Bool
+        let iconOnly: Bool
 
         private var ink: Color {
             if focused || prominent { return Theme.amberInk }
@@ -30,13 +33,13 @@ struct TVPillStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(.headline)
-                .labelStyle(.titleAndIcon)
+                .labelStyle(PillLabelStyle(iconOnly: iconOnly))
                 // A label never wraps or hyphenates ("Kedvencek-hez"): a row that runs out of room
                 // moves whole buttons to the next line instead (TVButtonRow).
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 34)
-                .frame(minHeight: 66)
+                .padding(.horizontal, iconOnly ? 0 : 34)
+                .frame(minWidth: iconOnly ? 66 : nil, minHeight: 66)
                 .foregroundStyle(ink)
                 .background(focused ? Theme.plasterBright : prominent ? Theme.amber : Theme.raised, in: .capsule)
                 .overlay { if selected && !focused { Capsule().strokeBorder(Theme.amber, lineWidth: 3) } }
@@ -44,6 +47,17 @@ struct TVPillStyle: ButtonStyle {
                 .scaleEffect(focused ? (configuration.isPressed ? 1.02 : 1.08) : 1)
                 .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: 18, y: 10)
                 .animation(.easeOut(duration: 0.15), value: focused)
+        }
+    }
+}
+
+private struct PillLabelStyle: LabelStyle {
+    var iconOnly: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        if iconOnly {
+            Label(configuration).labelStyle(.iconOnly)
+        } else {
+            Label(configuration).labelStyle(.titleAndIcon)
         }
     }
 }

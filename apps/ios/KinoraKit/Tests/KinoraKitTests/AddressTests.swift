@@ -42,4 +42,12 @@ import Testing
         #expect(ServerStatus(version: "1", apiVersion: 2, minClientApi: 3, serverName: "x").incompatibility == .serverTooNew)
         #expect(ServerStatus(version: "1", serverName: "x").incompatibility == nil)
     }
+
+    @Test func listLabel() {
+        #expect(ServerAddress.label(of: "http://192.168.1.10:8096") == "192.168.1.10")
+        #expect(ServerAddress.label(of: "http://127.0.0.1:18120") == "127.0.0.1:18120")
+        #expect(ServerAddress.label(of: "https://mozi.pelda.hu") == "mozi.pelda.hu")
+        #expect(ServerAddress.label(of: "https://mozi.pelda.hu:443") == "mozi.pelda.hu")
+        #expect(ServerAddress.label(of: "http://nas.local:9000/kinora") == "nas.local:9000")
+    }
 }

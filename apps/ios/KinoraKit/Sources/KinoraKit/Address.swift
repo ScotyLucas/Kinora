@@ -84,4 +84,14 @@ public enum ServerAddress {
     public static func host(of base: String) -> String {
         URL(string: base)?.host() ?? base
     }
+
+    /// How a saved server is named in lists: the host, plus the port when it is not the one the address implies
+    /// (Kinora's 8096, or 80/443 for the scheme) – two servers on one machine must not read the same.
+    public static func label(of base: String) -> String {
+        guard let url = URL(string: base), let host = url.host() else { return base }
+        let shown = host.contains(":") ? "[\(host)]" : host
+        guard let port = url.port else { return shown }
+        let implied = port == KinoraProtocol.defaultPort || (url.scheme == "http" && port == 80) || (url.scheme == "https" && port == 443)
+        return implied ? shown : "\(shown):\(port)"
+    }
 }

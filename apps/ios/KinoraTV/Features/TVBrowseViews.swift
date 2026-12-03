@@ -80,9 +80,12 @@ struct TVItemCard: View {
         VStack(alignment: .leading, spacing: 12) {
             TVArtwork(item: item, kind: landscape ? (item.kind == .episode ? .thumb : .backdrop) : .poster,
                       ratio: landscape ? 16 / 9 : 2 / 3)
-            TVCardCaption(item: item, landscape: landscape)
+            // the programme card already prints the title and the year
+            if landscape || !item.showsProgrammeCard { TVCardCaption(item: item, landscape: landscape) }
         }
         .frame(width: width)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([item.title, Format.subtitle(item)].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 }
 
@@ -96,12 +99,21 @@ private struct TVCardCaption: View {
             Text(landscape && item.kind == .episode ? (item.seriesTitle ?? item.title) : item.title)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(focused ? Theme.plasterBright : Theme.plaster)
-            Text(landscape && item.kind == .episode
-                 ? [item.episodeLabel, item.title].compactMap { $0 }.joined(separator: " · ")
-                 : Format.subtitle(item))
+            Text(caption)
                 .font(.caption).foregroundStyle(Theme.muted)
         }
         .lineLimit(1)
+    }
+
+    /// As on the phone: a started title says how much is left ("2012 · még 48 perc"), not only its year.
+    private var caption: String {
+        let base = landscape && item.kind == .episode
+            ? [item.episodeLabel, item.title].compactMap { $0 }.joined(separator: " · ")
+            : Format.subtitle(item)
+        guard landscape, item.progress != nil, let len = item.runtimeSec,
+              let left = Format.runtime(len - (item.userData?.position ?? 0)) else { return base }
+        let lead = item.kind == .episode ? item.episodeLabel ?? "" : base
+        return [lead, L("még {0}", left)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
@@ -194,11 +206,14 @@ struct TVHomeTab: View {
 private struct TVHero: View {
     @Environment(AppModel.self) private var model
     var item: Item
+    /// How far the hero sits from the screen's left and top edges (the safe area and the tab bar): the picture bleeds
+    /// out by that much so it runs edge to edge under the tab bar, as on the system's own apps, while the text stays put.
+    @State private var bleed: CGPoint?
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             ArtworkView(item: item, kind: .backdrop)
-                .frame(height: 640)
+                .frame(height: 640 + (bleed?.y ?? 0))
                 .frame(maxWidth: .infinity)
                 .overlay {
                     LinearGradient(colors: [.clear, Theme.black.opacity(0.6), Theme.black], startPoint: .top, endPoint: .bottom)
@@ -206,6 +221,8 @@ private struct TVHero: View {
                 .overlay {
                     LinearGradient(colors: [Theme.black.opacity(0.85), .clear], startPoint: .leading, endPoint: .center)
                 }
+                .padding(.horizontal, -(bleed?.x ?? 0))
+                .padding(.top, -(bleed?.y ?? 0))
             VStack(alignment: .leading, spacing: 18) {
                 Text(item.title).font(Theme.display(76)).lineLimit(2)
                 Text(Format.meta(item)).font(.callout).foregroundStyle(Theme.plaster)
@@ -226,6 +243,10 @@ private struct TVHero: View {
             }
             .padding(.horizontal, 80)
             .padding(.bottom, 20)
+        }
+        .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin in
+            // measured once, at rest: scrolling moves the hero but must not change how far it bleeds
+            if bleed == nil, origin.x > 0, origin.y > 0 { bleed = origin }
         }
         .focusSection()
     }
@@ -389,11 +410,11 @@ struct TVDetailView: View {
                     Label(userData.played ? L("Megnézve") : L("Megnézettnek jelölés"),
                           systemImage: userData.played ? "checkmark.circle.fill" : "checkmark.circle")
                 }
-                .buttonStyle(TVPillStyle())
+                .buttonStyle(TVPillStyle(selected: userData.played, iconOnly: true))
                 Button { Task { await setFavorite(!userData.favorite) } } label: {
                     Label(userData.favorite ? L("Kedvenc") : L("Kedvencekhez"), systemImage: userData.favorite ? "heart.fill" : "heart")
                 }
-                .buttonStyle(TVPillStyle())
+                .buttonStyle(TVPillStyle(selected: userData.favorite, iconOnly: true))
             }
             .padding(.top, 16)
             .focusSection()

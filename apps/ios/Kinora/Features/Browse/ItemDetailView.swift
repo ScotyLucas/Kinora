@@ -12,6 +12,8 @@ struct ItemDetailView: View {
     @State private var detail: ItemDetail?
     /// Height of the visible page: caps the hero picture in a wide window.
     @State private var viewportHeight: CGFloat = 0
+    /// Height of the backdrop-and-title block: once the page scrolls past it, the title moves into the bar.
+    @State private var headerHeight: CGFloat = 0
     @State private var userData = UserData()
     @State private var error: String?
     @State private var season: Int?
@@ -83,6 +85,7 @@ struct ItemDetailView: View {
         .sheet(item: $tracksFor) { TracksSheet(item: $0) }
         .sheet(item: $playingTrailer) { TrailerSheet(title: current.title, trailer: $0) }
         .kinoraScreen()
+        .heroUnderNavigationBar(title: current.title, headerHeight: headerHeight)
         .navigationTitle(current.title)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -95,6 +98,12 @@ struct ItemDetailView: View {
                 .heroFrame(metrics.heroRatio(16 / 9), compactHeight: vSize == .compact, maxHeight: viewportHeight / 2)
                 .overlay {
                     LinearGradient(colors: [.clear, Theme.black], startPoint: .center, endPoint: .bottom)
+                }
+                // keeps the status bar and the floating back button legible where the backdrop runs up under them
+                .overlay(alignment: .top) {
+                    LinearGradient(colors: [Theme.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 140)
+                        .allowsHitTesting(false)
                 }
 
             HStack(alignment: .bottom, spacing: 16) {
@@ -125,6 +134,7 @@ struct ItemDetailView: View {
             .padding(.horizontal, metrics.gutter)
             .padding(.top, current.kind == .episode ? 0 : (metrics.regular ? -110 : -60))
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
     }
 
     private var playTarget: Item? {
@@ -514,6 +524,48 @@ struct ItemDetailView: View {
 }
 
 /// A secondary action under Play: icon above a short label, in an equal share of the row.
+private extension View {
+    /// iOS 26+: the backdrop runs to the top edge under a clear bar – the glass back button floats on the picture and
+    /// the scroll edge effect keeps it readable once the page scrolls. The big title in the page names it, so the bar
+    /// shows its own copy only after the page has scrolled past that title (as in the TV app); navigationTitle stays
+    /// for the back button's history menu. Earlier systems keep the solid bar with its title.
+    @ViewBuilder func heroUnderNavigationBar(title: String, headerHeight: CGFloat) -> some View {
+        if #available(iOS 26.0, *) {
+            modifier(HeroBar(title: title, headerHeight: headerHeight))
+        } else {
+            self
+        }
+    }
+}
+
+@available(iOS 26.0, *)
+private struct HeroBar: ViewModifier {
+    var title: String
+    var headerHeight: CGFloat
+    @State private var titleShown = false
+
+    func body(content: Content) -> some View {
+        content
+            .ignoresSafeArea(.container, edges: .top)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                // the bar is about 100 pt tall: the title has gone under it a little before the block ends
+                headerHeight > 0 && geo.contentOffset.y + geo.contentInsets.top > headerHeight - 100
+            } action: { _, past in
+                withAnimation(.easeOut(duration: 0.2)) { titleShown = past }
+            }
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .opacity(titleShown ? 1 : 0)
+                        .accessibilityHidden(!titleShown)
+                }
+            }
+    }
+}
+
 private struct SecondaryAction: View {
     var title: String
     var icon: String

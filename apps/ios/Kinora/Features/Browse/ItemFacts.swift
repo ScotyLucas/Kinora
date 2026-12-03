@@ -40,7 +40,8 @@ struct InfoFact: Identifiable {
     private static func endTime(_ item: Item) -> String? {
         guard let len = item.runtimeSec, len > 0 else { return nil }
         let left = len - (item.progress != nil ? item.userData?.position ?? 0 : 0)
-        return Date.now.addingTimeInterval(left).formatted(date: .omitted, time: .shortened)
+        // in the app's language, like the words around it ("Ends at 5:24 PM", not "Ends at du. 5:24")
+        return Date.now.addingTimeInterval(left).formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(TrackText.locale))
     }
 }
 

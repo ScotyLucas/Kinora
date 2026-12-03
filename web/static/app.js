@@ -491,6 +491,22 @@ function shell(active, ...content) {
     window.addEventListener('scroll', onScroll, { passive: true });
     onCleanup(() => window.removeEventListener('scroll', onScroll));
   }
+  // a phone: the two-row bar slides away while the page is read downwards and comes back on the first move up
+  // (or when focus reaches it), so it does not hold a fifth of the screen the whole time
+  const narrow = matchMedia('(max-width: 760px)');
+  let lastY = window.scrollY;
+  const onTuck = () => {
+    const y = window.scrollY, dy = y - lastY;
+    lastY = y;
+    const keep = !narrow.matches || document.documentElement.classList.contains('tv') ||
+      top.contains(document.activeElement) || !menuPop.classList.contains('hidden') || y < top.offsetHeight;
+    if (keep || dy < -4) top.classList.remove('tucked');
+    else if (dy > 4) top.classList.add('tucked');
+  };
+  const untuck = () => top.classList.remove('tucked');
+  window.addEventListener('scroll', onTuck, { passive: true });
+  top.addEventListener('focusin', untuck);
+  onCleanup(() => window.removeEventListener('scroll', onTuck));
   const main = h('main', null, content);
   root.append(top, main);
   const fit = () => fitTopNav(top);
@@ -1440,9 +1456,10 @@ async function viewItem(id) {
     canDl && [T.download + '…', () => modal(T.download, h('div', null, h('p.muted', null, T.dlKept), downloadWidget(it)), close => [h('button.btn', { onclick: close }, T.close)])],
     state.me.user.is_admin && (it.kind === 'movie' || it.kind === 'series') && [T.fixMatch, () => fixMatchDialog(it)],
     state.me.user.is_admin && (it.kind === 'series' || it.kind === 'season') && [T.segAnalyze, async () => { const r = await POST('/api/admin/segments/analyze', { item_id: it.id }); toast(T.segQueued(r.seasons)); }],
-  ]) }, icon('more', true), T.moreBtn);
+  ]) }, icon('more', true), h('span.lbl', null, T.moreBtn));
+  moreBtn.setAttribute('aria-label', T.moreBtn);
   const langBtn = (it.kind === 'movie' || it.kind === 'series' || it.kind === 'episode') &&
-    h('button.btn', { title: T.tlTitle, onclick: () => titleLangsDialog(it) }, icon('cc'), T.tlBtn);
+    h('button.btn', { title: T.tlTitle, 'aria-label': T.tlTitle, onclick: () => titleLangsDialog(it) }, icon('cc'), h('span.lbl', null, T.tlBtn));
   const tagBox = !kidsP && tagEditor(it);
   const sideInfo = h('dl.side-info', null,
     it.genres && [h('dt', null, T.genres), h('dd', null, it.genres.join(', '))],
@@ -1471,7 +1488,8 @@ async function viewItem(id) {
       d.versions && h('div.versions-wrap', null, h('div.vhead', null, T.versionsN(d.versions.length)), versionPicker(it, d.versions)),
       h('div.actions', null,
         playTarget && h('button.btn.primary.big', { onclick: () => go('#/play/' + playTarget.id) }, icon('play'), playLabel),
-        itemTrailerBtn(it), playedBtn, favBtn, hideBtn, stars, langBtn, moreBtn)))));
+        itemTrailerBtn(it), langBtn, moreBtn,
+        h('div.marks', null, playedBtn, favBtn, hideBtn, stars))))));
   main.append(h('div.below', null,
     sideInfo.childElementCount > 0 && h('section', null, h('h2', null, T.data), sideInfo), // a series without metadata has nothing to list
     boxSlot,

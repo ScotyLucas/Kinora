@@ -156,6 +156,8 @@
 @media (min-width: 1900px) { :root { --tv-scale: 1.18; } }
 
 * { box-sizing: border-box; }
+/* the hidden attribute always wins over a component's own display (flex/grid) */
+[hidden] { display: none !important; }
 html { background: var(--g0); scrollbar-color: var(--rule-hi) var(--g0); }
 body {
   margin: 0; background: var(--g0); color: var(--t1);
@@ -327,6 +329,9 @@ input[type=file]::file-selector-button:hover { background: var(--g3); }
   background: linear-gradient(rgb(var(--scrim) / .92), rgb(var(--scrim) / 0));
 }
 .top.solid { background: var(--g0); border-bottom: var(--hair) solid var(--rule); }
+.top { transition: transform var(--t-in) var(--ease); }
+.top.tucked { transform: translateY(-100%); } /* phone only (app.js onTuck): out of the way while reading down */
+@media (prefers-reduced-motion: reduce) { .top { transition: none; } }
 .logo { font-family: var(--display); font-size: var(--f4); font-weight: 800; color: var(--amber); letter-spacing: .04em; min-height: var(--hit); display: inline-flex; align-items: center; }
 .nav { display: flex; gap: var(--s4); flex: 1; min-width: 0; flex-wrap: wrap; }
 .nav a { color: var(--t2); font-weight: 700; white-space: nowrap; min-height: var(--hit); display: inline-flex; align-items: center; padding: 0 var(--s1); border-bottom: var(--frame) solid transparent; }
@@ -442,7 +447,13 @@ main { padding: 0 var(--gutter) var(--s8); }
   background: rgb(var(--scrim) / .82); color: var(--t0); opacity: 0; transition: opacity var(--t-out) var(--ease);
 }
 .card:hover .more, .card:focus-within .more, .card .more:focus-visible { opacity: 1; }
-@media (hover: none) { .card .more { opacity: 1; } .card:has(.more) .art .ph { padding-top: calc(var(--s1) + var(--hit) + var(--s2)); } } /* the always-on menu button must not sit on the title card's text */
+/* a touch screen has no hover: the menu button stays on, but under the picture beside the caption (the phone's
+   familiar place for it), a quiet ⋮ instead of a dark square over the poster and the title card's words */
+@media (hover: none) {
+  html:not(.tv) .card:has(.more) .cap { min-height: var(--hit); padding-right: var(--hit); } /* the TV hides the button */
+  .card .more { opacity: 1; top: auto; left: auto; right: calc(-1 * var(--s2)); bottom: 0; background: none; color: var(--t2); }
+  .card .more:active { color: var(--t0); }
+}
 .card .more svg { width: var(--i-m); height: var(--i-m); }
 .card .why { color: var(--amber-dim); font-size: var(--f0); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 
@@ -498,9 +509,23 @@ main { padding: 0 var(--gutter) var(--s8); }
 .stars button { background: none; border: 0; padding: 0; width: var(--hit); height: var(--hit); display: grid; place-items: center; color: var(--t2); transition: color var(--t-out) var(--ease); }
 .stars button:hover, .stars button.on { color: var(--amber); }
 .stars svg { width: var(--i-l); height: var(--i-l); }
+/* the viewer's own marks (seen, favourite, hide, stars) wrap as one group after the title's actions */
+.actions .marks { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; }
+@media (max-width: 480px) {
+  /* a phone: three posters a row, as the phone apps show them, instead of two very large ones */
+  .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4) var(--s2); }
+  .grid .art .ph { font-size: clamp(var(--f1), 16cqi, var(--f6)); padding: var(--s3) var(--s2) var(--s2); }
+  .grid .art .ph small { font-size: clamp(var(--f2), 22cqi, var(--f6)); }
+}
 @media (max-width: 760px) {
-  .actions .stars { flex-basis: 100%; order: 9; }
-  .detail .actions > .btn.primary { flex-basis: 100%; } /* play gets its own row; the icon buttons and More share the next one */
+  .actions .marks { display: contents; }
+  .actions .stars { flex-basis: 100%; order: 9; margin-left: calc((var(--i-l) - var(--hit)) / 2); } /* own row; the first star lines up with the buttons' edge */
+  .detail .actions > .btn.primary { flex-basis: 100%; } /* play gets its own row; Language, More and the icon buttons share the next one */
+}
+@media (max-width: 480px) {
+  /* a phone: Language and More drop their words so all five secondary actions fit one row (names stay in aria-label/title) */
+  .detail .actions > .btn:has(> .lbl) { padding: 0; width: var(--hit); justify-content: center; flex: none; }
+  .detail .actions > .btn > .lbl { display: none; }
 }
 .below { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6) var(--s7); margin-top: var(--s6); align-items: start; }
 .below h2 { font-size: var(--f3); color: var(--t2); font-weight: 600; letter-spacing: .03em; padding-bottom: var(--s2); border-bottom: var(--hair) solid var(--rule); margin-bottom: var(--s3); }
@@ -1635,7 +1660,7 @@ a.j-poster-link:hover .art, a.j-poster-link:focus-visible .art { border-color: v
 .jr.last .jr-next { display: none; }
 
 /* the home page's monthly recap, in the first week of a month */
-.month-recap { display: flex; align-items: center; gap: var(--s4); margin: var(--s5) var(--gutter, var(--s6)) 0; padding: var(--s4) var(--s5); border-radius: var(--r2); background: linear-gradient(110deg, color-mix(in srgb, var(--amber) 16%, var(--g1)), var(--g1) 70%); border: var(--hair) solid var(--rule); }
+.month-recap { display: flex; align-items: center; gap: var(--s4); margin: var(--s5) var(--gutter, var(--s6)) 0; padding: var(--s4) var(--s5); border-radius: var(--r2); background: var(--g1); border: var(--hair) solid var(--rule); box-shadow: inset var(--frame) 0 0 var(--amber); }
 .month-recap .mr-body { flex: 1; min-width: 0; }
 .month-recap .mr-kick { margin: 0; color: var(--t2); font-size: var(--f0); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
 .month-recap .mr-line { margin: var(--s1) 0 0; font-family: var(--display); font-size: var(--f4); color: var(--t0); line-height: 1.15; }

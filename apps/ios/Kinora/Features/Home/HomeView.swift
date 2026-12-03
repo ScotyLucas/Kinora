@@ -138,19 +138,33 @@ struct HomeTab: View {
     }
 }
 
-/// The featured title at the top of home.
+/// The featured title at the top of home: the picture opens its page; below the title, as on the web and the TV,
+/// Play (or Resume) and Details – one tap to watch the title the page is suggesting.
 private struct HeroCard: View {
     var item: Item
+    @Environment(AppModel.self) private var model
     @Environment(\.verticalSizeClass) private var vSize
     @Environment(\.metrics) private var metrics
 
+    /// A phone on its side has a 170 pt strip for the hero: no room for a button row there.
+    private var showsActions: Bool {
+        vSize != .compact && (item.kind == .movie || item.kind == .episode)
+    }
+
     var body: some View {
-        NavigationLink(value: item) {
-            ZStack(alignment: .bottomLeading) {
+        ZStack(alignment: .bottomLeading) {
+            NavigationLink(value: item) {
                 ArtworkView(item: item, kind: .backdrop)
                     .heroFrame(metrics.heroRatio(16 / 10), compactHeight: vSize == .compact)
-                LinearGradient(colors: [.clear, Theme.black.opacity(0.95)], startPoint: .center, endPoint: .bottom)
-                VStack(alignment: .leading, spacing: 6) {
+                    .overlay {
+                        LinearGradient(colors: [.clear, Theme.black.opacity(0.95)], startPoint: .center, endPoint: .bottom)
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(item.title)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Group {
                     Text(item.title)
                         .font(Theme.display(metrics.regular ? 48 : 34, weight: .bold))
                         .lineLimit(2)
@@ -159,14 +173,28 @@ private struct HeroCard: View {
                         Text(o).font(metrics.regular ? .subheadline : .footnote).foregroundStyle(Theme.muted).lineLimit(2)
                     }
                 }
-                .frame(maxWidth: metrics.regular ? 640 : nil, alignment: .leading)
-                .padding(metrics.regular ? 32 : 20)
+                .allowsHitTesting(false) // a tap on the words still opens the page underneath
+                if showsActions {
+                    HStack(spacing: 10) {
+                        Button { model.play(item) } label: {
+                            Label(item.progress != nil ? L("Folytatás") : L("Lejátszás"), systemImage: "play.fill")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        NavigationLink(value: item) {
+                            Label(L("Részletek"), systemImage: "info.circle")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                    }
+                    .frame(maxWidth: metrics.regular ? 420 : nil)
+                    .padding(.top, 10)
+                }
             }
-            .clipShape(.rect(cornerRadius: 14))
-            .pointerLift(cornerRadius: 14)
-            .padding(.horizontal, metrics.regular ? metrics.gutter : 16)
+            .frame(maxWidth: metrics.regular ? 640 : nil, alignment: .leading)
+            .padding(metrics.regular ? 32 : 20)
         }
-        .buttonStyle(.plain)
+        .clipShape(.rect(cornerRadius: 14))
+        .pointerLift(cornerRadius: 14)
+        .padding(.horizontal, metrics.regular ? metrics.gutter : 16)
     }
 }
 

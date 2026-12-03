@@ -94,7 +94,7 @@ struct ServerHeader: View {
         VStack(alignment: .leading, spacing: 4) {
             BrandMark(size: 32)
             if let s = model.server {
-                Label("\(s.name) · \(ServerAddress.host(of: s.url))", systemImage: "server.rack")
+                Label("\(s.name) · \(ServerAddress.label(of: s.url))", systemImage: "server.rack")
                     .font(.subheadline)
                     .foregroundStyle(Theme.muted)
             }

@@ -61,7 +61,7 @@ struct SettingsView: View {
                 Section {
                     NavigationLink { ServerSettingsView() } label: {
                         SettingsRow(model.me?.serverName ?? model.server?.name ?? L("Szerver"), icon: "server.rack",
-                                    detail: model.server.map { host($0.url) })
+                                    detail: model.server.map { ServerAddress.label(of: $0.url) })
                     }
                     Button { model.showServers() } label: {
                         SettingsRow(L("Másik szerver"), icon: "arrow.left.arrow.right")
@@ -155,10 +155,6 @@ struct SettingsView: View {
     private var downloadSummary: String? {
         let used = downloads.usedBytes
         return used > 0 ? ByteCountFormatter.string(fromByteCount: used, countStyle: .file) : nil
-    }
-
-    private func host(_ url: String) -> String {
-        URL(string: url)?.host() ?? url
     }
 
     private func loadDevices() async {

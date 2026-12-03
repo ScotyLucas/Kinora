@@ -55,18 +55,12 @@ struct ArtworkView: View {
 
     var body: some View {
         Rectangle()
-            .fill(Placeholder.gradient(for: item))
+            .fill(Theme.panel)
             .overlay {
                 if let image {
                     Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
                 } else {
-                    Text(item.title)
-                        .font(Theme.display(kind == .poster ? 18 : 22, weight: .bold))
-                        .foregroundStyle(Theme.plaster.opacity(0.85))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                        .minimumScaleFactor(0.6)
-                        .padding(10)
+                    ProgrammeCard(item: item, kind: kind)
                 }
             }
             .clipped()
@@ -82,15 +76,48 @@ struct ArtworkView: View {
     }
 }
 
-private enum Placeholder {
-    private static let tones: [Color] = [
-        Color(hex: 0x3A2E26), Color(hex: 0x2F3433), Color(hex: 0x3B3226), Color(hex: 0x2C2A33), Color(hex: 0x33292B),
-    ]
+/// No artwork: the title card, set like a programme line – as on the web (DESIGN.md "printed programme card"):
+/// the title in capitals at the top, a hairline and the year at the foot. Sizes follow the card's width,
+/// so the same card reads on a phone row and from the sofa.
+private struct ProgrammeCard: View {
+    var item: Item
+    var kind: ImageKind
 
-    static func gradient(for item: Item) -> LinearGradient {
-        let base = tones[abs(item.seriesId ?? item.id) % tones.count]
-        return LinearGradient(colors: [base, Theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing)
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let wide = kind != .poster
+            let pad = max(10, w * (wide ? 0.04 : 0.09))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(item.title)
+                    .textCase(.uppercase)
+                    .font(Theme.display(clamp(w * (wide ? 0.09 : 0.16), 20, wide ? 34 : 48), weight: .heavy))
+                    .foregroundStyle(Theme.plasterBright)
+                    .lineLimit(wide ? 2 : 5)
+                    .minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 4)
+                if let year = item.year, item.kind != .episode {
+                    Rectangle().fill(Theme.rule).frame(height: 1)
+                    Text(String(year))
+                        .font(Theme.display(wide ? 20 : clamp(w * 0.22, 20, 48), weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.muted)
+                        .padding(.top, 6)
+                }
+            }
+            .padding(pad)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.rule).frame(height: 1) }
+        }
     }
+
+    private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { min(max(v, lo), hi) }
+}
+
+extension Item {
+    /// The poster slot will hold the programme card, which already prints the title and year: the caption under
+    /// it would only say them twice (the web hides them the same way).
+    var showsProgrammeCard: Bool { hasPoster == false && (kind == .movie || kind == .series) }
 }
 
 // MARK: - layout metrics
@@ -148,11 +175,14 @@ struct PosterCard: View {
                 .overlay(alignment: .topTrailing) { WatchedBadge(item: item) }
                 .clipShape(.rect(cornerRadius: 8))
                 .pointerLift(cornerRadius: 8)
-            Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-            Text(Format.subtitle(item)).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
+            if !item.showsProgrammeCard {
+                Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(Format.subtitle(item)).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
+            }
         }
         .frame(width: fillsColumn ? nil : metrics.poster)
         .accessibilityElement(children: .combine)
+        .accessibilityLabel([item.title, Format.subtitle(item)].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 }
 

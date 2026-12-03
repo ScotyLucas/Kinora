@@ -20,7 +20,8 @@ private struct TVAuthPage<Side: View, Content: View>: View {
         }
         .padding(.horizontal, 100)
         .padding(.vertical, 80)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // a short page (sign in, PIN) sits in the middle of the TV, not in its top half; a long list fills the height anyway
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 }
 
@@ -29,7 +30,7 @@ private struct TVServerLine: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         if let s = model.server {
-            Label("\(s.name) · \(ServerAddress.host(of: s.url))", systemImage: "server.rack")
+            Label("\(s.name) · \(ServerAddress.label(of: s.url))", systemImage: "server.rack")
                 .font(.callout).foregroundStyle(Theme.muted)
         }
     }
@@ -57,7 +58,7 @@ struct TVServersView: View {
                         TVHeading(text: L("Mentett szerverek"))
                         ForEach(model.servers) { s in
                             Button { open(s) } label: {
-                                row(s.name, ServerAddress.host(of: s.url), icon: "server.rack")
+                                row(s.name, ServerAddress.label(of: s.url), icon: "server.rack")
                             }
                             .buttonStyle(TVRowStyle())
                             .contextMenu {
@@ -73,7 +74,7 @@ struct TVServersView: View {
                     }
                     ForEach(found) { f in
                         Button { connect(f.address) } label: {
-                            row(f.name, ServerAddress.host(of: f.address) + " · " + f.version, icon: "wifi")
+                            row(f.name, ServerAddress.label(of: f.address) + " · " + f.version, icon: "wifi")
                         }
                         .buttonStyle(TVRowStyle())
                     }

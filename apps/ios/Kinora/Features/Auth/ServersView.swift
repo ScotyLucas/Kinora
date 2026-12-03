@@ -46,7 +46,7 @@ struct ServersView: View {
             if scanning || !found.isEmpty || scannedOnce {
                 section(L("A helyi hálózaton")) {
                     ForEach(found) { s in
-                        row(title: s.name, subtitle: ServerAddress.host(of: s.address) + " · " + s.version, icon: "server.rack") {
+                        row(title: s.name, subtitle: ServerAddress.label(of: s.address) + " · " + s.version, icon: "server.rack") {
                             connect(s.address)
                         }
                     }
@@ -62,7 +62,7 @@ struct ServersView: View {
             if !model.servers.isEmpty {
                 section(L("Mentett szerverek")) {
                     ForEach(model.servers) { s in
-                        row(title: s.name, subtitle: ServerAddress.host(of: s.url) + (s.username.map { " · " + $0 } ?? ""), icon: "play.tv") {
+                        row(title: s.name, subtitle: ServerAddress.label(of: s.url) + (s.username.map { " · " + $0 } ?? ""), icon: "play.tv") {
                             open(s)
                         }
                         .contextMenu {
