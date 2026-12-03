@@ -5,6 +5,24 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 
 ## Kiadatlan / Unreleased
 
+## 1.2.1 – 2026-12-03
+
+- **Web:** a cím oldalán a jelölések (megnézve, kedvenc, elrejtés, csillagok) külön csoportban, keskeny telefonon
+  ikongombok; érintőn a kártya menüje a poszter alatt; telefonon lefelé görgetve elbújik a fejléc; kis telefonon
+  három oszlopos rács. / On the title page the marks sit in their own group, with icon buttons on narrow phones; on
+  touch the card menu sits under the poster; on phones the header tucks away while scrolling down; three-column grid
+  on small phones.
+- **iOS és iPad:** a cím oldalán a kép a navigációs sáv alá fut, görgetéskor előtűnik a cím; a kezdőlap kiemelt
+  kártyáján Lejátszás és Részletek gomb; poszter nélkül műsorlap-szerű kártya; a befejezés ideje az alkalmazás
+  nyelvén; a szerverlistában gépnév és nem alapértelmezett port. / The title page art runs under the navigation bar
+  with the title fading in; Play and Details on the home hero; a programme card when there is no poster; the end
+  time follows the app language; server lists show the host and a non-default port.
+- **Apple TV:** széltől szélig kiemelt kép, kerek ikonos Megnézve/Kedvenc gombok, „még X” az elkezdett tételeken,
+  középre igazított bejelentkezés. / Edge-to-edge hero, round icon Watched/Favourite buttons, time left on started
+  items, centred sign-in pages.
+- **Javítás:** gyors egymás utáni tekerésnél nem marad futva árva átkódolás. / Rapid seeks no longer leave an orphaned
+  transcode running.
+
 ## 1.2.0 – 2026-12-01
 
 - **iOS (Üzenetek):** a kinagyított Kinora-panelen az „Új a könyvtárban” rácsként tölti ki a helyet, az elküldött
