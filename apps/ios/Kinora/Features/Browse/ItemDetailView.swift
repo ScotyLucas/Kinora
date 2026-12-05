@@ -543,11 +543,20 @@ private struct HeroBar: ViewModifier {
     var title: String
     var headerHeight: CGFloat
     @State private var titleShown = false
+    /// The page has moved off its top: only then the edge effect under the bar. At rest it would cut
+    /// a hard dimmed band across the top of the picture.
+    @State private var scrolled = false
 
     func body(content: Content) -> some View {
         content
             .ignoresSafeArea(.container, edges: .top)
             .toolbarBackground(.hidden, for: .navigationBar)
+            .scrollEdgeEffectHidden(!scrolled, for: .top)
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                geo.contentOffset.y + geo.contentInsets.top > 4
+            } action: { _, now in
+                withAnimation(.easeOut(duration: 0.2)) { scrolled = now }
+            }
             .onScrollGeometryChange(for: Bool.self) { geo in
                 // the bar is about 100 pt tall: the title has gone under it a little before the block ends
                 headerHeight > 0 && geo.contentOffset.y + geo.contentInsets.top > headerHeight - 100

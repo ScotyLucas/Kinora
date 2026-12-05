@@ -121,7 +121,7 @@
   --who-w: 900px;
   --face: clamp(96px, 13vw, 132px);
   --qr: 144px;
-  --vol-w: 90px;
+  --vol-w: 112px;
   --pop-h: 60vh;
   --party-h: 42vh;
   --cue: clamp(16px, 2.4vw, 30px);
@@ -919,7 +919,7 @@ label.switch-row > span { color: var(--t0); }
 /* volume: the slider slides out of the speaker button on hover or keyboard focus */
 .p-vol { display: flex; align-items: center; }
 .vol { --v: 100%; appearance: none; -webkit-appearance: none; width: 0; height: var(--hit); margin: 0; padding: 0; border: 0; background: none; opacity: 0; cursor: pointer; transition: width var(--t-out) var(--ease), opacity var(--t-out) var(--ease), margin var(--t-out) var(--ease); }
-.p-vol:hover .vol, .p-vol:focus-within .vol { width: var(--vol-w); opacity: 1; margin: 0 var(--s2); }
+.p-vol:hover .vol, .p-vol:focus-within .vol, .p-vol.drag .vol, .p-vol.peek .vol { width: var(--vol-w); opacity: 1; margin: 0 var(--s2); }
 .vol::-webkit-slider-runnable-track { height: var(--rail); border-radius: var(--r1); background: linear-gradient(90deg, var(--t0) var(--v), rgb(var(--t0-rgb) / .18) var(--v)); }
 .vol::-webkit-slider-thumb { -webkit-appearance: none; width: var(--knob); height: var(--knob); margin-top: calc((var(--rail) - var(--knob)) / 2); border: 0; border-radius: var(--round); background: var(--t0); }
 .vol::-moz-range-track { height: var(--rail); border-radius: var(--r1); background: rgb(var(--t0-rgb) / .18); }
@@ -965,8 +965,10 @@ label.switch-row > span { color: var(--t0); }
 @media (max-width: 900px) {
   .player { flex-direction: column; }
   .party { width: 100%; height: var(--party-h); border-left: 0; border-top: var(--hair) solid var(--rule); }
-  .vol { display: none; }
 }
+/* the slider is for a mouse: a phone's or tablet's volume is its own buttons (and the page can't set it there);
+   a narrow desktop window keeps it */
+@media (hover: none), (max-width: 560px) { .vol { display: none; } }
 @media (max-width: 760px) {
   .p-top { padding: var(--s2) var(--s2) var(--s7); }
   .p-bottom { padding: var(--s8) var(--s4) var(--s3); gap: var(--s1); }

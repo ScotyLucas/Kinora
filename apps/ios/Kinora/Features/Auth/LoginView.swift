@@ -94,9 +94,20 @@ struct ServerHeader: View {
         VStack(alignment: .leading, spacing: 4) {
             BrandMark(size: 32)
             if let s = model.server {
-                Label("\(s.name) · \(ServerAddress.label(of: s.url))", systemImage: "server.rack")
+                // Tapping the server line changes the server too: the "Other server" button at the
+                // bottom of the form is behind the keyboard while the fields are being filled.
+                Button { model.showServers() } label: {
+                    HStack(spacing: 6) {
+                        Label("\(s.name) · \(ServerAddress.label(of: s.url))", systemImage: "server.rack")
+                        Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                    }
                     .font(.subheadline)
                     .foregroundStyle(Theme.muted)
+                    .frame(minHeight: 32)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(L("Másik szerver"))
             }
         }
     }

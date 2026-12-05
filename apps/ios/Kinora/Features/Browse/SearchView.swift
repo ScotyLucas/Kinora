@@ -39,6 +39,9 @@ struct SearchView: View {
                 }
             } else if let error {
                 LoadingState(error: error) { Task { await search(query) } }
+            } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                // the first answer is on its way: a spinner, not the empty-search hint
+                ProgressView().controlSize(.large).padding(.top, 80)
             } else {
                 ContentUnavailableView(L("Filmek és sorozatok"), systemImage: "magnifyingglass",
                                        description: Text(L("Keress címre.")))

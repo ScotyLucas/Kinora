@@ -209,6 +209,13 @@ private struct TVHero: View {
     /// How far the hero sits from the screen's left and top edges (the safe area and the tab bar): the picture bleeds
     /// out by that much so it runs edge to edge under the tab bar, as on the system's own apps, while the text stays put.
     @State private var bleed: CGPoint?
+    /// A series' next episode (as on its title page), so Play starts it right from the hero.
+    @State private var next: Item?
+
+    /// What Play starts: the film or episode itself, or the series' next episode once it is known.
+    private var playTarget: Item? {
+        item.kind == .movie || item.kind == .episode ? item : next
+    }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -230,9 +237,9 @@ private struct TVHero: View {
                     Text(o).font(.callout).foregroundStyle(Theme.plaster).lineLimit(3).frame(maxWidth: 900, alignment: .leading)
                 }
                 TVButtonRow {
-                    if item.kind == .movie || item.kind == .episode {
-                        Button { model.play(item) } label: {
-                            Label(item.progress != nil ? L("Folytatás") : L("Lejátszás"), systemImage: "play.fill")
+                    if let t = playTarget {
+                        Button { model.play(t) } label: {
+                            Label(t.progress != nil ? L("Folytatás") : L("Lejátszás"), systemImage: "play.fill")
                         }
                         .buttonStyle(TVPillStyle(prominent: true))
                     }
@@ -249,6 +256,10 @@ private struct TVHero: View {
             if bleed == nil, origin.x > 0, origin.y > 0 { bleed = origin }
         }
         .focusSection()
+        .task(id: [item.id, model.playbackGeneration]) { // after watching, the next one moves on
+            guard item.kind == .series, let client = model.client else { next = nil; return }
+            next = try? await client.item(item.id).playNext
+        }
     }
 }
 

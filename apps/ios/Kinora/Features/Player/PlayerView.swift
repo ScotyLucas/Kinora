@@ -34,7 +34,9 @@ struct PlayerView: View {
 
             if let seekFlash { SeekFlashView(flash: seekFlash).allowsHitTesting(false) }
 
-            if player.error == nil, player.loading || player.buffering {
+            // With the controls up the spinner takes the play button's place (see `controls`), so the
+            // two are not drawn over each other in the middle of the screen.
+            if player.error == nil, player.loading || player.buffering, !chrome {
                 ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false)
             }
 
@@ -156,7 +158,8 @@ struct PlayerView: View {
             HStack(spacing: 48) {
                 RoundIcon("gobackward.10", size: 30, label: L("Vissza 10 másodpercet")) { Haptic.tap.play(); player.seek(by: -10); scheduleHide() }
                 RoundIcon(player.isPlaying ? "pause.fill" : "play.fill", size: 44,
-                          label: player.isPlaying ? L("Szünet") : L("Lejátszás")) { Haptic.tap.play(); player.togglePlay() }
+                          label: player.isPlaying ? L("Szünet") : L("Lejátszás"),
+                          busy: player.loading || player.buffering) { Haptic.tap.play(); player.togglePlay() }
                 RoundIcon("goforward.10", size: 30, label: L("Előre 10 másodpercet")) { Haptic.tap.play(); player.seek(by: 10); scheduleHide() }
             }
 
@@ -168,9 +171,10 @@ struct PlayerView: View {
             .padding(.bottom, 12)
         }
         .background {
+            // a light dim in the middle too: the white transport buttons stay readable on a bright scene
             LinearGradient(stops: [.init(color: .black.opacity(0.7), location: 0),
-                                   .init(color: .clear, location: 0.25),
-                                   .init(color: .clear, location: 0.7),
+                                   .init(color: .black.opacity(0.25), location: 0.25),
+                                   .init(color: .black.opacity(0.25), location: 0.7),
                                    .init(color: .black.opacity(0.8), location: 1)],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
@@ -360,18 +364,24 @@ private struct Scrubber: View {
                     Text(t).lineLimit(1)
                 }
                 Spacer()
-                Group {
-                    if showEnd {
-                        Text(player.endClock(from: pos))
-                            .accessibilityLabel(L("Befejezés: {0}", player.endClock(from: pos)))
-                    } else {
-                        Text("−" + PlayerView.clock(max(0, player.duration - pos)))
-                            .accessibilityLabel(L("Hátralévő idő: {0}", PlayerView.clock(max(0, player.duration - pos))))
+                // A real button (not a tap gesture): VoiceOver, Full Keyboard Access and a hardware
+                // keyboard can switch it too, and the touch target reaches past the small text.
+                Button { Haptic.select.play(); showEnd.toggle() } label: {
+                    Group {
+                        if showEnd {
+                            Text(player.endClock(from: pos))
+                                .accessibilityLabel(L("Befejezés: {0}", player.endClock(from: pos)))
+                        } else {
+                            Text("−" + PlayerView.clock(max(0, player.duration - pos)))
+                                .accessibilityLabel(L("Hátralévő idő: {0}", PlayerView.clock(max(0, player.duration - pos))))
+                        }
                     }
+                    .padding(.vertical, 8)
+                    .padding(.leading, 12)
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
-                .onTapGesture { Haptic.select.play(); showEnd.toggle() }
-                .accessibilityAddTraits(.isButton)
+                .buttonStyle(.plain)
+                .padding(.vertical, -8) // the larger target doesn't push the row apart
                 .accessibilityHint(L("Vált a hátralévő idő és a befejezés időpontja között."))
             }
             .font(.caption.monospacedDigit())
@@ -448,21 +458,29 @@ private struct RoundIcon: View {
     var name: String
     var size: CGFloat
     var label: String
+    /// Loading or buffering: a spinner in the icon's place; the button still works (pause while it loads).
+    var busy = false
     var action: () -> Void
 
-    init(_ name: String, size: CGFloat = 20, label: String, action: @escaping () -> Void) {
+    init(_ name: String, size: CGFloat = 20, label: String, busy: Bool = false, action: @escaping () -> Void) {
         self.name = name
         self.size = size
         self.label = label
+        self.busy = busy
         self.action = action
     }
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: name)
-                .font(.system(size: size, weight: .semibold))
-                .frame(width: max(44, size * 1.6), height: max(44, size * 1.6))
-                .contentShape(.circle)
+            ZStack {
+                if busy {
+                    ProgressView().controlSize(.large).tint(.white)
+                } else {
+                    Image(systemName: name).font(.system(size: size, weight: .semibold))
+                }
+            }
+            .frame(width: max(44, size * 1.6), height: max(44, size * 1.6))
+            .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

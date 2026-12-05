@@ -771,6 +771,7 @@
   "rewind": "10 s zurück",
   "forward": "10 s vor",
   "mute": "Stumm",
+  "unmute": "Ton an",
   "fullscreen": "Vollbild",
   "audioTrack": "Tonspur",
   "subtitle": "Untertitel",
@@ -1002,6 +1003,7 @@
   "myDevices": "Angemeldete Geräte",
   "thisDevice": "dieses Gerät",
   "signOutDevice": "Abmelden",
+  "signOutOthersQ": {"one": "{0} anderes Gerät abmelden? Dort ist eine neue Anmeldung nötig.", "other": "{0} andere Geräte abmelden? Dort ist eine neue Anmeldung nötig."},
   "signOutOthers": "Überall sonst abmelden",
   "signedOutN": {
     "other": "{0} Geräte abgemeldet.",

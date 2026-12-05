@@ -1187,7 +1187,12 @@ function fillHero(sec, it, reason) {
     h('div.meta', null, sub && h('span', null, sub), it.year && h('span', null, it.year), it.content_rating && h('span.badge', null, it.content_rating), it.runtime_sec > 0 && it.kind !== 'series' && h('span', null, fmtRuntime(it.runtime_sec)), it.genres && it.genres.length && h('span.muted', null, it.genres.slice(0, 3).join(', '))),
     it.overview && h('p', null, it.overview),
     h('div.actions', null,
-      h('button.btn.primary.big', { onclick: () => it.kind === 'series' ? go('#/item/' + it.id) : go('#/play/' + it.id) }, icon('play'), ud.position > 0 ? T.resume(fmtTime(ud.position)) : T.play),
+      // a series plays its next episode (as on its title page); the title page only when there is none
+      h('button.btn.primary.big', { onclick: async () => {
+        if (it.kind !== 'series') return go('#/play/' + it.id);
+        const d = await GET('/api/items/' + it.id, { quiet: true }).catch(() => null);
+        go(d && d.play_next ? '#/play/' + d.play_next.id : '#/item/' + it.id);
+      } }, icon('play'), ud.position > 0 ? T.resume(fmtTime(ud.position)) : T.play),
       h('a.btn.big', { href: '#/item/' + it.id }, icon('info'), T.details)));
 }
 
@@ -2494,10 +2499,20 @@ function jAbandoned(items) {
 async function viewAccount() {
   const main = shell('account');
   const cur = h('input', { type: 'password', autocomplete: 'current-password' });
-  const nw = h('input', { type: 'password', autocomplete: 'new-password' });
+  const nw = h('input', { type: 'password', autocomplete: 'new-password', required: true });
+  const nw2 = h('input', { type: 'password', autocomplete: 'new-password', required: true });
+  cur.required = true;
+  // a form: Enter saves, password managers offer to update the saved password, the button can't be pressed twice
+  const pwForm = h('form.panel', { class: 'narrow', onsubmit: async e => {
+    e.preventDefault();
+    if (nw.value !== nw2.value) { toast(T.pwMismatch, true); return nw2.focus(); }
+    const btn = pwForm.querySelector('button[type=submit]'); btn.disabled = true;
+    try { await POST('/api/me/password', { current: cur.value, new: nw.value }); cur.value = nw.value = nw2.value = ''; toast(T.saved); }
+    catch { /* POST has shown the error */ } finally { btn.disabled = false; }
+  } }, h('h2', null, T.changePw), field(T.currentPw, cur), field(T.newPw, nw), field(T.password2, nw2),
+    h('button.btn.primary', { type: 'submit' }, T.save));
   main.append(h('div.page-head', null, h('h1', null, T.account)),
-    h('div.panel', { class: 'narrow' }, h('h2', null, T.changePw), field(T.currentPw, cur), field(T.newPw, nw),
-      h('button.btn.primary', { onclick: async () => { await POST('/api/me/password', { current: cur.value, new: nw.value }); cur.value = nw.value = ''; toast(T.saved); } }, T.save)),
+    pwForm,
     h('div.panel', { class: 'narrow' }, h('h2', null, T.language), langSwitch(false)),
     pushPanel(),
     snowPanel(),
@@ -2586,7 +2601,7 @@ function deviceRow(d, onChange, showUser) {
     h('div', null, h('strong', null, d.name || T.platforms[d.platform] || d.platform), d.current && ['\u00a0', h('span.badge.amber', null, T.thisDevice)]),
     h('p.muted.small', null, [showUser && d.username, T.platforms[d.platform] || d.platform, d.app_version && 'v' + d.app_version, d.ip,
       T.lastActive + ': ' + ago(Date.now() / 1000 - d.last_seen)].filter(Boolean).join(' · '))),
-    !d.current && h('button.btn.danger', { onclick: async () => { await api('DELETE', '/api/devices/' + d.id); toast(T.deleted); onChange(); } }, T.signOutDevice));
+    !d.current && h('button.btn.danger', { onclick: async () => { await api('DELETE', '/api/devices/' + d.id); toast(T.signedOutN(1)); onChange(); } }, T.signOutDevice));
 }
 
 function devicesPanel() {
@@ -2594,7 +2609,10 @@ function devicesPanel() {
   const load = async () => {
     const r = await GET('/api/devices');
     put(box, h('h2', null, T.myDevices), r.devices.map(d => deviceRow(d, load)),
-      r.devices.length > 1 && h('button.btn', { onclick: async () => { const x = await api('DELETE', '/api/devices'); toast(T.signedOutN(x.removed)); load(); } }, T.signOutOthers));
+      r.devices.length > 1 && h('button.btn', { onclick: async () => {
+        if (!await confirmBox(T.signOutOthersQ(r.devices.length - 1), T.signOutDevice)) return;
+        const x = await api('DELETE', '/api/devices'); toast(T.signedOutN(x.removed)); load();
+      } }, T.signOutOthers));
   };
   load();
   return box;
@@ -2704,7 +2722,10 @@ async function viewPlayer(id, q) {
   const playBtn = h('button.p-btn.p-main', { 'aria-label': T.play }, icon('play'));
   const bigPlay = h('button.p-big', { 'aria-label': T.play, onclick: () => togglePlay() }, icon('play')); // paused: a large target in the middle of the picture
   const volBtn = h('button.p-btn', { 'aria-label': T.mute }, icon('vol'));
-  const vol = h('input.vol', { type: 'range', min: 0, max: 1, step: 0.05, value: localStorage.getItem('kinora-vol') || 1, 'aria-label': T.volume });
+  // volume: 0 on the slider means muted, never a stored level – the mute button (and M) bring back the last audible
+  // level, and the next video never starts silent (older versions could store 0 after an overshooting drag)
+  let lastVol = +localStorage.getItem('kinora-vol') > 0 ? +localStorage.getItem('kinora-vol') : 1;
+  const vol = h('input.vol', { type: 'range', min: 0, max: 1, step: 0.05, value: lastVol, 'aria-label': T.volume });
   const nextBtn = h('button.p-btn.hidden', { 'aria-label': T.nextEp, title: T.nextEp + ' (N)' }, icon('next'));
   const ccBtn = h('button.p-btn', { 'aria-label': T.subtitle + ' / ' + T.audioTrack, title: T.subtitle + ' (C)' }, icon('cc'));
   const gearBtn = h('button.p-btn', { 'aria-label': T.quality }, icon('gear'));
@@ -3195,16 +3216,46 @@ async function viewPlayer(id, q) {
     if (!idleAtDown && !video.paused && pop.classList.contains('hidden')) { clearTimeout(idleT); player.classList.add('idle'); }
   });
   video.addEventListener('dblclick', toggleFS);
-  vol.oninput = () => { video.volume = +vol.value; video.muted = false; localStorage.setItem('kinora-vol', vol.value); paintVol(); };
-  volBtn.onclick = () => { video.muted = !video.muted; paintVol(); };
+  const setVol = v => { // slider, keys and wheel: an audible level unmutes and is remembered, 0 mutes and keeps the level
+    v = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
+    if (v > 0) { lastVol = v; video.volume = v; video.muted = false; try { localStorage.setItem('kinora-vol', v); } catch { /* private mode */ } }
+    else video.muted = true;
+    paintVol();
+  };
+  const toggleMute = () => {
+    if (video.muted || video.volume === 0) { video.volume = lastVol; video.muted = false; } else video.muted = true;
+    paintVol();
+  };
+  const curVol = () => video.muted ? 0 : video.volume;
   const paintVol = () => {
-    put(volBtn, icon(video.muted || video.volume === 0 ? 'mute' : 'vol'));
-    vol.style.setProperty('--v', (video.muted ? 0 : video.volume) * 100 + '%'); // the filled part of the slider track
+    const muted = video.muted || video.volume === 0;
+    put(volBtn, icon(muted ? 'mute' : 'vol')); volBtn.setAttribute('aria-label', muted ? T.unmute : T.mute);
+    if (+vol.value !== curVol()) vol.value = curVol();
+    vol.style.setProperty('--v', curVol() * 100 + '%'); // the filled part of the slider track
   };
-  const setVol = v => { // keys behave like the slider: unmute, remember
-    video.volume = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100; video.muted = false;
-    vol.value = video.volume; localStorage.setItem('kinora-vol', video.volume); paintVol();
-  };
+  vol.oninput = () => setVol(+vol.value);
+  volBtn.onclick = toggleMute;
+  // the slider opens on hover; it stays open while it is dragged, even when the pointer leaves the control
+  // a drag that ends at 0 mutes; unmuting then returns to the level the drag started from, not the last step before 0
+  vol.addEventListener('pointerdown', () => {
+    vol.parentElement.classList.add('drag');
+    const from = curVol() || lastVol;
+    const end = () => {
+      vol.parentElement?.classList.remove('drag'); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
+      if (video.muted && from > 0) { lastVol = video.volume = from; try { localStorage.setItem('kinora-vol', from); } catch { /* private mode */ } }
+    };
+    addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  });
+  let peekT; // keys open the slider for a moment, so the new level is visible
+  const peekVol = () => { const w = vol.parentElement; if (!w) return; w.classList.add('peek'); clearTimeout(peekT); peekT = setTimeout(() => w.classList.remove('peek'), 1200); };
+  // the wheel over the volume control: a mouse notch is 5 %, a trackpad's many small deltas add up to the same pace
+  let wheelAcc = 0;
+  vol.parentElement?.addEventListener('wheel', e => {
+    e.preventDefault();
+    wheelAcc -= e.deltaY * (e.deltaMode === 1 ? 33 : 1);
+    const n = Math.trunc(wheelAcc / 50);
+    if (n) { wheelAcc -= n * 50; setVol(curVol() + n * 0.025); }
+  }, { passive: false });
   fsBtn.onclick = toggleFS;
   function toggleFS() { if (document.fullscreenElement) document.exitFullscreen(); else player.requestFullscreen?.().catch(() => {}); }
   video.addEventListener('play', () => { APP?.keepAwake(true); player.classList.remove('paused'); put(playBtn, icon('pause')); playBtn.setAttribute('aria-label', T.pause); if (ms && !casting) ms.playbackState = 'playing'; });
@@ -3266,7 +3317,10 @@ async function viewPlayer(id, q) {
 
   // idle hide
   let idleT, idleAtDown = false;
-  const wake = () => { player.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => { if (!video.paused && pop.classList.contains('hidden')) player.classList.add('idle'); }, 3000); };
+  // the controls stay while the mouse rests on them or a slider is being dragged; they go 3 s after the last move elsewhere
+  const canHover = matchMedia('(hover: hover)').matches; // a finger leaves :hover behind on the last tapped control
+  const busy = () => video.paused || !pop.classList.contains('hidden') || dragging || ui.querySelector('.p-vol.drag') || (canHover && ui.querySelector('.p-top .p-btn:hover, .p-line:hover, .p-bar button:hover, .p-vol:hover'));
+  const wake = () => { player.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(function hide() { if (busy()) { if (!video.paused && pop.classList.contains('hidden')) idleT = setTimeout(hide, 1000); return; } player.classList.add('idle'); }, 3000); };
   stage.addEventListener('mousemove', wake); stage.addEventListener('touchstart', wake, { passive: true });
   // a click with no move first would open a menu over hidden controls; remember whether they were hidden for the tap above
   stage.addEventListener('pointerdown', () => { idleAtDown = player.classList.contains('idle'); wake(); }, true);
@@ -3283,15 +3337,15 @@ async function viewPlayer(id, q) {
       case ' ': case 'k': e.preventDefault(); togglePlay(); break;
       case 'ArrowLeft': if (e.target !== timeline) { e.preventDefault(); seekBy(-10); } break;
       case 'ArrowRight': if (e.target !== timeline) { e.preventDefault(); seekBy(10); } break;
-      case 'ArrowUp': e.preventDefault(); setVol(video.volume + 0.05); break;
-      case 'ArrowDown': e.preventDefault(); setVol(video.volume - 0.05); break;
+      case 'ArrowUp': e.preventDefault(); setVol(curVol() + 0.05); peekVol(); break;
+      case 'ArrowDown': e.preventDefault(); setVol(curVol() - 0.05); peekVol(); break;
       case 'p': case 'P': togglePiP(); break;
       case 'g': case 'G': if (subIdx >= 0) { shiftSub(-0.1); toast(T.subDelay + ': ' + fmtDelay()); } break;
       case 'h': case 'H': if (subIdx >= 0) { shiftSub(0.1); toast(T.subDelay + ': ' + fmtDelay()); } break;
       case '<': stepSpeed(-1); break;
       case '>': stepSpeed(1); break;
       case 'f': case 'F': toggleFS(); break;
-      case 'm': case 'M': video.muted = !video.muted; paintVol(); break;
+      case 'm': case 'M': toggleMute(); break;
       case 'c': case 'C': if (info) openPop(buildTracks); break;
       case 'n': case 'N': if (nextItem) playNext(); break;
       case 'Escape': if (!pop.classList.contains('hidden')) pop.classList.add('hidden'); else if (!document.fullscreenElement) exit(); break;

@@ -774,6 +774,7 @@
   "rewind": "Back 10 s",
   "forward": "Forward 10 s",
   "mute": "Mute",
+  "unmute": "Unmute",
   "fullscreen": "Full screen",
   "audioTrack": "Audio track",
   "subtitle": "Subtitles",
@@ -1005,6 +1006,7 @@
   "myDevices": "Signed-in devices",
   "thisDevice": "this device",
   "signOutDevice": "Sign out",
+  "signOutOthersQ": {"one": "Sign out {0} other device? It will need to sign in again.", "other": "Sign out {0} other devices? They will need to sign in again."},
   "signOutOthers": "Sign out everywhere else",
   "signedOutN": {
     "other": "{0} devices signed out.",

@@ -146,9 +146,17 @@ private struct HeroCard: View {
     @Environment(\.verticalSizeClass) private var vSize
     @Environment(\.metrics) private var metrics
 
+    /// A series' next episode (as on its title page), so Play starts it right from the hero.
+    @State private var next: Item?
+
+    /// What Play starts: the film or episode itself, or the series' next episode once it is known.
+    private var playTarget: Item? {
+        item.kind == .movie || item.kind == .episode ? item : next
+    }
+
     /// A phone on its side has a 170 pt strip for the hero: no room for a button row there.
     private var showsActions: Bool {
-        vSize != .compact && (item.kind == .movie || item.kind == .episode)
+        vSize != .compact && playTarget != nil
     }
 
     var body: some View {
@@ -176,8 +184,8 @@ private struct HeroCard: View {
                 .allowsHitTesting(false) // a tap on the words still opens the page underneath
                 if showsActions {
                     HStack(spacing: 10) {
-                        Button { model.play(item) } label: {
-                            Label(item.progress != nil ? L("Folytatás") : L("Lejátszás"), systemImage: "play.fill")
+                        Button { if let t = playTarget { Haptic.tap.play(); model.play(t) } } label: {
+                            Label(playTarget?.progress != nil ? L("Folytatás") : L("Lejátszás"), systemImage: "play.fill")
                         }
                         .buttonStyle(PrimaryButtonStyle())
                         NavigationLink(value: item) {
@@ -195,6 +203,10 @@ private struct HeroCard: View {
         .clipShape(.rect(cornerRadius: 14))
         .pointerLift(cornerRadius: 14)
         .padding(.horizontal, metrics.regular ? metrics.gutter : 16)
+        .task(id: [item.id, model.playbackGeneration]) { // after watching, the next one moves on
+            guard item.kind == .series, let client = model.client else { next = nil; return }
+            next = try? await client.item(item.id).playNext
+        }
     }
 }
 
