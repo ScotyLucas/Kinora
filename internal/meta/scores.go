@@ -60,7 +60,10 @@ func (f *Fetcher) OmdbEnabled() bool { return strings.TrimSpace(f.st.Setting("om
 // out: the result is whatever could be found, never an error for a single missing site.
 func (f *Fetcher) TitleScores(ctx context.Context, kind string, tmdbID int64, imdbID string) Scores {
 	imdbID = store.NormalizeImdbID(imdbID)
-	key := fmt.Sprintf("%s:%d:%s", kind, tmdbID, imdbID)
+	omdbKey := strings.TrimSpace(f.st.Setting("omdb_key"))
+	// the OMDb key is part of the cache key: setting or changing it must not wait out a cached
+	// TMDB-only answer
+	key := fmt.Sprintf("%s:%d:%s:%s", kind, tmdbID, imdbID, omdbKey)
 	f.mu.Lock()
 	if e, ok := f.scores[key]; ok && time.Since(e.at) < e.ttl {
 		f.mu.Unlock()
@@ -68,7 +71,7 @@ func (f *Fetcher) TitleScores(ctx context.Context, kind string, tmdbID int64, im
 	}
 	f.mu.Unlock()
 
-	out := Scores{Ratings: []Score{}, OMDb: f.OmdbEnabled()}
+	out := Scores{Ratings: []Score{}, OMDb: omdbKey != ""}
 	failed := false
 	var tmdb *Score
 	if tmdbID > 0 && f.Enabled() {
@@ -112,7 +115,7 @@ func (f *Fetcher) TitleScores(ctx context.Context, kind string, tmdbID int64, im
 		}
 	}
 	if imdbID != "" && out.OMDb {
-		rs, err := f.omdb(ctx, imdbID)
+		rs, err := f.omdb(ctx, imdbID, omdbKey)
 		if err != nil {
 			failed = true
 			f.log.Debug("omdb scores", "imdb", imdbID, "err", err)
@@ -137,12 +140,12 @@ func (f *Fetcher) TitleScores(ctx context.Context, kind string, tmdbID int64, im
 }
 
 // omdb fetches the IMDb, Rotten Tomatoes and Metacritic ratings of an IMDb title.
-func (f *Fetcher) omdb(ctx context.Context, imdbID string) ([]Score, error) {
+func (f *Fetcher) omdb(ctx context.Context, imdbID, apiKey string) ([]Score, error) {
 	base := f.OmdbURL
 	if base == "" {
 		base = DefaultOmdbURL
 	}
-	q := url.Values{"i": {imdbID}, "apikey": {strings.TrimSpace(f.st.Setting("omdb_key"))}}
+	q := url.Values{"i": {imdbID}, "apikey": {apiKey}}
 	req, err := http.NewRequestWithContext(ctx, "GET", base+"?"+q.Encode(), nil)
 	if err != nil {
 		return nil, err
