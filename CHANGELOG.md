@@ -20,8 +20,11 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 - **Apple TV:** széltől szélig kiemelt kép, kerek ikonos Megnézve/Kedvenc gombok, „még X” az elkezdett tételeken,
   középre igazított bejelentkezés. / Edge-to-edge hero, round icon Watched/Favourite buttons, time left on started
   items, centred sign-in pages.
-- **Javítás:** gyors egymás utáni tekerésnél nem marad futva árva átkódolás. / Rapid seeks no longer leave an orphaned
-  transcode running.
+- **Alkalmazások:** az Admin → Arculat akcentusszíne színezi az iOS, Apple TV, Android és TV alkalmazásokat is. / The
+  accent colour from Admin → Branding now colours the iOS, Apple TV, Android and TV apps too.
+- **Javítás:** gyors egymás utáni tekerésnél nem marad futva árva átkódolás; az OMDb kulcs megadása után azonnal
+  megjelennek az IMDb, Rotten Tomatoes és Metacritic értékelések. / Rapid seeks no longer leave an orphaned transcode
+  running; IMDb, Rotten Tomatoes and Metacritic scores appear right after an OMDb key is set.
 
 ## 1.2.0 – 2026-12-01
 
