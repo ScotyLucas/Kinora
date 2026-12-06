@@ -5,6 +5,14 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 
 ## Kiadatlan / Unreleased
 
+## 1.2.3 – 2026-12-06
+
+- **Javítás (Apple TV, iOS):** az átcsomagolt (például surround hangú) filmek lejátszása nem akad meg néhány perc után;
+  az Apple-lejátszó a kész lejátszási listát kapja. / Remuxed titles (for example with surround audio) no longer stall
+  a few minutes in; Apple's player gets the finished playlist.
+- **Javítás (iOS):** a korábbi párosításból maradt, cím nélküli kérés-Live Activity véget ér. / A request Live
+  Activity left from an earlier pairing, with no title, now ends.
+
 ## 1.2.2 – 2026-12-06
 
 - **Értesítések (iOS és iPad):** a megérkezett kérés és az új rész értesítője megmondja, mi jött (évszám, hossz vagy
