@@ -532,6 +532,7 @@ func (s *Server) handleMain(w http.ResponseWriter, r *http.Request, c *reqCtx) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	sess.AwaitForApple(r.Context(), r.UserAgent())
 	pl, err := sess.Playlist()
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "the playlist is not ready yet")

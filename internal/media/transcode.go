@@ -58,6 +58,26 @@ func (s *Session) Finished() bool {
 	}
 }
 
+// AppleWait caps how long a copy session's playlist request waits for ffmpeg to finish.
+const AppleWait = 30 * time.Second
+
+// AwaitForApple holds a playlist request from Apple's HLS stack (AVPlayer, Safari) until a
+// copy (remux) session's ffmpeg is done, at most AppleWait. Given a still-growing EVENT playlist
+// first, AVPlayer on Apple TV treats the stream as live and some minutes later stops loading
+// segments without an error, though the playlist has long been complete. A remux takes seconds,
+// so these players get the finished (VOD) playlist instead. Other players and transcodes are not held.
+func (s *Session) AwaitForApple(ctx context.Context, userAgent string) {
+	if s.Encoder != "copy" || s.Finished() || !strings.Contains(userAgent, "AppleCoreMedia") {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, AppleWait)
+	defer cancel()
+	select {
+	case <-s.done:
+	case <-ctx.Done():
+	}
+}
+
 func (s *Session) touch() { s.lastSeen.Store(time.Now().UnixNano()) }
 
 // SessionInfo is a dashboard view of a session.

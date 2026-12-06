@@ -234,6 +234,7 @@ func (s *Server) handleHLS(w http.ResponseWriter, r *http.Request, c *reqCtx) {
 	}
 	w.Header().Set("Cache-Control", "no-cache")
 	if file == "index.m3u8" {
+		sess.AwaitForApple(r.Context(), r.UserAgent())
 		b, err := sess.Playlist()
 		if err != nil {
 			writeErr(w, http.StatusNotFound, "a playlist még nem áll rendelkezésre")
