@@ -352,10 +352,18 @@ struct RequestLiveActivity: Widget {
                         Text(RequestLive.headline(s, stale: stale))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(RequestLive.labelColor(s))
-                        Text(s?.t ?? L("Kéréseim"))
-                            .font(.headline)
-                            .foregroundStyle(Palette.bright)
-                            .lineLimit(2)
+                        if let s {
+                            Text(s.t)
+                                .font(.headline)
+                                .foregroundStyle(Palette.bright)
+                                .lineLimit(2)
+                        } else {
+                            // the state could not be opened: say where to look, not a page name as a title
+                            Text(L("Koppints rá, és a Kéréseim között látod, hol tart."))
+                                .font(.caption)
+                                .foregroundStyle(Palette.muted)
+                                .lineLimit(2)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

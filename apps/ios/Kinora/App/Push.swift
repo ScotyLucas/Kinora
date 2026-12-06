@@ -167,11 +167,26 @@ final class PushManager {
     private func watch(_ activity: Activity<RequestActivityAttributes>) {
         guard watchedActivities.insert(activity.id).inserted else { return }
         let attrs = activity.attributes
+        // One this install can't open (left from an earlier pairing, its key gone or replaced) would
+        // only say "Kéréseim" with no title or progress, and nothing would update or end it.
+        guard let key = store.key(relayServer: attrs.s),
+              (try? PushCrypto.liveState(activity.content.state.e, key: key)) != nil else {
+            let id = activity.id
+            Task.detached { await Self.endActivity(id) }
+            return
+        }
         Task {
             for await data in activity.pushTokenUpdates {
                 guard let p = store.pairing(relayServer: attrs.s), let relay = PushRelay(p.relayUrl) else { continue }
                 try? await relay.liveToken(handle: p.handle, token: data.map { String(format: "%02x", $0) }.joined(), ref: attrs.ref)
             }
+        }
+    }
+
+    /// Ends a request activity by id; looked up here so the activity itself never crosses actors.
+    nonisolated private static func endActivity(_ id: String) async {
+        for a in Activity<RequestActivityAttributes>.activities where a.id == id {
+            await a.end(nil, dismissalPolicy: .immediate)
         }
     }
 
