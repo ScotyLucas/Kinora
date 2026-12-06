@@ -5,6 +5,24 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 
 ## Kiadatlan / Unreleased
 
+## 1.2.2 – 2026-12-06
+
+- **Értesítések (iOS és iPad):** a megérkezett kérés és az új rész értesítője megmondja, mi jött (évszám, hossz vagy
+  évadok, műfaj, a leírás eleje, széles kép), Lejátszás és Részletek gombbal; az admin az új kérést az értesítőről
+  hagyhatja jóvá vagy utasíthatja el; a kérések állapota és az összesítők rövid alcímet kapnak. / The arrived-request
+  and new-episode notifications say what came (year, length or seasons, genre, overview, wide picture) with Play and
+  Details; admins approve or decline a new request from its notification; request statuses and recaps get a short
+  subtitle.
+- **Live Activity:** a kérések, a letöltések és a watch party egységes kinézete, megérkezett kérésnél Lejátszás
+  gomb. / Requests, downloads and watch parties share one look, with Play on an arrived request.
+- **Lejátszás:** a következő rész ajánlója legkorábban 85%-nál jön, szünetben a visszaszámlálás vár; fektetett
+  telefonon a vezérlők, a következő rész kártyája és a felirat a képernyőn maradnak. / Up next appears no earlier
+  than 85% in and its countdown waits while paused; on a phone held sideways the controls, the up-next card and
+  captions stay on screen.
+- **Javítás:** a hangerő-csúszka 0-ra húzva csak némít, a következő videó nem indul némán; az évadok és a
+  hangsávok neve az alkalmazás nyelvén. / Dragging the volume to 0 only mutes and the next video no longer starts
+  silent; season and audio track names follow the app language.
+
 ## 1.2.1 – 2026-12-03
 
 - **Web:** a cím oldalán a jelölések (megnézve, kedvenc, elrejtés, csillagok) külön csoportban, keskeny telefonon
