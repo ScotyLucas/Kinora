@@ -49,4 +49,15 @@ import Testing
         #expect("Star Wars; Ep. 1+2 & más=?".addingPercentEncoding(withAllowedCharacters: .urlQueryValueAllowed)
             == "Star%20Wars%3B%20Ep.%201%2B2%20%26%20m%C3%A1s%3D%3F")
     }
+
+    @Test func seasonLabelComesFromTheNumberNotTheServerTitle() {
+        // The server names seasons in the language it scanned in; the app says it in its own.
+        var s = Item(id: 1, kind: .season, title: "Season 2")
+        s.seasonNum = 2
+        #expect(s.seasonLabel == "2. évad")
+        s.seasonNum = 0
+        #expect(s.seasonLabel == "Különkiadások")
+        s.seasonNum = nil
+        #expect(s.seasonLabel == "Season 2")
+    }
 }

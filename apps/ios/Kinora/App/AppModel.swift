@@ -159,6 +159,7 @@ final class AppModel {
         reloadWidgets()
         #if os(iOS)
         KinoraShortcuts.updateAppShortcutParameters()
+        AppDelegate.registerCategories() // the notification buttons' titles
         #endif
     }
 
@@ -833,6 +834,9 @@ final class AppModel {
         if url.scheme == KinoraLink.scheme, url.host() == "journal" {
             setJournalStart(url)
             journalPending = true
+        } else if url.scheme == KinoraLink.scheme, url.host() == "requests" {
+            // a request whose title is not in the library: Felfedezés → Kéréseim
+            requestsPending = true
         } else {
             guard let link = KinoraLink(url: url) else { return }
             pendingLink = link
@@ -893,9 +897,11 @@ final class AppModel {
                 joinParty(code)
             case .play(let id):
                 guard let detail = try? await api({ try await $0.item(id) }) else { return }
-                // A series or season has nothing to play itself: show it instead.
+                // A series or season plays its next episode (the first of an arrived series); with none, its page.
                 if detail.item.kind == .movie || detail.item.kind == .episode {
                     play(detail.item, from: start)
+                } else if let next = detail.playNext {
+                    play(next)
                 } else {
                     tab = .home
                     homePath = NavigationPath([detail.item])

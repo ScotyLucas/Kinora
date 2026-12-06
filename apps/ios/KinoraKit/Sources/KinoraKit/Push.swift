@@ -174,6 +174,8 @@ public enum PushKeys {
     public static let server = "kinora_server"
     /// kinora://item/42
     public static let link = "kinora_link"
+    /// The request a new-request notification's buttons decide.
+    public static let request = "kinora_request"
 }
 
 
@@ -186,14 +188,23 @@ public struct PushMessage: Codable, Sendable, Equatable {
     /// Library item to open.
     public var item: Int64?
     public var href: String?
-    /// Path on the Kinora server (`/api/images/42/poster`), fetched with the session token.
+    /// Path on the Kinora server (`/api/images/42/poster`), fetched with the session token, or a
+    /// TMDB picture (a requested title the library does not have yet).
     public var image: String?
     public var tag: String?
+    /// Servers since 1.2.2: the line under the title, and the text to show in place of `body`
+    /// (which stays a whole sentence for older apps).
+    public var sub: String?
+    public var text: String?
+    /// The request a request_new decides.
+    public var req: Int64?
 
     public init(v: Int = 1, type: String? = nil, title: String, body: String, item: Int64? = nil,
-                href: String? = nil, image: String? = nil, tag: String? = nil) {
+                href: String? = nil, image: String? = nil, tag: String? = nil,
+                sub: String? = nil, text: String? = nil, req: Int64? = nil) {
         self.v = v; self.type = type; self.title = title; self.body = body
         self.item = item; self.href = href; self.image = image; self.tag = tag
+        self.sub = sub; self.text = text; self.req = req
     }
 }
 

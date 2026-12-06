@@ -174,13 +174,17 @@ struct RecommendTab: View {
             .padding(.horizontal, 16)
             .onChange(of: focused) { _, on in if on { model.actions?.expand() } }
 
-            let list = model.query.trimmingCharacters(in: .whitespaces).count >= 2 ? model.results : model.recentItems
+            // a search starts at two letters: below that the recent titles stay
+            let searched = model.query.trimmingCharacters(in: .whitespaces).count >= 2
+            let list = searched ? model.results : model.recentItems
             if model.phase == .signedOut {
                 SignedOutView(model: model)
             } else if model.phase == .offline {
                 StatusView(symbol: "wifi.exclamationmark", title: L("Nem érem el a szervert."),
                            text: nil, button: L("Újra"), action: model.reload)
-            } else if list.isEmpty && !model.searching && !model.query.isEmpty {
+            } else if model.phase == .loading && list.isEmpty {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if list.isEmpty && !model.searching && searched {
                 StatusView(symbol: "magnifyingglass", title: L("Nincs találat"), text: nil)
             } else {
                 ScrollView {
@@ -292,23 +296,25 @@ struct Artwork: View {
     @State private var missing = false
 
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Theme.raised, Theme.panel], startPoint: .top, endPoint: .bottom)
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
-            } else if missing && showsTitle {
-                Text(MessagesModel.title(of: item))
-                    .font(Theme.display(kind == .poster ? 17 : 22))
-                    .foregroundStyle(Theme.plaster)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(4)
-                    .minimumScaleFactor(0.6)
-                    .padding(10)
-            } else if !missing {
-                Image(systemName: "film").font(.title2).foregroundStyle(Theme.rule)
+        // The gradient takes the size it's offered; the art is an overlay so a filled image wider
+        // than that (a backdrop under a height-only frame) can't widen the layout around it.
+        LinearGradient(colors: [Theme.raised, Theme.panel], startPoint: .top, endPoint: .bottom)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
+                } else if missing && showsTitle {
+                    Text(MessagesModel.title(of: item))
+                        .font(Theme.display(kind == .poster ? 17 : 22))
+                        .foregroundStyle(Theme.plaster)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(4)
+                        .minimumScaleFactor(0.6)
+                        .padding(10)
+                } else if !missing {
+                    Image(systemName: "film").font(.title2).foregroundStyle(Theme.rule)
+                }
             }
-        }
-        .clipped()
+            .clipped()
         .task(id: item.id) {
             var img = await model.image(item, kind)
             if img == nil, kind != .poster { img = await model.image(item, .poster) }

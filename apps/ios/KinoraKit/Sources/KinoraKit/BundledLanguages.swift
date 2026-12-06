@@ -15,7 +15,7 @@ extension Language {
             "Nem találtam szervert. Írd be kézzel a címét.": .text("No server found. Enter its address by hand."),
             "Mentett szerverek": .text("Saved servers"),
             "Elfelejtés": .text("Forget"),
-            "Egy mentett szerver elfelejtéséhez tartsd lenyomva a sorát.": .text("To forget a saved server, touch and hold its row."),
+            "Egy mentett szerver elfelejtéséhez tartsd lenyomva a sorát.": .text("To forget a saved server, press and hold its row."),
             "Csatlakozás": .text("Join"),
             "Keresés…": .text("Searching…"),
             "Szerver keresése": .text("Find a server"),

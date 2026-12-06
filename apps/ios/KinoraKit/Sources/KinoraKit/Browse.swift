@@ -84,6 +84,16 @@ public struct Item: Codable, Sendable, Identifiable, Hashable {
         }
     }
 
+    /// A season's name in the app's language: "Season 2", season 0 "Specials". The server's own
+    /// title is in the language it scanned in ("2. évad"), so it is only the fallback.
+    public var seasonLabel: String {
+        switch seasonNum {
+        case 0?: return L("Különkiadások")
+        case let n?: return L("{0}. évad", n)
+        case nil: return title
+        }
+    }
+
     /// Watched share 0…1 when started but not finished.
     public var progress: Double? {
         guard let pos = userData?.position, pos > 0, let len = runtimeSec, len > 0,

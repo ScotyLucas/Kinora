@@ -24,6 +24,10 @@ struct TVPlayerView: View {
     @State private var flashTask: Task<Void, Never>?
     /// With VoiceOver the controls stay up: a hidden control can't be reached.
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    /// The player's height and where the row above the timeline (title block, prompt) begins in it:
+    /// the caption keeps clear of that row.
+    @State private var areaHeight: CGFloat = 0
+    @State private var headTop: CGFloat = 0
 
     var body: some View {
         ZStack {
@@ -41,7 +45,7 @@ struct TVPlayerView: View {
             .allowsHitTesting(false)
 
             if let caption = player.caption {
-                TVCaption(text: caption, raised: chrome || prompt, style: AppSettings.subtitleStyle)
+                TVCaption(text: caption, bottom: captionBottom, style: AppSettings.subtitleStyle)
             }
 
             if player.loading || player.buffering {
@@ -85,9 +89,21 @@ struct TVPlayerView: View {
         }
         .onChange(of: player.error) { _, e in if e != nil { focus = .retry } }
         .persistentSystemOverlays(.hidden)
+        .coordinateSpace(.named(Self.space))
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { areaHeight = $0 }
     }
 
     private var prompt: Bool { player.showNext || player.currentSegment != nil }
+
+    private static let space = "tvplayer"
+
+    /// The caption sits above whatever is up at the bottom: the title block and the prompt with the controls,
+    /// the prompt alone without them (measured: an episode's title block has a line more than a film's).
+    private var captionBottom: CGFloat {
+        guard chrome || prompt else { return 70 }
+        guard areaHeight > 0, headTop > 0 else { return 300 }
+        return max(70, areaHeight - headTop + 24)
+    }
 
     // MARK: - controls
 
@@ -99,6 +115,7 @@ struct TVPlayerView: View {
                 Spacer()
                 promptButtons
             }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { headTop = $0 }
             TVTimeline(player: player, focused: focus == .timeline, showEnd: showEnd, preview: seekFlash != nil)
                 .opacity(chrome ? 1 : 0)
                 .focusable()
@@ -483,7 +500,8 @@ private struct TVTimeline: View {
 
 private struct TVCaption: View {
     var text: String
-    var raised: Bool
+    /// Distance from the bottom: low over the picture, above the title row and prompt while they show.
+    var bottom: CGFloat
     var style: SubtitleStyle
 
     var body: some View {
@@ -498,8 +516,8 @@ private struct TVCaption: View {
                 .padding(.vertical, style.background == .box ? 8 : 0)
                 .background(style.background == .box ? Color.black.opacity(0.6) : .clear, in: .rect(cornerRadius: 10))
                 .padding(.horizontal, 160)
-                .padding(.bottom, raised ? 300 : 70)
-                .animation(.easeOut(duration: 0.25), value: raised)
+                .padding(.bottom, bottom)
+                .animation(.easeOut(duration: 0.25), value: bottom)
         }
         .allowsHitTesting(false)
     }

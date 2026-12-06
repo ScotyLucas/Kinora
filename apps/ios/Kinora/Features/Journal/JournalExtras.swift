@@ -223,7 +223,7 @@ struct JournalRecords: View {
 }
 
 enum JournalCountry {
-    static func name(_ code: String) -> String { Locale.current.localizedString(forRegionCode: code) ?? code }
+    static func name(_ code: String) -> String { Language.shared.locale.localizedString(forRegionCode: code) ?? code }
     static func flag(_ code: String) -> String {
         guard code.count == 2 else { return "" }
         return String(String.UnicodeScalarView(code.uppercased().unicodeScalars.compactMap { UnicodeScalar(127397 + $0.value) }))

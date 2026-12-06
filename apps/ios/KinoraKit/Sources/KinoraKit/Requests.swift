@@ -331,6 +331,17 @@ extension KinoraClient {
         try await get("/api/discover/browse?kind=\(series ? "series" : "movie")&providers=\(provider)&page=1")
     }
 
+    /// An admin decides a request (from the buttons of its notification); a denial may say why.
+    public func approveRequest(_ id: Int) async throws {
+        try await post("/api/admin/acquire/requests/\(id)/approve")
+    }
+
+    public func denyRequest(_ id: Int, note: String? = nil) async throws {
+        try await post("/api/admin/acquire/requests/\(id)/deny", DenyBody(note: note ?? ""))
+    }
+
     /// Fulfilled requests the user was not told about yet; asking marks them told.
     public func unseenRequests() async throws -> [AcqRequest] { try await get("/api/requests/unseen") }
 }
+
+private struct DenyBody: Encodable, Sendable { var note: String }

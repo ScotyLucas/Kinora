@@ -39,8 +39,13 @@ type Message struct {
 	Body  string `json:"body"`
 	Item  int64  `json:"item,omitempty"`  // library item to open
 	Href  string `json:"href,omitempty"`  // the same in the web client
-	Image string `json:"image,omitempty"` // path on this server, fetched with the app's session
+	Image string `json:"image,omitempty"` // path on this server (fetched with the app's session) or a TMDB picture
 	Tag   string `json:"tag,omitempty"`
+	// Apps since 1.2.2 show Sub under the title and Text in place of Body, which stays a whole
+	// sentence for older apps: "Mátrix" / "Kérés elutasítva" / "már megvan DVD-n".
+	Sub  string `json:"sub,omitempty"`
+	Text string `json:"text,omitempty"`
+	Req  int64  `json:"req,omitempty"` // the request a request_new decides (Jóváhagyás / Elutasítás)
 }
 
 // LiveState is the sealed content of a live download activity.
@@ -190,7 +195,10 @@ func (n *Notifier) requestMessage(e store.PushEvent, q *store.AcqRequest, d stor
 			return m, false
 		}
 		m.Type, m.Title, m.Body = "request_new", T("Új kérés"), T("{0} kérte: {1}", q.UserName, title)
-		m.Href, m.Tag = "#/requests", fmt.Sprintf("req-new-%d", q.ID)
+		m.Href, m.Tag, m.Req = "#/requests", fmt.Sprintf("req-new-%d", q.ID), q.ID
+		// new apps: the title under "Új kérés", who asked and what it is, and the buttons that decide it
+		m.Sub, m.Text = title, T("{0} kérte", q.UserName)+" · "+requestWhat(T, q)
+		m.Image = tmdbPicture(q.Poster)
 		return m, true
 	case !mine || !d.Wants(CatRequests):
 		return m, false
@@ -200,10 +208,13 @@ func (n *Notifier) requestMessage(e store.PushEvent, q *store.AcqRequest, d stor
 	switch e.Status {
 	case store.ReqApproved:
 		m.Type, m.Body = "request_approved", T("Jóváhagyták a kérésedet, hamarosan beszerzem.")
+		m.Sub, m.Text = T("Kérés jóváhagyva"), T("Hamarosan beszerzem.")
 	case store.ReqDenied:
 		m.Type, m.Body = "request_denied", T("Elutasították a kérésedet.")
+		m.Sub, m.Text = T("Kérés elutasítva"), T("Most nem kerül be a könyvtárba.")
 		if note := strings.TrimSpace(q.Note); note != "" {
 			m.Body = T("Elutasították a kérésedet: {0}", note)
+			m.Text = "„" + note + "”"
 		}
 	case store.ReqFailed:
 		m.Type = "request_failed"
@@ -212,21 +223,61 @@ func (n *Notifier) requestMessage(e store.PushEvent, q *store.AcqRequest, d stor
 		} else {
 			m.Body = T("A kért filmet nem sikerült beszerezni.")
 		}
+		m.Sub, m.Text = T("Nem sikerült beszerezni"), T("A Kéréseim között látod, mi történt.")
 	case store.ReqAvailable:
 		m.Type = "request_available"
 		if series {
 			m.Body = T("A kért sorozat megérkezett, már nézheted.")
+			m.Sub = T("Megérkezett a kért sorozat")
 		} else {
 			m.Body = T("A kért film megérkezett, már nézheted.")
+			m.Sub = T("Megérkezett a kért film")
 		}
+		m.Text = T("Már nézheted.")
 	default:
 		return m, false
 	}
 	if item > 0 {
 		m.Item, m.Href = item, "#/item/"+strconv.FormatInt(item, 10)
 		m.Image = fmt.Sprintf("/api/images/%d/poster", item)
+	} else {
+		m.Href, m.Image = "#/requests", tmdbPicture(q.Poster)
 	}
 	return m, true
+}
+
+// requestWhat is a request in a few words: "Film · 1999", "Sorozat · 2019 · 1. évad, 2. évad".
+func requestWhat(T func(string, ...any) string, q *store.AcqRequest) string {
+	parts := []string{T("Film")}
+	if q.Kind == "series" {
+		parts[0] = T("Sorozat")
+	}
+	if q.Year > 0 {
+		parts = append(parts, strconv.Itoa(q.Year))
+	}
+	if q.Kind == "series" {
+		switch s := strings.TrimSpace(q.Seasons); s {
+		case "", "all":
+			parts = append(parts, T("Minden évad"))
+		case "future":
+			parts = append(parts, T("Csak az új részek"))
+		default:
+			var ss []string
+			for _, n := range strings.Split(s, ",") {
+				ss = append(ss, T("{0}. évad", strings.TrimSpace(n)))
+			}
+			parts = append(parts, strings.Join(ss, ", "))
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+// tmdbPicture is a request's TMDB poster when it is one (the apps fetch only that host besides this server).
+func tmdbPicture(p string) string {
+	if strings.HasPrefix(p, "https://image.tmdb.org/") {
+		return p
+	}
+	return ""
 }
 
 // libKind is the library item kind of a request kind.
@@ -333,16 +384,41 @@ func (n *Notifier) episodeMessage(seriesID int64, eps []store.NewEpisode, p *sto
 		Href: "#/item/" + strconv.FormatInt(seriesID, 10), Image: fmt.Sprintf("/api/images/%d/poster", seriesID)}
 	if len(eps) > 1 {
 		m.Body = T("{0} új rész", len(eps))
+		m.Sub, m.Text = T("{0} új rész", len(eps)), episodeRange(T, eps)
 		return m, true
 	}
 	e := eps[0]
 	label := fmt.Sprintf("S%02dE%02d", e.Season, e.Episode)
+	m.Sub = T("Új rész · {0}", T("{0}. évad {1}. rész", e.Season, e.Episode))
+	m.Text = T("Már nézheted.")
 	if ep, err := n.st.Item(e.ID, p); err == nil && ep != nil && ep.Title != "" {
 		label += " · " + ep.Title
+		m.Text = ep.Title
 		m.Item, m.Href = e.ID, "#/item/"+strconv.FormatInt(e.ID, 10)
 	}
 	m.Body = T("Új rész: {0}", label)
 	return m, true
+}
+
+// episodeRange says which episodes came: "2. évad 1–3. rész", or the seasons when more came.
+func episodeRange(T func(string, ...any) string, eps []store.NewEpisode) string {
+	lo, hi, season := eps[0].Episode, eps[0].Episode, eps[0].Season
+	var seasons []string
+	seen := map[int]bool{}
+	for _, e := range eps {
+		if !seen[e.Season] {
+			seen[e.Season] = true
+			seasons = append(seasons, T("{0}. évad", e.Season))
+		}
+		lo, hi = min(lo, e.Episode), max(hi, e.Episode)
+	}
+	if len(seasons) > 1 {
+		return strings.Join(seasons, ", ")
+	}
+	if hi-lo+1 == len(eps) {
+		return T("{0}. évad {1}–{2}. rész", season, lo, hi)
+	}
+	return T("{0}. évad, {1} rész", season, len(eps))
 }
 
 // --- monthly and yearly recap ------------------------------------------------------
@@ -439,6 +515,8 @@ func (n *Notifier) recapMessage(from time.Time, yearly bool, count int, lang str
 		return Message{V: 1, Type: "recap_year", Tag: fmt.Sprintf("recap-%d", y),
 			Title: T("Elkészült az éves összefoglalód: {0}", y),
 			Body:  T("{0} nézés egy év alatt. Január 15-ig nézheted meg, milyen éved volt.", count),
+			Sub:   T("{0} nézés egy év alatt", count),
+			Text:  T("Január 15-ig nézheted meg, milyen éved volt."),
 			Href:  "#/journal?p=last&recap=1"}
 	}
 	per := "year"
@@ -448,6 +526,8 @@ func (n *Notifier) recapMessage(from time.Time, yearly bool, count int, lang str
 	return Message{V: 1, Type: "recap", Tag: "recap-" + from.Format("2006-01"),
 		Title: T("Elkészült a havi összesítőd"),
 		Body:  T("Nézd meg, mit és mennyit néztél {0}: {1} nézés a naplódban.", T(recapMonthsIn[from.Month()-1]), count),
+		Sub:   T("{0} nézés {1}", count, T(recapMonthsIn[from.Month()-1])),
+		Text:  T("A Naplóban várnak a számok: mit, mennyit és mikor néztél."),
 		Href:  fmt.Sprintf("#/journal?p=%s&b=%d", per, int(from.Month())-1)}
 }
 
@@ -661,12 +741,15 @@ func (n *Notifier) SendDevice(ctx context.Context, d store.PushIOS, m Message) e
 // encode marshals m, shortening the body (then the title) until it fits.
 func encode(m Message) ([]byte, error) {
 	m.Title, m.Body = clip(m.Title, 150), clip(m.Body, 400)
+	m.Sub, m.Text = clip(m.Sub, 150), clip(m.Text, 400)
 	for range 16 {
 		b, err := json.Marshal(m)
 		if err != nil || len(b) <= maxPlain {
 			return b, err
 		}
-		if r := []rune(m.Body); len(r) > 40 {
+		if m.Text != "" || m.Sub != "" {
+			m.Text, m.Sub = "", "" // the older layout still says it all
+		} else if r := []rune(m.Body); len(r) > 40 {
 			m.Body = string(r[:len(r)*2/3]) + "…"
 		} else if r := []rune(m.Title); len(r) > 40 {
 			m.Title = string(r[:len(r)*2/3]) + "…"

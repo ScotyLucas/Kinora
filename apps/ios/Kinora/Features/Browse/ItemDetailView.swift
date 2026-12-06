@@ -105,6 +105,8 @@ struct ItemDetailView: View {
                         .frame(height: 140)
                         .allowsHitTesting(false)
                 }
+                // a phone on its side: the picture runs under the notch side too, not between two black bars
+                .ignoresSafeArea(.container, edges: .horizontal)
 
             HStack(alignment: .bottom, spacing: 16) {
                 if current.kind != .episode {
@@ -340,11 +342,11 @@ struct ItemDetailView: View {
                     Spacer()
                     if seasons.count > 1 {
                         Picker(L("Évad"), selection: $season) {
-                            ForEach(seasons) { s in Text(s.title).tag(Optional(s.id)) }
+                            ForEach(seasons) { s in Text(s.seasonLabel).tag(Optional(s.id)) }
                         }
                         .pickerStyle(.menu)
                     } else if let s = seasons.first {
-                        Text(s.title).foregroundStyle(Theme.muted)
+                        Text(s.seasonLabel).foregroundStyle(Theme.muted)
                     }
                 }
             } else {

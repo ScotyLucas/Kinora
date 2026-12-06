@@ -3420,7 +3420,8 @@ async function viewPlayer(id, q) {
 
   function checkUpNext() {
     if (!nextItem || nextShown || !duration) return;
-    const at = credits ?? Math.max(0, duration - 30);
+    // as in the apps: 30 s before the end, but never earlier than 85 % in (a short episode would show it at once)
+    const at = credits ?? Math.max(duration - 30, duration * 0.85);
     if (pos() >= at) showUpNext();
   }
   function showUpNext() {
@@ -3432,7 +3433,8 @@ async function viewPlayer(id, q) {
       h('div', { class: 'mt2 mb3' }, profile.autoplay_next && !party ? count : null),
       h('div.row-gap', null, h('button.btn.primary', { onclick: playNext }, icon('play'), T.playNow), h('button.btn', { onclick: clearUpNext }, T.dismiss))));
     upnext.classList.remove('hidden');
-    if (profile.autoplay_next && !party) nextTimer = setInterval(() => { n--; count.textContent = T.nextIn(n); if (n <= 0) playNext(); }, 1000);
+    // paused at the credits, the countdown waits too: a pause is not a yes to the next episode
+    if (profile.autoplay_next && !party) nextTimer = setInterval(() => { if (isPaused()) return; n--; count.textContent = T.nextIn(n); if (n <= 0) playNext(); }, 1000);
   }
   function clearUpNext() { clearInterval(nextTimer); upnext.classList.add('hidden'); }
   async function playNext() {

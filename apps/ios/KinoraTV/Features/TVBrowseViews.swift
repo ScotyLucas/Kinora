@@ -513,7 +513,7 @@ struct TVDetailView: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 20) {
                     ForEach(seasons) { s in
-                        Button { season = s.id } label: { Text(s.title) }
+                        Button { season = s.id } label: { Text(s.seasonLabel) }
                             .buttonStyle(TVPillStyle(selected: s.id == season))
                     }
                 }

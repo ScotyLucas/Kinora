@@ -16,6 +16,10 @@ struct PlayerView: View {
     @State private var subSearch = false
     /// With VoiceOver the controls stay up: a hidden control can't be found by swiping.
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    /// A phone on its side: little height, so the next-episode card is one row.
+    @Environment(\.verticalSizeClass) private var vSize
+    /// How far above the bottom a skip or next-episode prompt reaches: the caption goes above it.
+    @State private var promptTop: CGFloat = 0
 
     var body: some View {
         ZStack {
@@ -41,14 +45,14 @@ struct PlayerView: View {
             }
 
             if player.error == nil {
-                CaptionLayer(player: player, raised: chrome)
+                CaptionLayer(player: player, raised: chrome, promptTop: promptTop)
             }
 
             if let error = player.error {
                 errorPanel(error)
             } else {
                 if chrome { controls.transition(.opacity) }
-                PromptsView(player: player)
+                PromptsView(player: player, compact: vSize == .compact, top: $promptTop)
             }
 
             if let party = player.party {
@@ -288,28 +292,37 @@ struct PlayerView: View {
 /// Its own view: it follows the position, which must not re-render the menus.
 private struct PromptsView: View {
     var player: PlayerModel
+    /// A phone on its side: the next-episode card is one row and sits a little lower, so it stays
+    /// clear of the transport buttons in the middle.
+    var compact: Bool
+    /// How far above the bottom the prompt reaches (its measured height plus its offset).
+    @Binding var top: CGFloat
 
     var body: some View {
+        // A fixed spot above the scrubber: a button that moves when the controls hide
+        // is easy to miss.
+        let bottom: CGFloat = compact ? 76 : 84
         VStack {
             Spacer()
             HStack {
                 Spacer()
-                if player.showNext, let next = player.next {
-                    NextCard(next: next, countdown: player.nextCountdown,
-                             play: { Haptic.firm.play(); player.playNext() }, dismiss: { player.dismissNext() })
-                } else if let seg = player.currentSegment {
-                    Button { Haptic.firm.play(); player.skipSegment() } label: {
-                        Label(PlayerView.skipLabel(seg.type), systemImage: "forward.end.fill")
-                            .font(.subheadline.weight(.semibold))
+                Group {
+                    if player.showNext, let next = player.next {
+                        NextCard(next: next, countdown: player.nextCountdown, compact: compact,
+                                 play: { Haptic.firm.play(); player.playNext() }, dismiss: { player.dismissNext() })
+                    } else if let seg = player.currentSegment {
+                        Button { Haptic.firm.play(); player.skipSegment() } label: {
+                            Label(PlayerView.skipLabel(seg.type), systemImage: "forward.end.fill")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .fixedSize()
                     }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .fixedSize()
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { top = $0 + bottom }
             }
             .padding(.horizontal, 20)
-            // A fixed spot above the scrubber: a button that moves when the controls hide
-            // is easy to miss.
-            .padding(.bottom, 84)
+            .padding(.bottom, bottom)
         }
         .animation(.default, value: player.showNext)
         .animation(.default, value: player.currentSegment)
@@ -427,30 +440,51 @@ private struct Scrubber: View {
 private struct NextCard: View {
     var next: Item
     var countdown: Int?
+    /// One row (a phone on its side): the stacked card is too tall for the short screen.
+    var compact = false
     var play: () -> Void
     var dismiss: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(L("Következő rész")).font(.caption.weight(.semibold)).foregroundStyle(Theme.amber)
-            Text(next.title).font(.headline).lineLimit(2)
-            if let label = next.episodeLabel {
-                Text(label).font(.caption).foregroundStyle(Theme.plaster)
-            }
-            HStack(spacing: 10) {
-                Button(action: play) {
-                    Label(countdown.map { L("Lejátszás ({0})", $0) } ?? L("Lejátszás"), systemImage: "play.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .contentTransition(.numericText())
+        Group {
+            if compact {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 2) { info(titleLines: 1) }
+                        .frame(maxWidth: 190, alignment: .leading)
+                    buttons
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                Button(L("Mégse"), action: dismiss).buttonStyle(SecondaryButtonStyle())
+                .padding(12)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    info(titleLines: 2)
+                    buttons
+                }
+                .padding(16)
+                .frame(maxWidth: 320, alignment: .leading)
             }
-            .fixedSize()
         }
-        .padding(16)
-        .frame(maxWidth: 320, alignment: .leading)
         .background(.ultraThinMaterial, in: .rect(cornerRadius: 14))
+    }
+
+    @ViewBuilder private func info(titleLines: Int) -> some View {
+        Text(L("Következő rész")).font(.caption.weight(.semibold)).foregroundStyle(Theme.amber)
+        Text(next.title).font(.headline).lineLimit(titleLines)
+        if let label = next.episodeLabel {
+            Text(label).font(.caption).foregroundStyle(Theme.plaster)
+        }
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 10) {
+            Button(action: play) {
+                Label(countdown.map { L("Lejátszás ({0})", $0) } ?? L("Lejátszás"), systemImage: "play.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .contentTransition(.numericText())
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            Button(L("Mégse"), action: dismiss).buttonStyle(SecondaryButtonStyle())
+        }
+        .fixedSize()
     }
 }
 
@@ -492,15 +526,17 @@ private struct RoundIcon: View {
 private struct CaptionLayer: View {
     var player: PlayerModel
     var raised: Bool
+    /// Where a skip or next-episode prompt ends, measured (the next-episode card is far taller
+    /// than the skip button); it stays on screen while the controls hide, so the caption keeps clear then too.
+    var promptTop: CGFloat
 
     var body: some View {
         if let caption = player.caption {
-            // The prompt sits 84 pt above the bottom and is about 50 pt tall.
             let prompt = player.showNext || player.currentSegment != nil
-            CaptionView(text: caption, bottom: raised ? (prompt ? 146 : 110) : 28,
-                        style: AppSettings.subtitleStyle)
-                .animation(.easeInOut(duration: 0.2), value: raised)
-                .animation(.easeInOut(duration: 0.2), value: prompt)
+            let base: CGFloat = raised ? 110 : 28
+            let bottom = prompt && promptTop > 0 ? max(base, promptTop + 10) : base
+            CaptionView(text: caption, bottom: bottom, style: AppSettings.subtitleStyle)
+                .animation(.easeInOut(duration: 0.2), value: bottom)
         }
     }
 }

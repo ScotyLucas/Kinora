@@ -54,14 +54,15 @@ public extension PlaybackInfo {
 }
 
 public enum TrackLabel {
-    /// "Magyar", or the raw code when the system doesn't know it.
-    public static func language(_ code: String?, locale: Locale = .current) -> String? {
+    /// "Magyar", or the raw code when the system doesn't know it. In the app's own language (its setting),
+    /// not the device's: an English app on a Hungarian Apple TV says "English", not "Angol".
+    public static func language(_ code: String?, locale: Locale = Language.shared.locale) -> String? {
         guard let code, !code.isEmpty, code != "und" else { return nil }
         let name = locale.localizedString(forLanguageCode: code) ?? code
         return name.prefix(1).uppercased() + name.dropFirst()
     }
 
-    public static func audio(_ s: MediaStream, locale: Locale = .current) -> String {
+    public static func audio(_ s: MediaStream, locale: Locale = Language.shared.locale) -> String {
         var parts = [language(s.lang, locale: locale) ?? L("{0}. hangsáv", s.typeIndex + 1)]
         if let t = s.title, !t.isEmpty, t != parts[0] { parts.append(t) }
         var tech: [String] = []
@@ -76,7 +77,7 @@ public enum TrackLabel {
         return parts.joined(separator: " · ")
     }
 
-    public static func subtitle(_ s: SubtitleTrack, locale: Locale = .current) -> String {
+    public static func subtitle(_ s: SubtitleTrack, locale: Locale = Language.shared.locale) -> String {
         var parts = [language(s.lang, locale: locale) ?? L("{0}. felirat", s.idx + 1)]
         if let t = s.title, !t.isEmpty, t != parts[0] { parts.append(t) }
         if s.forced == true { parts.append(L("kényszerített")) }

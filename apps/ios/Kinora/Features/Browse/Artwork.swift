@@ -95,6 +95,8 @@ private struct ProgrammeCard: View {
                     .foregroundStyle(Theme.plasterBright)
                     .lineLimit(wide ? 2 : 5)
                     .minimumScaleFactor(0.6)
+                    // the watched tick or unwatched count sits in the top right corner: the title wraps before it
+                    .padding(.trailing, WatchedBadge.shows(item) ? max(24, w * 0.12) : 0)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Spacer(minLength: 4)
                 if let year = item.year, item.kind != .episode {
@@ -249,6 +251,13 @@ struct ProgressStripe: View {
 
 struct WatchedBadge: View {
     var item: Item
+
+    /// Whether a badge is drawn for this item (the title card leaves room for it).
+    static func shows(_ item: Item) -> Bool {
+        item.userData?.played == true
+            || ((item.unplayedCount ?? 0) > 0 && (item.kind == .series || item.kind == .season))
+    }
+
     var body: some View {
         if item.userData?.played == true {
             Image(systemName: "checkmark")

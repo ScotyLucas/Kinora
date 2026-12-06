@@ -674,7 +674,8 @@ final class PlayerModel: NSObject {
                 while let self, let n = self.nextCountdown, n > 0 {
                     try? await Task.sleep(for: .seconds(1))
                     if Task.isCancelled { return }
-                    self.nextCountdown = n - 1
+                    // Paused at the credits, the countdown waits too: a pause is not a yes to the next episode.
+                    if self.isPlaying { self.nextCountdown = n - 1 }
                 }
                 guard !Task.isCancelled else { return }
                 self?.playNext()

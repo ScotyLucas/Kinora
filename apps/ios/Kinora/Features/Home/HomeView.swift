@@ -165,7 +165,12 @@ private struct HeroCard: View {
                 ArtworkView(item: item, kind: .backdrop)
                     .heroFrame(metrics.heroRatio(16 / 10), compactHeight: vSize == .compact)
                     .overlay {
-                        LinearGradient(colors: [.clear, Theme.black.opacity(0.95)], startPoint: .center, endPoint: .bottom)
+                        // The title block starts above the middle (two lines of title, the overview, the
+                        // buttons): the dim starts early enough that white text stays readable on a bright sky.
+                        LinearGradient(stops: [.init(color: .clear, location: 0.1),
+                                               .init(color: Theme.black.opacity(0.55), location: 0.45),
+                                               .init(color: Theme.black.opacity(0.95), location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
                     }
             }
             .buttonStyle(.plain)
@@ -181,6 +186,7 @@ private struct HeroCard: View {
                         Text(o).font(metrics.regular ? .subheadline : .footnote).foregroundStyle(Theme.muted).lineLimit(2)
                     }
                 }
+                .shadow(color: .black.opacity(0.45), radius: 6, y: 1)
                 .allowsHitTesting(false) // a tap on the words still opens the page underneath
                 if showsActions {
                     HStack(spacing: 10) {

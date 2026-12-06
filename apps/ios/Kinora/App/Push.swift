@@ -331,6 +331,7 @@ extension UNAuthorizationStatus {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        Self.registerCategories()
         PushManager.shared.launched()
         return true
     }
@@ -351,7 +352,68 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
         let server = info[PushKeys.server] as? String
-        let link = info[PushKeys.link] as? String
+        // Jóváhagyás / Elutasítás decide a new request in the background, without opening the app.
+        if response.actionIdentifier == PushPresentation.approveAction || response.actionIdentifier == PushPresentation.denyAction {
+            let note = (response as? UNTextInputNotificationResponse)?.userText
+            return await Self.decide(response.actionIdentifier == PushPresentation.approveAction, note: note,
+                                     request: (info[PushKeys.request] as? NSNumber)?.intValue, server: server,
+                                     notification: response.notification.request.identifier, title: response.notification.request.content.subtitle)
+        }
+        var link = info[PushKeys.link] as? String
+        // Lejátszás starts the title; Részletek and a tap on the notification open its page.
+        if response.actionIdentifier == PushPresentation.playAction,
+           let l = link, let url = URL(string: l), case .item(let id)? = KinoraLink(url: url) {
+            link = KinoraLink.play(id).url.absoluteString
+        }
         await PushManager.shared.opened(server: server, link: link)
+    }
+
+    /// The buttons under a long-pressed notification of a title that can be played now
+    /// (an arrived request, a new episode). In the app's language at launch.
+    static func registerCategories() {
+        let play = UNNotificationAction(identifier: PushPresentation.playAction, title: L("Lejátszás"),
+                                        options: [.foreground], icon: UNNotificationActionIcon(systemImageName: "play.fill"))
+        let details = UNNotificationAction(identifier: PushPresentation.detailsAction, title: L("Részletek"),
+                                           options: [.foreground], icon: UNNotificationActionIcon(systemImageName: "info.circle"))
+        let playable = UNNotificationCategory(identifier: PushPresentation.playableCategory, actions: [play, details],
+                                              intentIdentifiers: [], options: [])
+        // An admin decides from the lock screen too, after unlocking; a denial may say why.
+        let approve = UNNotificationAction(identifier: PushPresentation.approveAction, title: L("Jóváhagyás"),
+                                           options: [.authenticationRequired], icon: UNNotificationActionIcon(systemImageName: "checkmark.circle"))
+        let deny = UNTextInputNotificationAction(identifier: PushPresentation.denyAction, title: L("Elutasítás"),
+                                                 options: [.authenticationRequired, .destructive],
+                                                 icon: UNNotificationActionIcon(systemImageName: "xmark.circle"),
+                                                 textInputButtonTitle: L("Elutasítás"), textInputPlaceholder: L("Indok (nem kötelező)"))
+        let decide = UNNotificationCategory(identifier: PushPresentation.decideCategory, actions: [approve, deny],
+                                            intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([playable, decide])
+    }
+
+    /// Sends the decision with the saved login of the server the notification came from. Done, the
+    /// notification goes; failed, a new one says so (the request then waits on the web admin page).
+    private static func decide(_ approve: Bool, note: String?, request: Int?, server: String?, notification: String, title: String) async {
+        let store = ServerStore.shared()
+        var failure: String?
+        if let request, let server, let saved = store.servers.first(where: { $0.id == server }), let token = store.token(for: saved.id) {
+            let client = KinoraClient(server: saved, token: token)
+            do {
+                if approve { try await client.approveRequest(request) } else {
+                    let why = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    try await client.denyRequest(request, note: why)
+                }
+            } catch {
+                failure = error.localizedDescription
+            }
+        } else {
+            failure = L("Ez az értesítés egy másik Kinora-szerverről jött, amelyre ezen az eszközön nem vagy bejelentkezve.")
+        }
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: [notification])
+        guard let failure else { return }
+        let content = UNMutableNotificationContent()
+        content.title = approve ? L("Nem sikerült jóváhagyni a kérést.") : L("Nem sikerült elutasítani a kérést.")
+        content.subtitle = title
+        content.body = failure
+        try? await center.add(UNNotificationRequest(identifier: notification + ".failed", content: content, trigger: nil))
     }
 }

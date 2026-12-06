@@ -239,6 +239,10 @@ func TestRequestChangesInTheDevicesLanguage(t *testing.T) {
 	if m.Type != "request_new" || m.Title != "New request" || m.Body != "anna asked for Mátrix" {
 		t.Fatalf("%+v", m)
 	}
+	// the newer layout: who asked, what it is, and the request the buttons decide
+	if m.Req != rid || m.Sub != "Mátrix" || m.Text != "anna kérte · Film" {
+		t.Fatalf("new layout %+v", m)
+	}
 
 	setStatus(t, st, rid, store.ReqDenied, "már megvan DVD-n")
 	n.Tick(context.Background())
@@ -249,6 +253,9 @@ func TestRequestChangesInTheDevicesLanguage(t *testing.T) {
 	open(t, kn, sent[1].Payload, &m)
 	if m.Type != "request_denied" || m.Body != "Your request was declined: már megvan DVD-n" {
 		t.Fatalf("%+v", m)
+	}
+	if m.Sub != "Kérés elutasítva" || m.Text != "„már megvan DVD-n”" || m.Href != "#/requests" {
+		t.Fatalf("new layout %+v", m)
 	}
 
 	// approved after a failure (the next round) is not news, only approval of a new request is
@@ -313,6 +320,9 @@ func TestNewEpisodesGoToFollowersOnce(t *testing.T) {
 	open(t, kf, sent[0].Payload, &m)
 	if m.Type != "episodes" || m.Title != "Dark" || m.Body != "2 új rész" || m.Item != sid {
 		t.Fatalf("%+v", m)
+	}
+	if m.Sub != "2 új rész" || m.Text != "1. évad 2–3. rész" {
+		t.Fatalf("new layout %+v", m)
 	}
 }
 
