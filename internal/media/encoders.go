@@ -77,6 +77,8 @@ type EncodeOpts struct {
 	// ToneMapIn is the input transfer (smpte2084 | arib-std-b67) to assume when the source leaves its
 	// colour tags unset; "" uses the tags. See ToneMapInput.
 	ToneMapIn string
+	// Scaled: the frames already arrive at the output size (scaled on the GPU), no scale filter.
+	Scaled bool
 	// Deinterlace: the source is interlaced (ProbeSource); the encoders and Apple players want progressive frames.
 	Deinterlace bool
 	Overlay     string // "[0:v][0:s:N]overlay" input label chain for image subtitle burn-in; "" = none
@@ -148,7 +150,9 @@ func (e Encoder) filter(o EncodeOpts, qsvUpload bool) string {
 		f = append(f, "bwdif=mode=send_frame:deint=interlaced") // one frame per frame, only flagged frames
 	}
 	// even sizes: 4:2:0 encoders refuse odd ones (an odd-width source, or a limit above it)
-	if o.Width > 0 {
+	if o.Scaled {
+		// GPU scaled to an even size already
+	} else if o.Width > 0 {
 		f = append(f, fmt.Sprintf("scale=w='trunc(min(%d,iw)/2)*2':h=-2", o.Width))
 	} else {
 		f = append(f, "scale=w='trunc(iw/2)*2':h='trunc(ih/2)*2'")

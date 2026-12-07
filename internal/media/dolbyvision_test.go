@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -61,11 +62,11 @@ func TestDecideDolbyVision(t *testing.T) {
 
 func TestToneMapFilters(t *testing.T) {
 	tagged := strings.Join(ToneMapFilters(""), ",")
-	if !strings.HasPrefix(tagged, "zscale=t=linear:npl=100,") || strings.Contains(tagged, "setparams") {
+	if !strings.HasPrefix(tagged, "zscale=t=linear:p=bt709:npl=100,") || strings.Contains(tagged, "setparams") {
 		t.Fatalf("tagged source uses its own tags: %s", tagged)
 	}
 	untagged := strings.Join(ToneMapFilters("smpte2084"), ",")
-	if !strings.HasPrefix(untagged, "setparams=color_trc=smpte2084:color_primaries=bt2020:colorspace=bt2020nc,zscale=t=linear:npl=100,") {
+	if !strings.HasPrefix(untagged, "setparams=color_trc=smpte2084:color_primaries=bt2020:colorspace=bt2020nc,zscale=t=linear:p=bt709:npl=100,") {
 		t.Fatalf("untagged source needs explicit input: %s", untagged)
 	}
 	enc := AllEncoders[len(AllEncoders)-1]
@@ -226,5 +227,84 @@ func TestToneMapSessionArgs(t *testing.T) {
 	// downscale before the tone mapping
 	if i, j := strings.Index(a, "scale=w="), strings.Index(a, "zscale=t=linear"); i < 0 || j < 0 || i > j {
 		t.Fatalf("scale must come before tone mapping: %s", a)
+	}
+}
+
+func TestToneMapGPUScaleArgs(t *testing.T) {
+	var vaapi Encoder
+	for _, e := range AllEncoders {
+		if e.Name == "h264_vaapi" {
+			vaapi = e
+		}
+	}
+	pl := gpuPipelines()
+	var va gpuPipeline
+	for _, p := range pl {
+		if p.Name == "vaapi" {
+			va = p
+		}
+	}
+	tg := &GPUDecode{Name: "vaapi", Pre: va.pre("hevc"), scale: va.scale, down: va.down}
+	it := &store.Item{Path: "/m/x.mkv", VideoCodec: "hevc", HDR: "Dolby Vision", DVProfile: 5}
+	sp := HLSSpec{Item: it, Encoder: vaapi, ToneMapIn: "smpte2084", ToneMapGPU: tg, HWDecode: downloadDecode["vaapi"],
+		Decision: Decision{Mode: "transcode", ToneMap: true, Width: 1920, Bitrate: 8_000_000, AudioIdx: -1}}
+	a := strings.Join(BuildHLSArgs(sp, t.TempDir()), " ")
+	want := "scale_vaapi=w='trunc(min(1920,iw)/2)*2':h='trunc(ow/a/2)*2':format=p010,hwdownload,format=p010le,setparams="
+	if !strings.Contains(a, want) || !strings.Contains(a, "-hwaccel_output_format vaapi") {
+		t.Fatalf("gpu scale args: %s", a)
+	}
+	if strings.Contains(a, "scale=w=") || strings.Count(a, "-init_hw_device") != 1 {
+		t.Fatalf("no cpu scale and one device init expected: %s", a)
+	}
+	if !strings.HasSuffix(strings.Split(strings.Split(a, " -vf ")[1], " ")[0], "format=nv12,hwupload") {
+		t.Fatalf("frames go back up for the encoder: %s", a)
+	}
+	// burn-in needs the full-size frames: no GPU scaling
+	sub := 0
+	sp.Decision.BurnSubIdx = &sub
+	if a := strings.Join(BuildHLSArgs(sp, t.TempDir()), " "); strings.Contains(a, "scale_vaapi") {
+		t.Fatalf("burn-in must not scale on the GPU: %s", a)
+	}
+}
+
+// TestToneMapGPUScaleRun runs a tone-mapped session through the platform's GPU pipeline with a real
+// ffmpeg that has zscale (KINORA_TONEMAP_FFMPEG) on a Dolby Vision 5 sample (KINORA_DV5_SAMPLE).
+func TestToneMapGPUScaleRun(t *testing.T) {
+	ff, sample := os.Getenv("KINORA_TONEMAP_FFMPEG"), os.Getenv("KINORA_DV5_SAMPLE")
+	if ff == "" || sample == "" {
+		t.Skip("KINORA_TONEMAP_FFMPEG / KINORA_DV5_SAMPLE not set")
+	}
+	var pl gpuPipeline
+	for _, p := range gpuPipelines() {
+		if p.GOOS == runtime.GOOS && p.down != nil {
+			pl = p
+		}
+	}
+	if pl.down == nil {
+		t.Skip("no GPU pipeline for this OS")
+	}
+	enc := AllEncoders[len(AllEncoders)-1] // libx264: frames from system memory
+	for _, e := range AllEncoders {
+		if e.Name == "libx264" {
+			enc = e
+		}
+	}
+	it := &store.Item{Path: sample, VideoCodec: "hevc", HDR: "Dolby Vision", DVProfile: 5}
+	sp := HLSSpec{Item: it, Encoder: enc, ToneMapIn: "smpte2084", ToneMapGPU: &GPUDecode{Name: pl.Name, Pre: pl.pre("hevc"), scale: pl.scale, down: pl.down},
+		Decision: Decision{Mode: "transcode", ToneMap: true, Width: 1920, Bitrate: 8_000_000, AudioIdx: -1}}
+	dir := t.TempDir()
+	args := BuildHLSArgs(sp, dir)
+	for i, a := range args {
+		if a == "-i" {
+			args = append(append(append([]string{}, args[:i]...), "-t", "8"), args[i:]...)
+			break
+		}
+	}
+	if out, err := exec.Command(ff, args...).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s\n%s", err, out, strings.Join(args, " "))
+	}
+	segs, _ := filepath.Glob(filepath.Join(dir, "seg*"))
+	if len(segs) < 2 {
+		t.Fatalf("segments: %v", segs)
 	}
 }

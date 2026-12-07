@@ -29,6 +29,9 @@ type gpuPipeline struct {
 	pre func(src string) []string
 	// scale is the GPU filter chain producing nv12 at w×h (ffmpeg expressions)
 	scale func(w, h string) string
+	// down scales on the GPU to w×h in 10 bits and downloads the frames for CPU tone mapping;
+	// nil when the pipeline cannot (its frames would have to be mapped first).
+	down func(w, h string) string
 }
 
 // GPUDecode is the chosen pipeline for one session.
@@ -36,17 +39,22 @@ type GPUDecode struct {
 	Name  string
 	Pre   []string
 	scale func(w, h string) string
+	down  func(w, h string) string
 }
 
 // Filter is the GPU filter chain for the encode options (no CPU filters are allowed here).
-func (g *GPUDecode) Filter(o EncodeOpts) string {
-	// even sizes: the hardware encoders refuse odd ones
-	w, h := "'trunc(iw/2)*2'", "'trunc(ih/2)*2'"
+func (g *GPUDecode) Filter(o EncodeOpts) string { return g.scale(size(o)) }
+
+// DownFilter scales on the GPU and downloads 10-bit frames for CPU tone mapping.
+func (g *GPUDecode) DownFilter(o EncodeOpts) string { return g.down(size(o)) }
+
+// size are the even output size expressions for the encode options.
+func size(o EncodeOpts) (w, h string) {
 	if o.Width > 0 {
 		// even height from the aspect ratio: scale_qsv has no -2
-		w, h = fmt.Sprintf("'trunc(min(%d,iw)/2)*2'", o.Width), "'trunc(ow/a/2)*2'"
+		return fmt.Sprintf("'trunc(min(%d,iw)/2)*2'", o.Width), "'trunc(ow/a/2)*2'"
 	}
-	return g.scale(w, h)
+	return "'trunc(iw/2)*2'", "'trunc(ih/2)*2'" // even sizes: the hardware encoders refuse odd ones
 }
 
 // gpuDecodeCodecs are the source codecs the self-test makes samples of. Other
@@ -82,6 +90,9 @@ func gpuPipelines() []gpuPipeline {
 					"-hwaccel", "qsv", "-hwaccel_output_format", "qsv", "-c:v", dec}
 			},
 			scale: func(w, h string) string { return fmt.Sprintf("scale_qsv=w=%s:h=%s:format=nv12", w, h) },
+			down: func(w, h string) string {
+				return fmt.Sprintf("scale_qsv=w=%s:h=%s:format=p010,hwdownload,format=p010le", w, h)
+			},
 		},
 		{
 			Name: "d3d12", Family: "d3d12va", GOOS: "windows", Filter: "scale_d3d12",
@@ -93,11 +104,15 @@ func gpuPipelines() []gpuPipeline {
 			Name: "cuda", Family: "nvenc", Filter: "scale_cuda",
 			pre:   anyCodec("-hwaccel", "cuda", "-hwaccel_output_format", "cuda"),
 			scale: func(w, h string) string { return fmt.Sprintf("scale_cuda=w=%s:h=%s:format=nv12", w, h) },
+			down: func(w, h string) string {
+				return fmt.Sprintf("scale_cuda=w=%s:h=%s:format=p010le,hwdownload,format=p010le", w, h)
+			},
 		},
 		{
 			Name: "videotoolbox", Family: "videotoolbox", GOOS: "darwin", Filter: "scale_vt",
 			pre:   anyCodec("-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld"),
 			scale: func(w, h string) string { return fmt.Sprintf("scale_vt=w=%s:h=%s", w, h) },
+			down:  func(w, h string) string { return fmt.Sprintf("scale_vt=w=%s:h=%s,hwdownload,format=p010le", w, h) },
 		},
 		{
 			Name: "vaapi", Family: "vaapi", GOOS: "linux", Filter: "scale_vaapi",
@@ -106,6 +121,9 @@ func gpuPipelines() []gpuPipeline {
 					"-hwaccel", "vaapi", "-hwaccel_device", "va", "-hwaccel_output_format", "vaapi"}
 			},
 			scale: func(w, h string) string { return fmt.Sprintf("scale_vaapi=w=%s:h=%s:format=nv12", w, h) },
+			down: func(w, h string) string {
+				return fmt.Sprintf("scale_vaapi=w=%s:h=%s:format=p010,hwdownload,format=p010le", w, h)
+			},
 		},
 	}
 }
@@ -376,6 +394,27 @@ func (e *Encoders) DecodeForCPUFilters(enc Encoder, srcCodec string) []string {
 		return nil
 	}
 	return append([]string(nil), downloadDecode[pls[i].Name]...)
+}
+
+// PlanToneMapGPU returns the pipeline that decodes and scales srcCodec on the graphics card for a
+// tone-mapped session of enc's family (only the downscaled tone mapping is left to the CPU), nil
+// when no tested pipeline of that family can download its frames.
+func (e *Encoders) PlanToneMapGPU(enc Encoder, srcCodec string) *GPUDecode {
+	if !enc.Hardware {
+		return nil
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	pls := gpuPipelines()
+	i, ok := e.gpu.decode[enc.Family()][srcCodec]
+	if !ok || e.gpu.broken[pls[i].Name+"/"+srcCodec] || pls[i].down == nil {
+		return nil
+	}
+	pre := pls[i].pre(srcCodec)
+	if pre == nil {
+		return nil
+	}
+	return &GPUDecode{Name: pls[i].Name, Pre: pre, scale: pls[i].scale, down: pls[i].down}
 }
 
 // MarkGPUBroken stops using a pipeline for a source codec after a real session failed with it.

@@ -46,6 +46,24 @@ type Session struct {
 	err      error
 	lastSeen atomic.Int64
 	stopping atomic.Bool // set by Stop: an exit after this is expected
+	toneMap  bool        // tone mapped on the CPU (runningToneMaps)
+}
+
+// ToneMapSharedWidth is the width of a tone-mapped session started while another one runs.
+const ToneMapSharedWidth = 1280
+
+// runningToneMaps counts the tone-mapped sessions whose ffmpeg still runs, apart from the user's own
+// sessions of the same item (a restart or seek replaces those).
+func (m *Manager) runningToneMaps(userID, itemID int64) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, s := range m.sess {
+		if s.toneMap && !s.Finished() && (s.UserID != userID || s.ItemID != itemID) {
+			n++
+		}
+	}
+	return n
 }
 
 // Finished reports whether ffmpeg exited.
@@ -151,6 +169,18 @@ type HLSSpec struct {
 	Deinterlace bool
 	// HWDecode are decoder args for a session whose filters run on the CPU (DecodeForCPUFilters).
 	HWDecode []string
+	// ToneMapGPU decodes and scales a tone-mapped session on the GPU (PlanToneMapGPU); only used
+	// without burn-in and deinterlacing, which need the full-size frames.
+	ToneMapGPU *GPUDecode
+}
+
+// toneMapGPU is the pipeline of a tone-mapped session that scales on the GPU, nil when not used.
+func (sp HLSSpec) toneMapGPU() *GPUDecode {
+	d := sp.Decision
+	if sp.ToneMapGPU == nil || d.VideoCopy || !d.ToneMap || d.BurnSubIdx != nil || sp.Deinterlace {
+		return nil
+	}
+	return sp.ToneMapGPU
 }
 
 // BuildHLSArgs returns the ffmpeg command line for a session writing into dir.
@@ -163,6 +193,8 @@ func BuildHLSArgs(sp HLSSpec, dir string) []string {
 	}
 	if gpu != nil {
 		args = append(args, gpu.Pre...)
+	} else if tg := sp.toneMapGPU(); tg != nil {
+		args = append(args, tg.Pre...)
 	} else if !d.VideoCopy {
 		args = append(args, sp.Encoder.InitArgs()...)
 		args = append(args, sp.HWDecode...)
@@ -194,6 +226,10 @@ func BuildHLSArgs(sp HLSSpec, dir string) []string {
 		vf := sp.Encoder.Filter(opts)
 		if gpu != nil {
 			vf = gpu.Filter(opts)
+		} else if tg := sp.toneMapGPU(); tg != nil {
+			o := opts
+			o.Scaled = true
+			vf = tg.DownFilter(opts) + "," + sp.Encoder.Filter(o)
 		}
 		args = append(args, "-map", "0:v:0", "-vf", vf)
 		args = append(args, sp.Encoder.Args(opts)...)
@@ -245,11 +281,27 @@ func (m *Manager) Start(ctx context.Context, sp HLSSpec) (*Session, error) {
 		if cpuFilters && sp.HWDecode == nil {
 			sp.HWDecode = m.Enc.DecodeForCPUFilters(sp.Encoder, src)
 		}
+		if d.ToneMap && sp.ToneMapGPU == nil {
+			sp.ToneMapGPU = m.Enc.PlanToneMapGPU(sp.Encoder, src)
+		}
+	}
+	// A second tone-mapped session at the same time gets 1280 wide frames: tone mapping is CPU
+	// work per pixel, and two 1080p ones did not keep up with real time on a home server.
+	if d.ToneMap && d.Width > ToneMapSharedWidth && m.runningToneMaps(sp.UserID, sp.Item.ID) > 0 {
+		m.log.Info("another tone-mapped session is running, this one is 1280 wide", "item", sp.Item.Title, "width", d.Width)
+		sp.Decision.Width = ToneMapSharedWidth
+		d = sp.Decision
 	}
 	if d.ToneMap && sp.ToneMapIn == "" {
 		sp.ToneMapIn = ToneMapInput(ctx, sp.Item.Path, sp.Item.HDR)
 	}
 	s, err := m.start(ctx, sp)
+	if err != nil && sp.toneMapGPU() != nil && ctx.Err() == nil && !errors.Is(err, ErrBusy) {
+		m.log.Warn("gpu scaling for tone mapping failed, retrying with full-size frames", "item", sp.Item.Title,
+			"pipeline", sp.ToneMapGPU.Name, "codec", src, "err", err)
+		sp.ToneMapGPU = nil
+		s, err = m.start(ctx, sp)
+	}
 	if err != nil && sp.GPU != nil && ctx.Err() == nil && !errors.Is(err, ErrBusy) {
 		m.log.Warn("gpu decoding failed, retrying with cpu decoding", "item", sp.Item.Title, "pipeline", sp.GPU.Name,
 			"codec", src, "encoder", sp.Encoder.Name, "err", err)
@@ -285,7 +337,12 @@ func (m *Manager) start(ctx context.Context, sp HLSSpec) (*Session, error) {
 		s.Encoder = "copy"
 	} else if sp.GPU != nil && !sp.Decision.ToneMap && sp.Decision.BurnSubIdx == nil {
 		s.Decode = sp.GPU.Name
+	} else if tg := sp.toneMapGPU(); tg != nil {
+		s.Decode = tg.Name + " (scale+download)"
+	} else if len(sp.HWDecode) > 1 {
+		s.Decode = sp.HWDecode[1] + " (download)"
 	}
+	s.toneMap = sp.Decision.ToneMap
 	s.touch()
 	m.log.Debug("ffmpeg", "args", strings.Join(args, " "))
 	if err := cmd.Start(); err != nil {
