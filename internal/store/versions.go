@@ -7,7 +7,8 @@ import (
 	"strings"
 )
 
-// Versions of a film: every movie file with the same IMDb id is one film. Lists show
+// Versions of a film: every movie file with the same IMDb id is one film; files with no
+// IMDb id are one film when they have the same TMDB id (sameFilm). Lists show
 // one card per film and library (the file with the lowest id), the detail page offers
 // the versions, and the watch state (position, played, favorite, stars, hidden) is
 // shared between them.
@@ -19,8 +20,14 @@ import (
 
 // NotAltVersion hides the other versions of a film in item lists (append to a where).
 // It hides the second copy of an episode too (NotAltEpisode).
-const NotAltVersion = ` AND NOT (i.kind='movie' AND i.imdb_id<>'' AND EXISTS(SELECT 1 FROM items v
- WHERE v.imdb_id=i.imdb_id AND v.kind='movie' AND v.library_id=i.library_id AND v.missing=0 AND v.id<i.id))` + NotAltEpisode
+const NotAltVersion = ` AND NOT (i.kind='movie' AND (i.imdb_id<>'' OR COALESCE(i.tmdb_id,0)>0) AND EXISTS(SELECT 1 FROM items v
+ WHERE ` + sameFilm + ` AND v.kind='movie' AND v.library_id=i.library_id AND v.missing=0 AND v.id<i.id))` + NotAltEpisode
+
+// sameFilm says v is a file of the same film as i (both movies): the same IMDb id, or, when
+// neither has one, the same TMDB id. A file with an IMDb id never joins one without, so the
+// groups stay disjoint; the TMDB match fills in the IMDb id of such files later anyway.
+const sameFilm = `((i.imdb_id<>'' AND v.imdb_id=i.imdb_id) OR
+ (i.imdb_id='' AND v.imdb_id='' AND COALESCE(i.tmdb_id,0)>0 AND v.tmdb_id=i.tmdb_id))`
 
 // NotAltEpisode hides an episode file when the same series has another file of the same
 // episode (a downloaded release folder and its copy imported into the show's folder).
@@ -114,18 +121,20 @@ func (s *Store) SetImdbID(id int64, imdb string) error {
 	if _, err := s.DB.Exec(`UPDATE items SET imdb_id=? WHERE id=? AND kind='movie'`, imdb, id); err != nil {
 		return err
 	}
-	return s.mergeVersionData(imdb)
+	return s.mergeVersionData(id)
 }
 
 // mergeVersionData gives every version of a film the same watch state per profile: the
 // most recently played version's position and played flag, any favorite, the best stars.
-func (s *Store) mergeVersionData(imdb string) error {
+func (s *Store) mergeVersionData(id int64) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(`SELECT DISTINCT ud.profile_id FROM user_data ud JOIN items i ON i.id=ud.item_id WHERE i.imdb_id=? AND i.kind='movie'`, imdb)
+	// film: the item ids of every file of the film of id
+	film := `(SELECT ? UNION SELECT v.id FROM items i JOIN items v ON v.kind='movie' AND ` + sameFilm + ` WHERE i.id=? AND i.kind='movie')`
+	rows, err := tx.Query(`SELECT DISTINCT profile_id FROM user_data WHERE item_id IN `+film, id, id)
 	if err != nil {
 		return err
 	}
@@ -139,16 +148,16 @@ func (s *Store) mergeVersionData(imdb string) error {
 	for _, pid := range profiles {
 		var lead int64
 		err := tx.QueryRow(`SELECT ud.item_id FROM user_data ud JOIN items i ON i.id=ud.item_id
-			WHERE ud.profile_id=? AND i.imdb_id=? AND i.kind='movie'
-			ORDER BY COALESCE(ud.last_played_at,0) DESC, ud.played DESC, ud.position DESC LIMIT 1`, pid, imdb).Scan(&lead)
+			WHERE ud.profile_id=? AND i.id IN `+film+`
+			ORDER BY COALESCE(ud.last_played_at,0) DESC, ud.played DESC, ud.position DESC LIMIT 1`, pid, id, id).Scan(&lead)
 		if err != nil {
 			continue
 		}
 		if _, err := tx.Exec(`UPDATE user_data SET
-			favorite=(SELECT MAX(u.favorite) FROM user_data u JOIN items i ON i.id=u.item_id WHERE u.profile_id=? AND i.imdb_id=? AND i.kind='movie'),
-			stars=(SELECT MAX(u.stars) FROM user_data u JOIN items i ON i.id=u.item_id WHERE u.profile_id=? AND i.imdb_id=? AND i.kind='movie'),
-			play_count=(SELECT MAX(u.play_count) FROM user_data u JOIN items i ON i.id=u.item_id WHERE u.profile_id=? AND i.imdb_id=? AND i.kind='movie')
-			WHERE profile_id=? AND item_id=?`, pid, imdb, pid, imdb, pid, imdb, pid, lead); err != nil {
+			favorite=(SELECT MAX(u.favorite) FROM user_data u WHERE u.profile_id=? AND u.item_id IN `+film+`),
+			stars=(SELECT MAX(u.stars) FROM user_data u WHERE u.profile_id=? AND u.item_id IN `+film+`),
+			play_count=(SELECT MAX(u.play_count) FROM user_data u WHERE u.profile_id=? AND u.item_id IN `+film+`)
+			WHERE profile_id=? AND item_id=?`, pid, id, id, pid, id, id, pid, id, id, pid, lead); err != nil {
 			return err
 		}
 		if err := mirrorUserData(tx, pid, lead); err != nil {
@@ -160,7 +169,7 @@ func (s *Store) mergeVersionData(imdb string) error {
 
 // sameVersion joins v to the other versions of i: a film's other files, an episode's other copies.
 const sameVersion = `v.id<>i.id AND v.kind=i.kind AND (
-	(i.kind='movie' AND i.imdb_id<>'' AND v.imdb_id=i.imdb_id) OR
+	(i.kind='movie' AND ` + sameFilm + `) OR
 	(i.kind='episode' AND i.episode_num IS NOT NULL AND v.series_id=i.series_id AND v.season_num IS i.season_num AND v.episode_num=i.episode_num))`
 
 // mirrorUserData copies a movie's or an episode's watch state to its other versions.
@@ -240,6 +249,8 @@ func (s *Store) Versions(p *Profile, it *Item) ([]*Item, error) {
 	switch {
 	case it.Kind == "movie" && it.ImdbID != "":
 		where, args = ` AND i.kind='movie' AND i.imdb_id=? AND i.missing=0`, []any{it.ImdbID}
+	case it.Kind == "movie" && it.TmdbID != nil && *it.TmdbID > 0:
+		where, args = ` AND i.kind='movie' AND i.imdb_id='' AND i.tmdb_id=? AND i.missing=0`, []any{*it.TmdbID}
 	case it.Kind == "episode" && it.SeriesID != nil && it.EpisodeNum != nil:
 		where, args = ` AND i.kind='episode' AND i.series_id=? AND i.season_num IS ? AND i.episode_num=? AND i.missing=0`,
 			[]any{*it.SeriesID, it.SeasonNum, *it.EpisodeNum}
@@ -253,12 +264,14 @@ func (s *Store) Versions(p *Profile, it *Item) ([]*Item, error) {
 	return vs, nil
 }
 
-// versionPrefKey is the version_prefs key of an item: a film's IMDb id, or "series:<id>" for
+// versionPrefKey is the version_prefs key of an item: a film's IMDb id ("tmdb:<id>" with none), or "series:<id>" for
 // an episode (the copy of a show a profile watches holds for all its episodes).
 func versionPrefKey(it *Item) string {
 	switch {
-	case it.Kind == "movie":
+	case it.Kind == "movie" && it.ImdbID != "":
 		return it.ImdbID
+	case it.Kind == "movie" && it.TmdbID != nil && *it.TmdbID > 0:
+		return fmt.Sprintf("tmdb:%d", *it.TmdbID)
 	case it.Kind == "episode" && it.SeriesID != nil:
 		return fmt.Sprintf("series:%d", *it.SeriesID)
 	}

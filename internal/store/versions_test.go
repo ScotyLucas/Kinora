@@ -208,3 +208,77 @@ func mustVersions(t *testing.T, s *Store, p *Profile, it *Item) []*Item {
 	}
 	return vs
 }
+
+// A film with no IMDb id (a small documentary TMDB knows but IMDb does not) still groups
+// its files by TMDB id; a file with an IMDb id stays out of that group.
+func TestVersionsGroupByTmdbWithoutImdb(t *testing.T) {
+	f := fixture(t)
+	s := f.s
+	add := func(path string, height int, tmdb int64, imdb string) int64 {
+		res, err := s.DB.Exec(`INSERT INTO items(library_id,kind,key,title,sort_title,year,runtime_sec,height,width,path,size,added_at,updated_at,tmdb_id,imdb_id)
+			VALUES(?,?,?,?,?,2026,6000,?,?,?,?,?,?,?,?)`, f.libID, "movie", path, "Doc", "doc", height, height*16/9, path, height*1000, now(), now(), tmdb, imdb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := res.LastInsertId()
+		return id
+	}
+	a := add("/m/Doc (2026) - 1080p.mkv", 1080, 555, "")
+	b := add("/m/Doc (2026) - 2160p.mkv", 2160, 555, "")
+	c := add("/m/Doc (2026) - 720p.mkv", 720, 555, "")
+	withImdb := add("/m/Other (2026).mkv", 1080, 555, "tt7654321")
+	noIDs := add("/m/Unmatched.mkv", 1080, 0, "")
+	noIDs2 := add("/m/Unmatched 2.mkv", 1080, 0, "")
+
+	items, _, err := s.Browse(f.p, RuleSet{}, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int64]*Item{}
+	for _, it := range items {
+		seen[it.ID] = it
+	}
+	if seen[a] == nil || seen[b] != nil || seen[c] != nil {
+		t.Fatalf("one card for the TMDB-only film expected: %v", seen)
+	}
+	if seen[withImdb] == nil || seen[noIDs] == nil || seen[noIDs2] == nil {
+		t.Fatal("files with an IMDb id or with no ids at all must stay separate")
+	}
+	if seen[a].VersionCount != 3 || seen[noIDs].VersionCount != 0 {
+		t.Fatalf("version_count = %d / %d, want 3 / 0", seen[a].VersionCount, seen[noIDs].VersionCount)
+	}
+	lead, _ := s.Item(a, f.p)
+	vs, err := s.Versions(f.p, lead)
+	if err != nil || len(vs) != 3 || vs[0].ID != b {
+		t.Fatalf("versions: %v %v (want 3, the 4K first)", vs, err)
+	}
+
+	// watch state follows, and the picked version is remembered
+	if err := s.SetFlag(f.p.ID, b, "favorite", true); err != nil {
+		t.Fatal(err)
+	}
+	if it, _ := s.Item(c, f.p); !it.UserData.Favorite {
+		t.Fatal("favorite not mirrored to the other version")
+	}
+	if it, _ := s.Item(withImdb, f.p); it.UserData.Favorite {
+		t.Fatal("favorite leaked to a file with an IMDb id")
+	}
+	ub, _ := s.Item(b, f.p)
+	if err := s.SetVersionPref(f.p.ID, ub); err != nil {
+		t.Fatal(err)
+	}
+	if pref := s.PreferredVersion(f.p.ID, lead, vs); pref != b {
+		t.Fatalf("preferred version = %d, want %d", pref, b)
+	}
+
+	// setting an IMDb id on all of them keeps them together and merges their state
+	for _, id := range []int64{a, b, c} {
+		if err := s.SetImdbID(id, "tt1112223"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lead, _ = s.Item(a, f.p)
+	if vs, _ := s.Versions(f.p, lead); len(vs) != 3 {
+		t.Fatalf("versions after IMDb id: %d, want 3", len(vs))
+	}
+}

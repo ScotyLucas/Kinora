@@ -50,7 +50,7 @@ type Item struct {
 	// Series/season aggregates (filled by list queries)
 	EpisodeCount  int `json:"episode_count,omitempty"`
 	UnplayedCount int `json:"unplayed_count,omitempty"`
-	// VersionCount is the number of present files of the same film (same IMDb id) or of the
+	// VersionCount is the number of present files of the same film (same IMDb id, else same TMDB id) or of the
 	// same episode of a series (copies of a show), 0 when it has none.
 	VersionCount int `json:"version_count,omitempty"`
 
@@ -102,7 +102,7 @@ const itemSelect = `SELECT i.id,i.library_id,i.kind,i.parent_id,i.series_id,` + 
  CASE WHEN i.kind IN ('series','season') THEN (SELECT COUNT(DISTINCT ` + episodeIdent + `) FROM items e WHERE e.kind='episode' AND e.missing=0 AND (e.series_id=i.id OR e.parent_id=i.id) AND COALESCE(e.season_num,1)<>0) ELSE 0 END,
  CASE WHEN i.kind IN ('series','season') THEN (SELECT COUNT(DISTINCT ` + episodeIdent + `) FROM items e LEFT JOIN user_data eu ON eu.item_id=e.id AND eu.profile_id=?
    WHERE e.kind='episode' AND e.missing=0 AND (e.series_id=i.id OR e.parent_id=i.id) AND COALESCE(e.season_num,1)<>0 AND COALESCE(eu.played,0)=0) ELSE 0 END,
- CASE WHEN i.kind='movie' AND i.imdb_id<>'' THEN (SELECT COUNT(*) FROM items v WHERE v.imdb_id=i.imdb_id AND v.kind='movie' AND v.missing=0)
+ CASE WHEN i.kind='movie' AND (i.imdb_id<>'' OR COALESCE(i.tmdb_id,0)>0) THEN (SELECT COUNT(*) FROM items v WHERE v.kind='movie' AND v.missing=0 AND (v.id=i.id OR ` + sameFilm + `))
    WHEN i.kind='episode' AND i.episode_num IS NOT NULL THEN (SELECT COUNT(*) FROM items v WHERE v.kind='episode' AND v.series_id=i.series_id
      AND v.season_num IS i.season_num AND v.episode_num=i.episode_num AND v.missing=0) ELSE 0 END
 FROM items i

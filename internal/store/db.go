@@ -686,6 +686,8 @@ CREATE TABLE journal_hidden(
   created_at INTEGER NOT NULL
 );
 CREATE INDEX push_inbox_device ON push_inbox(device_id, id);`,
+	// films with no IMDb id group their versions by TMDB id
+	`CREATE INDEX items_movie_tmdb ON items(tmdb_id) WHERE kind='movie' AND imdb_id='' AND tmdb_id>0;`,
 }
 
 // ErrNewerSchema: the database was written by a newer Kinora (after rolling back an update, for example).
