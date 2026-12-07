@@ -207,3 +207,24 @@ func TestFilterDeinterlaceAndEvenSize(t *testing.T) {
 		t.Fatalf("filter without width = %q", f)
 	}
 }
+
+func TestToneMapSessionArgs(t *testing.T) {
+	var vaapi Encoder
+	for _, e := range AllEncoders {
+		if e.Name == "h264_vaapi" {
+			vaapi = e
+		}
+	}
+	it := &store.Item{Path: "/m/x.mkv", VideoCodec: "hevc", HDR: "Dolby Vision", DVProfile: 5}
+	sp := HLSSpec{Item: it, Encoder: vaapi, ToneMapIn: "smpte2084", HWDecode: downloadDecode["vaapi"],
+		Decision: Decision{Mode: "transcode", ToneMap: true, Width: 1920, Bitrate: 8_000_000, AudioIdx: -1}}
+	a := strings.Join(BuildHLSArgs(sp, t.TempDir()), " ")
+	// decoded on the GPU into system memory, before the input
+	if i, j := strings.Index(a, "-hwaccel vaapi -hwaccel_device va"), strings.Index(a, "-i /m/x.mkv"); i < 0 || i > j || strings.Contains(a, "-hwaccel_output_format") {
+		t.Fatalf("hw decode args: %s", a)
+	}
+	// downscale before the tone mapping
+	if i, j := strings.Index(a, "scale=w="), strings.Index(a, "zscale=t=linear"); i < 0 || j < 0 || i > j {
+		t.Fatalf("scale must come before tone mapping: %s", a)
+	}
+}

@@ -149,6 +149,8 @@ type HLSSpec struct {
 	ToneMapIn string
 	// Deinterlace: the source is interlaced (ProbeSource); Manager.Start fills it in.
 	Deinterlace bool
+	// HWDecode are decoder args for a session whose filters run on the CPU (DecodeForCPUFilters).
+	HWDecode []string
 }
 
 // BuildHLSArgs returns the ffmpeg command line for a session writing into dir.
@@ -163,6 +165,7 @@ func BuildHLSArgs(sp HLSSpec, dir string) []string {
 		args = append(args, gpu.Pre...)
 	} else if !d.VideoCopy {
 		args = append(args, sp.Encoder.InitArgs()...)
+		args = append(args, sp.HWDecode...)
 	}
 	if sp.Start > 0 {
 		args = append(args, "-ss", fmt.Sprintf("%.3f", sp.Start))
@@ -237,7 +240,11 @@ func (m *Manager) Start(ctx context.Context, sp HLSSpec) (*Session, error) {
 			v := m.EncoderSetting()
 			auto = v == "" || v == "auto"
 		}
-		sp.Encoder, sp.GPU = m.Enc.PlanGPU(sp.Encoder, src, d.ToneMap || d.BurnSubIdx != nil || sp.Deinterlace, auto)
+		cpuFilters := d.ToneMap || d.BurnSubIdx != nil || sp.Deinterlace
+		sp.Encoder, sp.GPU = m.Enc.PlanGPU(sp.Encoder, src, cpuFilters, auto)
+		if cpuFilters && sp.HWDecode == nil {
+			sp.HWDecode = m.Enc.DecodeForCPUFilters(sp.Encoder, src)
+		}
 	}
 	if d.ToneMap && sp.ToneMapIn == "" {
 		sp.ToneMapIn = ToneMapInput(ctx, sp.Item.Path, sp.Item.HDR)
@@ -248,6 +255,12 @@ func (m *Manager) Start(ctx context.Context, sp HLSSpec) (*Session, error) {
 			"codec", src, "encoder", sp.Encoder.Name, "err", err)
 		m.Enc.MarkGPUBroken(sp.GPU.Name, src)
 		sp.GPU, sp.Encoder = nil, orig
+		return m.start(ctx, sp)
+	}
+	if err != nil && sp.HWDecode != nil && ctx.Err() == nil && !errors.Is(err, ErrBusy) {
+		m.log.Warn("gpu decoding for cpu filters failed, retrying with cpu decoding", "item", sp.Item.Title,
+			"codec", src, "encoder", sp.Encoder.Name, "err", err)
+		sp.HWDecode = nil
 		return m.start(ctx, sp)
 	}
 	return s, err

@@ -352,6 +352,32 @@ func (e *Encoders) PlanGPU(enc Encoder, srcCodec string, cpuFilters, switchFamil
 	return enc, nil
 }
 
+// downloadDecode are the decoder args of a pipeline when the frames go back to system memory for
+// CPU filters (no -hwaccel_output_format: ffmpeg copies each frame back, and falls back to software
+// decoding by itself when the hardware cannot take the stream).
+var downloadDecode = map[string][]string{
+	"vaapi":        {"-hwaccel", "vaapi", "-hwaccel_device", "va"}, // the encoder's InitArgs open "va"
+	"cuda":         {"-hwaccel", "cuda"},
+	"videotoolbox": {"-hwaccel", "videotoolbox"},
+}
+
+// DecodeForCPUFilters returns decoder args that decode srcCodec on the graphics card for a session
+// whose filters run on the CPU (tone mapping, burn-in, deinterlacing), nil when no tested pipeline of
+// enc's family decodes it. Decoding 4K HEVC is the larger half of such a session's CPU time.
+func (e *Encoders) DecodeForCPUFilters(enc Encoder, srcCodec string) []string {
+	if !enc.Hardware {
+		return nil
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	pls := gpuPipelines()
+	i, ok := e.gpu.decode[enc.Family()][srcCodec]
+	if !ok || e.gpu.broken[pls[i].Name+"/"+srcCodec] {
+		return nil
+	}
+	return append([]string(nil), downloadDecode[pls[i].Name]...)
+}
+
 // MarkGPUBroken stops using a pipeline for a source codec after a real session failed with it.
 func (e *Encoders) MarkGPUBroken(pipeline, srcCodec string) {
 	e.mu.Lock()

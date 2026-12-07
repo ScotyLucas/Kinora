@@ -147,14 +147,16 @@ func (e Encoder) filter(o EncodeOpts, qsvUpload bool) string {
 	if o.Deinterlace {
 		f = append(f, "bwdif=mode=send_frame:deint=interlaced") // one frame per frame, only flagged frames
 	}
-	if o.ToneMap {
-		f = append(f, ToneMapFilters(o.ToneMapIn)...)
-	}
 	// even sizes: 4:2:0 encoders refuse odd ones (an odd-width source, or a limit above it)
 	if o.Width > 0 {
 		f = append(f, fmt.Sprintf("scale=w='trunc(min(%d,iw)/2)*2':h=-2", o.Width))
 	} else {
 		f = append(f, "scale=w='trunc(iw/2)*2':h='trunc(ih/2)*2'")
+	}
+	// tone mapping after the downscale: its float RGB stages cost per pixel, a 4K source mapped
+	// before scaling ran at a third of real time on a home server's CPU
+	if o.ToneMap {
+		f = append(f, ToneMapFilters(o.ToneMapIn)...)
 	}
 	switch e.Family() {
 	case "qsv":
