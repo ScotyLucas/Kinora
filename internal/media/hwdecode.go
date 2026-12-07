@@ -40,10 +40,11 @@ type GPUDecode struct {
 
 // Filter is the GPU filter chain for the encode options (no CPU filters are allowed here).
 func (g *GPUDecode) Filter(o EncodeOpts) string {
-	w, h := "iw", "ih"
+	// even sizes: the hardware encoders refuse odd ones
+	w, h := "'trunc(iw/2)*2'", "'trunc(ih/2)*2'"
 	if o.Width > 0 {
 		// even height from the aspect ratio: scale_qsv has no -2
-		w, h = fmt.Sprintf("'min(%d,iw)'", o.Width), "'trunc(ow/a/2)*2'"
+		w, h = fmt.Sprintf("'trunc(min(%d,iw)/2)*2'", o.Width), "'trunc(ow/a/2)*2'"
 	}
 	return g.scale(w, h)
 }

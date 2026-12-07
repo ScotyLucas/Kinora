@@ -33,15 +33,18 @@ type Item struct {
 	Height          int      `json:"height,omitempty"`
 	Bitrate         int      `json:"bitrate,omitempty"`
 	HDR             string   `json:"hdr,omitempty"`
-	CreditsStart    *float64 `json:"credits_start,omitempty"`
-	TmdbID          *int64   `json:"tmdb_id,omitempty"`
-	ImdbID          string   `json:"imdb_id,omitempty"`
-	HasPoster       bool     `json:"has_poster"`
-	HasBackdrop     bool     `json:"has_backdrop"`
-	Missing         bool     `json:"missing,omitempty"`
-	AddedAt         int64    `json:"added_at"`
-	UpdatedAt       int64    `json:"updated_at"`
-	SeriesTitle     string   `json:"series_title,omitempty"`
+	// DVProfile is the Dolby Vision profile (5, 7, 8…); 0 = not known yet. Not stored: media.Decide
+	// reads it from the file when it needs it.
+	DVProfile    int      `json:"-"`
+	CreditsStart *float64 `json:"credits_start,omitempty"`
+	TmdbID       *int64   `json:"tmdb_id,omitempty"`
+	ImdbID       string   `json:"imdb_id,omitempty"`
+	HasPoster    bool     `json:"has_poster"`
+	HasBackdrop  bool     `json:"has_backdrop"`
+	Missing      bool     `json:"missing,omitempty"`
+	AddedAt      int64    `json:"added_at"`
+	UpdatedAt    int64    `json:"updated_at"`
+	SeriesTitle  string   `json:"series_title,omitempty"`
 
 	UserData UserData `json:"user_data"`
 	// Series/season aggregates (filled by list queries)

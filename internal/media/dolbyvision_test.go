@@ -3,6 +3,8 @@ package media
 import (
 	"context"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -103,5 +105,105 @@ func TestToneMapInputProfile5(t *testing.T) {
 	}
 	if got := ToneMapInput(context.Background(), p, "Dolby Vision"); got != "smpte2084" {
 		t.Fatalf("profile 5 sample: got %q", got)
+	}
+	if src, ok := ProbeSource(context.Background(), p); !ok || src.DVProfile != 5 {
+		t.Fatalf("profile 5 sample: ProbeSource = %+v %v", src, ok)
+	}
+	// an HDR client without a DV decoder gets it tone mapped, the profile read from the file
+	it := &store.Item{Path: p, Container: "mp4", VideoCodec: "hevc", HDR: "Dolby Vision"}
+	if d := Decide(it, PlaybackRequest{Caps: Caps{Video: []string{"hevc"}, Containers: []string{"mp4"}, HDR: true}}, nil, 0, true); !d.ToneMap {
+		t.Fatalf("profile 5 sample on HDR client: %+v", d)
+	}
+}
+
+// TestInterlacedOddSizeTranscode encodes an interlaced source with an odd width through the real
+// CPU filter chain: libx264 refuses odd sizes, and the probe has to see the field order.
+func TestInterlacedOddSizeTranscode(t *testing.T) {
+	if _, err := exec.LookPath(FFmpeg); err != nil {
+		t.Skip("no ffmpeg")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "interlaced.mkv")
+	if out, err := exec.Command(FFmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=722x962:rate=25:duration=1",
+		"-vf", "interlace,format=yuv444p,crop=721:479:0:0", "-c:v", "ffv1", src).CombinedOutput(); err != nil {
+		t.Skipf("cannot make interlaced sample: %v %s", err, out)
+	}
+	info, ok := ProbeSource(context.Background(), src)
+	if !ok || !info.Interlaced {
+		t.Fatalf("ProbeSource = %+v %v", info, ok)
+	}
+	var x264 Encoder
+	for _, e := range AllEncoders {
+		if e.Name == "libx264" {
+			x264 = e
+		}
+	}
+	for _, w := range []int{0, 1280} {
+		o := EncodeOpts{Width: w, Deinterlace: true, Bitrate: 1_000_000}
+		args := append([]string{"-v", "error", "-i", src, "-vf", x264.Filter(o)}, x264.Args(o)...)
+		args = append(args, "-f", "null", "-")
+		if out, err := exec.Command(FFmpeg, args...).CombinedOutput(); err != nil {
+			t.Fatalf("width %d: %v %s", w, err, out)
+		}
+	}
+}
+
+func TestDecideDolbyVisionProfiles(t *testing.T) {
+	hdrTV := Caps{Video: []string{"h264", "hevc"}, Audio: []string{"aac", "eac3"}, Containers: []string{"mp4", "mkv"}, HDR: true}
+	dvItem := func(profile int) *store.Item {
+		it := item("mkv", "hevc", "eac3", 20_000_000)
+		it.HDR, it.DVProfile = "Dolby Vision", profile
+		return it
+	}
+	// profile 5 on an HDR TV without a DV decoder: purple/green unless tone mapped
+	if d := Decide(dvItem(5), PlaybackRequest{Caps: hdrTV}, nil, 0, true); d.Mode != "transcode" || !d.ToneMap {
+		t.Fatalf("DV5 on HDR-only client: %+v", d)
+	}
+	// profile 8 on the same TV: its HDR10 base layer plays as it is
+	if d := Decide(dvItem(8), PlaybackRequest{Caps: hdrTV}, nil, 0, true); d.Mode != "direct" {
+		t.Fatalf("DV8 on HDR client: %+v", d)
+	}
+	// profile 5 on a DV client with HDR: direct as before
+	dvTV := hdrTV
+	dvTV.DolbyVision = true
+	if d := Decide(dvItem(5), PlaybackRequest{Caps: dvTV}, nil, 0, true); d.Mode != "direct" {
+		t.Fatalf("DV5 on DV client: %+v", d)
+	}
+	// profile 7 on an Apple DV client: no DV decoder for it, the HDR10 base layer is tone mapped
+	appleDV := Caps{Video: []string{"h264", "hevc"}, Audio: []string{"aac", "eac3"}, Containers: []string{"mp4", "mov"}, DolbyVision: true}
+	if d := Decide(dvItem(7), PlaybackRequest{Caps: appleDV}, nil, 0, true); d.Mode != "transcode" || !d.ToneMap || d.DolbyVision {
+		t.Fatalf("DV7 on Apple DV client: %+v", d)
+	}
+	// profile 7 on an HDR client with DV: base layer remuxed with hvc1, not dvh1
+	if d := Decide(dvItem(7), PlaybackRequest{Caps: Caps{Video: []string{"hevc"}, Audio: []string{"eac3"}, Containers: []string{"mp4"}, HDR: true, DolbyVision: true}}, nil, 0, true); d.Mode != "remux" || d.DolbyVision {
+		t.Fatalf("DV7 on HDR+DV client: %+v", d)
+	}
+	// profile 8 on an Apple DV client: remuxed as Dolby Vision
+	if d := Decide(dvItem(8), PlaybackRequest{Caps: appleDV}, nil, 0, true); d.Mode != "remux" || !d.DolbyVision {
+		t.Fatalf("DV8 on Apple DV client: %+v", d)
+	}
+}
+
+func TestParseSourceInfo(t *testing.T) {
+	src, ok := parseSourceInfo([]byte(`{"streams":[{"field_order":"tt","side_data_list":[{"dv_profile":5}]}]}`))
+	if !ok || src.DVProfile != 5 || !src.Interlaced || src.Transfer != "" {
+		t.Fatalf("DV5 interlaced: %+v %v", src, ok)
+	}
+	src, ok = parseSourceInfo([]byte(`{"streams":[{"color_transfer":"smpte2084","field_order":"progressive"}]}`))
+	if !ok || src.DVProfile != 0 || src.Interlaced || src.Transfer != "smpte2084" {
+		t.Fatalf("HDR10 progressive: %+v %v", src, ok)
+	}
+	if _, ok := parseSourceInfo([]byte(`{"streams":[]}`)); ok {
+		t.Fatal("no video stream must not be ok")
+	}
+}
+
+func TestFilterDeinterlaceAndEvenSize(t *testing.T) {
+	f := AllEncoders[0].Filter(EncodeOpts{Width: 1280, Deinterlace: true})
+	if !strings.HasPrefix(f, "bwdif=mode=send_frame:deint=interlaced,") || !strings.Contains(f, "scale=w='trunc(min(1280,iw)/2)*2':h=-2") {
+		t.Fatalf("filter = %q", f)
+	}
+	if f := AllEncoders[0].Filter(EncodeOpts{}); !strings.Contains(f, "scale=w='trunc(iw/2)*2':h='trunc(ih/2)*2'") {
+		t.Fatalf("filter without width = %q", f)
 	}
 }

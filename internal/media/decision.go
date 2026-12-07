@@ -1,6 +1,7 @@
 package media
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -116,6 +117,36 @@ func TargetWidth(bitrate int) int {
 	return 640
 }
 
+// DVProfileOf is the Dolby Vision profile of a DV item, read from the file when the item does not
+// carry it yet (libraries scanned before the profile was recorded); 0 when unknown or not DV.
+func DVProfileOf(it *store.Item) int {
+	if it.HDR != "Dolby Vision" || it.DVProfile != 0 {
+		return it.DVProfile
+	}
+	src, _ := ProbeSource(context.Background(), it.Path)
+	return src.DVProfile
+}
+
+// dvBaseLayerOnly: profiles 4 and 7 (Blu-ray dual layer) have no decoder on Apple or other DV
+// clients' HLS paths; their base layer is ordinary HDR10, so they are sent as that.
+func dvBaseLayerOnly(profile int) bool { return profile == 4 || profile == 7 }
+
+// HDRBlocked says the client cannot show the source's HDR as it is, so it has to be tone mapped.
+// Dolby Vision profile 5 has no HDR10 base layer: on a player without a DV decoder it comes out
+// purple and green even when the display does HDR, so an HDR client alone is not enough for it.
+func HDRBlocked(hdr string, dvProf int, c Caps) bool {
+	if hdr == "" {
+		return false
+	}
+	if hdr == "Dolby Vision" && c.DolbyVision && !dvBaseLayerOnly(dvProf) {
+		return false
+	}
+	if hdr == "Dolby Vision" && dvProf == 5 {
+		return true
+	}
+	return !c.HDR
+}
+
 // Decide chooses direct play, remux or transcode for an item.
 // maxKbps is the effective limit (smaller of profile and client), 0 = none.
 func Decide(it *store.Item, req PlaybackRequest, audioLangs []string, maxKbps int, toneMapAvailable bool) Decision {
@@ -142,9 +173,10 @@ func Decide(it *store.Item, req PlaybackRequest, audioLangs []string, maxKbps in
 	// A Dolby Vision source plays natively on a client that reported a DV decoder. Such a client
 	// gets it remuxed, not direct: Apple players want the dvh1 sample entry, and files carry dvhe,
 	// hev1 or Matroska. A client that also reports HDR keeps direct play as before.
-	dvNative := it.HDR == "Dolby Vision" && req.Caps.DolbyVision
+	dvProf := DVProfileOf(it)
+	dvNative := it.HDR == "Dolby Vision" && req.Caps.DolbyVision && !dvBaseLayerOnly(dvProf)
 	dvRemuxOnly := dvNative && !req.Caps.HDR
-	hdrBlocked := it.HDR != "" && !req.Caps.HDR && !dvNative
+	hdrBlocked := HDRBlocked(it.HDR, dvProf, req.Caps)
 
 	if !containerOK {
 		why = append(why, fmt.Sprintf("a böngésző nem tudja lejátszani a(z) %s konténert", it.Container))
@@ -231,7 +263,7 @@ func Decide(it *store.Item, req PlaybackRequest, audioLangs []string, maxKbps in
 		if toneMapAvailable {
 			d.ToneMap = true
 			why = append(why, it.HDR+" → SDR tónusleképezés")
-			if it.HDR == "Dolby Vision" {
+			if it.HDR == "Dolby Vision" && (dvProf == 5 || dvProf == 0) {
 				// Profile 5 has no HDR10 base layer: without the RPU reshaping only libplacebo does, the
 				// tone mapping reads its IPT-PQ picture as BT.2020 and the colours come out shifted.
 				why = append(why, "Dolby Vision 5-ös profilnál a színek eltérhetnek")

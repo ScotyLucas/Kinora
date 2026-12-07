@@ -147,6 +147,8 @@ type HLSSpec struct {
 	// ToneMapIn is the transfer the tone mapping assumes for a source that leaves it unset
 	// (Dolby Vision profile 5); Manager.Start fills it in.
 	ToneMapIn string
+	// Deinterlace: the source is interlaced (ProbeSource); Manager.Start fills it in.
+	Deinterlace bool
 }
 
 // BuildHLSArgs returns the ffmpeg command line for a session writing into dir.
@@ -154,7 +156,7 @@ func BuildHLSArgs(sp HLSSpec, dir string) []string {
 	d := sp.Decision
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin"}
 	gpu := sp.GPU
-	if d.VideoCopy || d.BurnSubIdx != nil || d.ToneMap {
+	if d.VideoCopy || d.BurnSubIdx != nil || d.ToneMap || sp.Deinterlace {
 		gpu = nil // these need the frames on the CPU
 	}
 	if gpu != nil {
@@ -167,7 +169,7 @@ func BuildHLSArgs(sp HLSSpec, dir string) []string {
 	}
 	args = append(args, "-i", sp.Item.Path)
 
-	opts := EncodeOpts{Bitrate: d.Bitrate, Width: d.Width, ToneMap: d.ToneMap, ToneMapIn: sp.ToneMapIn, GOP: true}
+	opts := EncodeOpts{Bitrate: d.Bitrate, Width: d.Width, ToneMap: d.ToneMap, ToneMapIn: sp.ToneMapIn, Deinterlace: sp.Deinterlace, GOP: true}
 	// HEVC/AV1 output can't go in MPEG-TS for Apple players / hls.js either.
 	fmp4 := d.FMP4 || (!d.VideoCopy && sp.Encoder.Codec != "" && sp.Encoder.Codec != "h264")
 	if d.VideoCopy {
@@ -224,13 +226,18 @@ func (m *Manager) Start(ctx context.Context, sp HLSSpec) (*Session, error) {
 	d := sp.Decision
 	src := codecName(sp.Item.VideoCodec)
 	orig := sp.Encoder
+	if !d.VideoCopy {
+		if src, ok := ProbeSource(ctx, sp.Item.Path); ok && src.Interlaced {
+			sp.Deinterlace = true
+		}
+	}
 	if !d.VideoCopy && sp.GPU == nil && m.Enc != nil {
 		auto := true
 		if m.EncoderSetting != nil {
 			v := m.EncoderSetting()
 			auto = v == "" || v == "auto"
 		}
-		sp.Encoder, sp.GPU = m.Enc.PlanGPU(sp.Encoder, src, d.ToneMap || d.BurnSubIdx != nil, auto)
+		sp.Encoder, sp.GPU = m.Enc.PlanGPU(sp.Encoder, src, d.ToneMap || d.BurnSubIdx != nil || sp.Deinterlace, auto)
 	}
 	if d.ToneMap && sp.ToneMapIn == "" {
 		sp.ToneMapIn = ToneMapInput(ctx, sp.Item.Path, sp.Item.HDR)

@@ -272,6 +272,9 @@ func (d *Downloader) run(ctx context.Context, j *Job) {
 	if opts.ToneMap {
 		opts.ToneMapIn = ToneMapInput(ctx, j.src, j.hdrKind)
 	}
+	if src, ok := ProbeSource(ctx, j.src); ok && src.Interlaced {
+		opts.Deinterlace = true
+	}
 	part := d.file(j.Key) + ".part"
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}
 	args = append(args, enc.InitArgs()...)

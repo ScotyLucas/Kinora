@@ -230,8 +230,14 @@ func capsFrom(raw json.RawMessage) media.Caps {
 	// HDR: clients that can show it name the range types in their codec profiles
 	b := bytes.ToUpper(raw)
 	c.HDR = bytes.Contains(b, []byte("HDR10")) || bytes.Contains(b, []byte("DOVI"))
+	// plain DOVI (profile 5) only from clients that decode Dolby Vision; DOVIWithHDR10 and the
+	// like are the base layer fallbacks every HDR10 player handles
+	c.DolbyVision = reDOVI.Match(b)
 	return c
 }
+
+// reDOVI is the DOVI range type on its own, not as the prefix of DOVIWithHDR10 & co.
+var reDOVI = regexp.MustCompile(`DOVI($|[^A-Z])`)
 
 // playSession remembers a PlaybackInfo decision until the client fetches the stream.
 type playSession struct {
@@ -400,7 +406,7 @@ func transcodeReasons(it *store.Item, req media.PlaybackRequest, d media.Decisio
 	if req.BurnSubIdx != nil {
 		out = append(out, "SubtitleCodecNotSupported")
 	}
-	if it.HDR != "" && !req.Caps.HDR {
+	if media.HDRBlocked(it.HDR, media.DVProfileOf(it), req.Caps) {
 		out = append(out, "VideoRangeTypeNotSupported")
 	}
 	if d.Bitrate > 0 && it.Bitrate > d.Bitrate {

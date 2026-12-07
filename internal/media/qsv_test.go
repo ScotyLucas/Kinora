@@ -100,10 +100,10 @@ func TestQSVSystemMemoryMode(t *testing.T) {
 
 func TestGPUFilterExpressions(t *testing.T) {
 	g := &GPUDecode{Name: "x", scale: gpuPipelines()[1].scale} // qsv
-	if f := g.Filter(EncodeOpts{Width: 1280}); f != "scale_qsv=w='min(1280,iw)':h='trunc(ow/a/2)*2':format=nv12" {
+	if f := g.Filter(EncodeOpts{Width: 1280}); f != "scale_qsv=w='trunc(min(1280,iw)/2)*2':h='trunc(ow/a/2)*2':format=nv12" {
 		t.Fatalf("qsv filter = %q", f)
 	}
-	if f := g.Filter(EncodeOpts{}); f != "scale_qsv=w=iw:h=ih:format=nv12" {
+	if f := g.Filter(EncodeOpts{}); f != "scale_qsv=w='trunc(iw/2)*2':h='trunc(ih/2)*2':format=nv12" {
 		t.Fatalf("qsv filter without scaling = %q", f)
 	}
 	for _, p := range gpuPipelines() {

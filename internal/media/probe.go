@@ -12,11 +12,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -192,21 +194,88 @@ func ToneMapFilters(in string) []string {
 }
 
 // ToneMapInput returns the transfer the tone mapping has to assume for path, "" when the file's own
-// tags will do. Only Dolby Vision files are checked (with ffprobe, so files scanned before this
+// tags will do. Only Dolby Vision files are checked (ProbeSource, so files scanned before this
 // need no rescan): profile 5 has no HDR10 base layer and no colour tags, its picture is PQ coded.
 // HDR10 and HLG are recognised by their transfer tag, so they always carry one.
 func ToneMapInput(ctx context.Context, path, hdr string) string {
 	if hdr != "Dolby Vision" || path == "" {
 		return ""
 	}
+	src, ok := ProbeSource(ctx, path)
+	if !ok {
+		return ""
+	}
+	return toneMapInputFor(src.Transfer)
+}
+
+// SourceInfo is what playback needs from a file beyond the library scan: the scan predates these
+// fields, so they are read on demand (ProbeSource) instead of asking for a rescan.
+type SourceInfo struct {
+	DVProfile  int    // Dolby Vision profile (4, 5, 7, 8, 10…), 0 = none
+	Transfer   string // color_transfer of the first video stream
+	Interlaced bool   // field_order says the frames are interlaced
+}
+
+type sourceKey struct {
+	path  string
+	size  int64
+	mtime int64
+}
+
+var sourceCache sync.Map // sourceKey → SourceInfo
+
+// ProbeSource reads SourceInfo of the first video stream with a quick ffprobe (header only, 10 s
+// timeout), cached per file version. ok is false when the file could not be probed.
+func ProbeSource(ctx context.Context, path string) (SourceInfo, bool) {
+	if path == "" {
+		return SourceInfo{}, false
+	}
+	key := sourceKey{path: path}
+	if st, err := os.Stat(path); err == nil {
+		key.size, key.mtime = st.Size(), st.ModTime().UnixNano()
+	}
+	if v, ok := sourceCache.Load(key); ok {
+		return v.(SourceInfo), true
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, FFprobe, "-v", "error", "-select_streams", "v:0",
-		"-show_entries", "stream=color_transfer", "-of", "default=noprint_wrappers=1:nokey=1", path).Output()
+		"-show_entries", "stream=color_transfer,field_order:stream_side_data=dv_profile", "-of", "json", path).Output()
 	if err != nil {
-		return ""
+		return SourceInfo{}, false
 	}
-	return toneMapInputFor(strings.TrimSpace(string(out)))
+	src, ok := parseSourceInfo(out)
+	if ok {
+		sourceCache.Store(key, src)
+	}
+	return src, ok
+}
+
+func parseSourceInfo(b []byte) (SourceInfo, bool) {
+	var j struct {
+		Streams []struct {
+			ColorTransfer string `json:"color_transfer"`
+			FieldOrder    string `json:"field_order"`
+			SideData      []struct {
+				DVProfile *int `json:"dv_profile"`
+			} `json:"side_data_list"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(b, &j); err != nil || len(j.Streams) == 0 {
+		return SourceInfo{}, false
+	}
+	st := j.Streams[0]
+	src := SourceInfo{Transfer: st.ColorTransfer}
+	switch st.FieldOrder {
+	case "tt", "bb", "tb", "bt":
+		src.Interlaced = true
+	}
+	for _, sd := range st.SideData {
+		if sd.DVProfile != nil {
+			src.DVProfile = *sd.DVProfile
+		}
+	}
+	return src, true
 }
 
 // toneMapInputFor maps the probed transfer of a Dolby Vision file to the transfer to assume.

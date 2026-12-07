@@ -77,8 +77,10 @@ type EncodeOpts struct {
 	// ToneMapIn is the input transfer (smpte2084 | arib-std-b67) to assume when the source leaves its
 	// colour tags unset; "" uses the tags. See ToneMapInput.
 	ToneMapIn string
-	Overlay   string // "[0:v][0:s:N]overlay" input label chain for image subtitle burn-in; "" = none
-	GOP       bool   // constant 4 s GOP for HLS
+	// Deinterlace: the source is interlaced (ProbeSource); the encoders and Apple players want progressive frames.
+	Deinterlace bool
+	Overlay     string // "[0:v][0:s:N]overlay" input label chain for image subtitle burn-in; "" = none
+	GOP         bool   // constant 4 s GOP for HLS
 }
 
 // qsvInitCandidates are the ways to open an Intel Quick Sync device, best first.
@@ -142,11 +144,17 @@ func (e Encoder) Filter(o EncodeOpts) string {
 // one the QSV encoder takes nv12 frames from system memory.
 func (e Encoder) filter(o EncodeOpts, qsvUpload bool) string {
 	var f []string
+	if o.Deinterlace {
+		f = append(f, "bwdif=mode=send_frame:deint=interlaced") // one frame per frame, only flagged frames
+	}
 	if o.ToneMap {
 		f = append(f, ToneMapFilters(o.ToneMapIn)...)
 	}
+	// even sizes: 4:2:0 encoders refuse odd ones (an odd-width source, or a limit above it)
 	if o.Width > 0 {
-		f = append(f, fmt.Sprintf("scale=w='min(%d,iw)':h=-2", o.Width))
+		f = append(f, fmt.Sprintf("scale=w='trunc(min(%d,iw)/2)*2':h=-2", o.Width))
+	} else {
+		f = append(f, "scale=w='trunc(iw/2)*2':h='trunc(ih/2)*2'")
 	}
 	switch e.Family() {
 	case "qsv":
