@@ -59,20 +59,20 @@ func TestDecideDolbyVision(t *testing.T) {
 
 func TestToneMapFilters(t *testing.T) {
 	tagged := strings.Join(ToneMapFilters(""), ",")
-	if !strings.HasPrefix(tagged, "zscale=t=linear:npl=100,") || strings.Contains(tagged, "tin=") {
+	if !strings.HasPrefix(tagged, "zscale=t=linear:npl=100,") || strings.Contains(tagged, "setparams") {
 		t.Fatalf("tagged source uses its own tags: %s", tagged)
 	}
 	untagged := strings.Join(ToneMapFilters("smpte2084"), ",")
-	if !strings.HasPrefix(untagged, "zscale=tin=smpte2084:pin=bt2020:min=bt2020nc:t=linear:npl=100,") {
+	if !strings.HasPrefix(untagged, "setparams=color_trc=smpte2084:color_primaries=bt2020:colorspace=bt2020nc,zscale=t=linear:npl=100,") {
 		t.Fatalf("untagged source needs explicit input: %s", untagged)
 	}
 	enc := AllEncoders[len(AllEncoders)-1]
-	if f := enc.Filter(EncodeOpts{ToneMap: true, ToneMapIn: "smpte2084"}); !strings.Contains(f, "tin=smpte2084") {
+	if f := enc.Filter(EncodeOpts{ToneMap: true, ToneMapIn: "smpte2084"}); !strings.Contains(f, "setparams=color_trc=smpte2084") {
 		t.Fatalf("encoder filter drops the input hint: %s", f)
 	}
 	sp := HLSSpec{Item: &store.Item{Path: "/x.mp4", VideoCodec: "hevc"}, Encoder: enc, ToneMapIn: "smpte2084",
 		Decision: Decision{Mode: "transcode", ToneMap: true, Bitrate: 8_000_000, Width: 1920, AudioIdx: -1}}
-	if a := strings.Join(BuildHLSArgs(sp, "/tmp/s"), " "); !strings.Contains(a, "zscale=tin=smpte2084") {
+	if a := strings.Join(BuildHLSArgs(sp, "/tmp/s"), " "); !strings.Contains(a, "setparams=color_trc=smpte2084") {
 		t.Fatalf("HLS args drop the input hint: %s", a)
 	}
 
@@ -87,6 +87,15 @@ func TestToneMapFilters(t *testing.T) {
 }
 
 // TestToneMapInputProfile5 probes a real Dolby Vision profile 5 file when KINORA_DV5_SAMPLE names one.
+func TestErrorLinesSkipRepeat(t *testing.T) {
+	out := "[Parsed_zscale_1 @ 0x1] code 3074: no path between colorspaces\n    Last message repeated 25 times\n" +
+		"[vf#0:0 @ 0x2] Error while filtering: Generic error in an external library\n" +
+		"[vost#0:0/hevc_vaapi @ 0x3] Could not open encoder before EOF\n"
+	if got := errorSummary(out); !strings.HasPrefix(got, "[Parsed_zscale_1 @ 0x1] code 3074") {
+		t.Fatalf("root cause lost: %s", got)
+	}
+}
+
 func TestToneMapInputProfile5(t *testing.T) {
 	p := os.Getenv("KINORA_DV5_SAMPLE")
 	if p == "" {

@@ -180,13 +180,15 @@ func detectHDR(s ffStream) string {
 // ToneMapFilters is the zscale+tonemap chain that maps HDR to SDR (BT.709). in is the transfer to
 // assume for a source without colour tags (ToneMapInput); zscale finds no conversion path from an
 // unset transfer or matrix and fails on the first frame, before the encoder ever opens.
+// The frames themselves are tagged (setparams): zscale's tin/pin/min only override its own input
+// and leave the output frame untagged, so the next zscale in the chain failed the same way.
 func ToneMapFilters(in string) []string {
-	first := "zscale=t=linear:npl=100"
+	var f []string
 	if in != "" {
-		first = "zscale=tin=" + in + ":pin=bt2020:min=bt2020nc:t=linear:npl=100"
+		f = append(f, "setparams=color_trc="+in+":color_primaries=bt2020:colorspace=bt2020nc")
 	}
-	return []string{first, "format=gbrpf32le", "zscale=p=bt709",
-		"tonemap=tonemap=hable:desat=0", "zscale=t=bt709:m=bt709:r=tv"}
+	return append(f, "zscale=t=linear:npl=100", "format=gbrpf32le", "zscale=p=bt709",
+		"tonemap=tonemap=hable:desat=0", "zscale=t=bt709:m=bt709:r=tv")
 }
 
 // ToneMapInput returns the transfer the tone mapping has to assume for path, "" when the file's own
@@ -267,6 +269,7 @@ var ffmpegTrailers = []string{
 	"Error opening output file",
 	"Terminating thread with return code",
 	"Task finished with error code",
+	"Last message repeated", // the repeated message itself is the line before
 }
 
 func isTrailer(l string) bool {
