@@ -59,6 +59,10 @@ struct PlaybackTests {
         #expect(obj?["prev_session"] as? String == "s1")
         #expect(obj?["start"] as? Double == 30)
         #expect((obj?["caps"] as? [String: Any])?["containers"] as? [String] == ["mp4", "mov"])
+        // The server reads the Dolby Vision capability as caps.dolby_vision.
+        let dv = try JSONSerialization.jsonObject(with: JSONEncoder.kinora.encode(
+            PlaybackRequest(caps: PlaybackCaps(video: ["hevc"], audio: [], containers: [], hdr: false, dolbyVision: true), start: 0))) as? [String: Any]
+        #expect((dv?["caps"] as? [String: Any])?["dolby_vision"] as? Bool == true)
     }
 
     @Test func nextEpisode() throws {

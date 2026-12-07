@@ -144,6 +144,9 @@ type HLSSpec struct {
 	Encoder  Encoder
 	// GPU, when set, decodes and scales on the graphics card (from Manager.Start's plan).
 	GPU *GPUDecode
+	// ToneMapIn is the transfer the tone mapping assumes for a source that leaves it unset
+	// (Dolby Vision profile 5); Manager.Start fills it in.
+	ToneMapIn string
 }
 
 // BuildHLSArgs returns the ffmpeg command line for a session writing into dir.
@@ -164,13 +167,19 @@ func BuildHLSArgs(sp HLSSpec, dir string) []string {
 	}
 	args = append(args, "-i", sp.Item.Path)
 
-	opts := EncodeOpts{Bitrate: d.Bitrate, Width: d.Width, ToneMap: d.ToneMap, GOP: true}
+	opts := EncodeOpts{Bitrate: d.Bitrate, Width: d.Width, ToneMap: d.ToneMap, ToneMapIn: sp.ToneMapIn, GOP: true}
 	// HEVC/AV1 output can't go in MPEG-TS for Apple players / hls.js either.
 	fmp4 := d.FMP4 || (!d.VideoCopy && sp.Encoder.Codec != "" && sp.Encoder.Codec != "h264")
 	if d.VideoCopy {
 		args = append(args, "-map", "0:v:0", "-c:v", "copy")
 		if codecName(sp.Item.VideoCodec) == "hevc" {
-			args = append(args, "-tag:v", "hvc1") // Apple players only accept the hvc1 sample entry
+			if d.DolbyVision {
+				// dvh1 is the Dolby Vision HEVC sample entry Apple players accept; the muxer writes the
+				// dvcC configuration box (profile, base layer compatibility) only with -strict unofficial.
+				args = append(args, "-tag:v", "dvh1", "-strict", "unofficial")
+			} else {
+				args = append(args, "-tag:v", "hvc1") // Apple players only accept the hvc1 sample entry
+			}
 		}
 	} else if d.BurnSubIdx != nil {
 		fc := fmt.Sprintf("[0:v:0][0:s:%d]overlay=eof_action=pass,%s[v]", *d.BurnSubIdx, sp.Encoder.Filter(opts))
@@ -222,6 +231,9 @@ func (m *Manager) Start(ctx context.Context, sp HLSSpec) (*Session, error) {
 			auto = v == "" || v == "auto"
 		}
 		sp.Encoder, sp.GPU = m.Enc.PlanGPU(sp.Encoder, src, d.ToneMap || d.BurnSubIdx != nil, auto)
+	}
+	if d.ToneMap && sp.ToneMapIn == "" {
+		sp.ToneMapIn = ToneMapInput(ctx, sp.Item.Path, sp.Item.HDR)
 	}
 	s, err := m.start(ctx, sp)
 	if err != nil && sp.GPU != nil && ctx.Err() == nil && !errors.Is(err, ErrBusy) {
@@ -293,7 +305,7 @@ func (m *Manager) start(ctx context.Context, sp HLSSpec) (*Session, error) {
 				return s, nil
 			}
 			m.Stop(id)
-			msg := lastLine(tb.String())
+			msg := errorSummary(tb.String())
 			if msg == "" && s.err != nil {
 				msg = s.err.Error()
 			}
@@ -306,7 +318,7 @@ func (m *Manager) start(ctx context.Context, sp HLSSpec) (*Session, error) {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	msg := lastLine(tb.String())
+	msg := errorSummary(tb.String())
 	m.Stop(id)
 	return nil, fmt.Errorf("az átkódolás 30 mp alatt sem adott első szegmenst (lassú encoder?) %s", msg)
 }

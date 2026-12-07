@@ -71,6 +71,7 @@ type Job struct {
 	src      string
 	duration float64
 	hdr      bool
+	hdrKind  string // HDR10 | HLG | Dolby Vision, for ToneMapInput
 }
 
 // HasUser reports whether userID asked for this download.
@@ -204,7 +205,7 @@ func (d *Downloader) Enqueue(it *store.Item, userID int64, q Quality, audioIdx i
 		return Job{}, ErrTooManyJobs
 	}
 	j := &Job{Key: key, ItemID: it.ID, UserID: userID, Title: it.Title, FileName: fileName, Quality: q.Name, AudioIdx: audioIdx,
-		Status: "queued", CreatedAt: time.Now().Unix(), src: it.Path, duration: float64(it.RuntimeSec), hdr: it.HDR != ""}
+		Status: "queued", CreatedAt: time.Now().Unix(), src: it.Path, duration: float64(it.RuntimeSec), hdr: it.HDR != "", hdrKind: it.HDR}
 	select {
 	case d.queue <- j:
 	default:
@@ -268,6 +269,9 @@ func (d *Downloader) run(ctx context.Context, j *Job) {
 	q, _ := QualityByName(j.Quality)
 	enc := d.enc.Pick(d.EncoderSetting())
 	opts := EncodeOpts{Bitrate: q.Bitrate, Width: q.Width, ToneMap: j.hdr && d.enc.ToneMap()}
+	if opts.ToneMap {
+		opts.ToneMapIn = ToneMapInput(ctx, j.src, j.hdrKind)
+	}
 	part := d.file(j.Key) + ".part"
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}
 	args = append(args, enc.InitArgs()...)

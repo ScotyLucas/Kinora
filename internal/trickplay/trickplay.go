@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ScotyLucas/kinora/internal/media"
 	"github.com/ScotyLucas/kinora/internal/store"
 )
 
@@ -414,8 +415,7 @@ func (g *Generator) Generate(ctx context.Context, s store.TrickplaySource) (*Man
 func (g *Generator) filter(s store.TrickplaySource) string {
 	f := []string{fmt.Sprintf("fps=1/%d", Interval), fmt.Sprintf("scale=%d:-2", Width)}
 	if s.HDR != "" && g.ToneMap {
-		f = append(f, "zscale=t=linear:npl=100", "format=gbrpf32le", "zscale=p=bt709",
-			"tonemap=tonemap=hable:desat=0", "zscale=t=bt709:m=bt709:r=tv")
+		f = append(f, media.ToneMapFilters(media.ToneMapInput(context.Background(), s.Path, s.HDR))...)
 	}
 	return strings.Join(append(f, "format=yuvj420p"), ",")
 }

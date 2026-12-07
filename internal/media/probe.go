@@ -177,6 +177,45 @@ func detectHDR(s ffStream) string {
 	return ""
 }
 
+// ToneMapFilters is the zscale+tonemap chain that maps HDR to SDR (BT.709). in is the transfer to
+// assume for a source without colour tags (ToneMapInput); zscale finds no conversion path from an
+// unset transfer or matrix and fails on the first frame, before the encoder ever opens.
+func ToneMapFilters(in string) []string {
+	first := "zscale=t=linear:npl=100"
+	if in != "" {
+		first = "zscale=tin=" + in + ":pin=bt2020:min=bt2020nc:t=linear:npl=100"
+	}
+	return []string{first, "format=gbrpf32le", "zscale=p=bt709",
+		"tonemap=tonemap=hable:desat=0", "zscale=t=bt709:m=bt709:r=tv"}
+}
+
+// ToneMapInput returns the transfer the tone mapping has to assume for path, "" when the file's own
+// tags will do. Only Dolby Vision files are checked (with ffprobe, so files scanned before this
+// need no rescan): profile 5 has no HDR10 base layer and no colour tags, its picture is PQ coded.
+// HDR10 and HLG are recognised by their transfer tag, so they always carry one.
+func ToneMapInput(ctx context.Context, path, hdr string) string {
+	if hdr != "Dolby Vision" || path == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, FFprobe, "-v", "error", "-select_streams", "v:0",
+		"-show_entries", "stream=color_transfer", "-of", "default=noprint_wrappers=1:nokey=1", path).Output()
+	if err != nil {
+		return ""
+	}
+	return toneMapInputFor(strings.TrimSpace(string(out)))
+}
+
+// toneMapInputFor maps the probed transfer of a Dolby Vision file to the transfer to assume.
+func toneMapInputFor(transfer string) string {
+	switch transfer {
+	case "smpte2084", "arib-std-b67":
+		return "" // profile 8.1 / 8.4: tagged HDR10 or HLG base layer
+	}
+	return "smpte2084"
+}
+
 func normalizeContainer(formatName, path string) string {
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
 	f := strings.ToLower(formatName)

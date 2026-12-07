@@ -1,4 +1,6 @@
 import Foundation
+import CoreMedia
+import VideoToolbox
 
 /// What this device plays without help. The server direct-plays a file only when all of
 /// it fits; otherwise it repackages (remux) or transcodes it to HLS.
@@ -7,21 +9,33 @@ public struct PlaybackCaps: Codable, Sendable, Equatable {
     public var audio: [String]
     public var containers: [String]
     public var hdr: Bool
+    /// The device decodes Dolby Vision: the server then sends a DV source remuxed with the dvh1
+    /// sample entry instead of tone mapping it to SDR (which profile 5 files survive badly).
+    public var dolbyVision: Bool
 
-    public init(video: [String], audio: [String], containers: [String], hdr: Bool) {
+    public init(video: [String], audio: [String], containers: [String], hdr: Bool, dolbyVision: Bool = false) {
         self.video = video
         self.audio = audio
         self.containers = containers
         self.hdr = hdr
+        self.dolbyVision = dolbyVision
     }
 
-    /// AVPlayer on iPhone and iPad.
+    /// AVPlayer on iPhone, iPad and Apple TV.
     public static let apple = PlaybackCaps(
         video: ["h264", "hevc"],
         audio: ["aac", "mp3", "ac3", "eac3", "flac", "alac"],
         containers: ["mp4", "mov"],
         hdr: false
     )
+
+    /// `apple`, plus Dolby Vision when this device has a hardware DV decoder (every Apple TV 4K,
+    /// iPhone 12 and later; not the Simulator). AVPlayer maps DV to the display itself, SDR included.
+    public static let device: PlaybackCaps = {
+        var c = apple
+        c.dolbyVision = VTIsHardwareDecodeSupported(kCMVideoCodecType_DolbyVisionHEVC)
+        return c
+    }()
 }
 
 public struct PlaybackRequest: Encodable, Sendable {
@@ -34,7 +48,7 @@ public struct PlaybackRequest: Encodable, Sendable {
     /// The session being replaced (seek outside the transcoded range); the server stops it.
     public var prevSession: String?
 
-    public init(caps: PlaybackCaps = .apple, start: Double, audioIdx: Int? = nil, maxBitrate: Int? = nil,
+    public init(caps: PlaybackCaps = .device, start: Double, audioIdx: Int? = nil, maxBitrate: Int? = nil,
                 force: String? = nil, prevSession: String? = nil) {
         self.caps = caps
         self.start = start

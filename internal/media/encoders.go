@@ -71,11 +71,14 @@ var codecPreference = []string{"hevc", "av1"}
 
 // EncodeOpts parameterizes a video encode.
 type EncodeOpts struct {
-	Bitrate int    // bps
-	Width   int    // 0 = keep
-	ToneMap bool   // HDR → SDR
-	Overlay string // "[0:v][0:s:N]overlay" input label chain for image subtitle burn-in; "" = none
-	GOP     bool   // constant 4 s GOP for HLS
+	Bitrate int  // bps
+	Width   int  // 0 = keep
+	ToneMap bool // HDR → SDR
+	// ToneMapIn is the input transfer (smpte2084 | arib-std-b67) to assume when the source leaves its
+	// colour tags unset; "" uses the tags. See ToneMapInput.
+	ToneMapIn string
+	Overlay   string // "[0:v][0:s:N]overlay" input label chain for image subtitle burn-in; "" = none
+	GOP       bool   // constant 4 s GOP for HLS
 }
 
 // qsvInitCandidates are the ways to open an Intel Quick Sync device, best first.
@@ -140,8 +143,7 @@ func (e Encoder) Filter(o EncodeOpts) string {
 func (e Encoder) filter(o EncodeOpts, qsvUpload bool) string {
 	var f []string
 	if o.ToneMap {
-		f = append(f, "zscale=t=linear:npl=100", "format=gbrpf32le", "zscale=p=bt709",
-			"tonemap=tonemap=hable:desat=0", "zscale=t=bt709:m=bt709:r=tv")
+		f = append(f, ToneMapFilters(o.ToneMapIn)...)
 	}
 	if o.Width > 0 {
 		f = append(f, fmt.Sprintf("scale=w='min(%d,iw)':h=-2", o.Width))

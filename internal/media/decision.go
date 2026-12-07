@@ -13,6 +13,9 @@ type Caps struct {
 	Audio      []string `json:"audio"`      // aac, mp3, opus, ac3, eac3, flac
 	Containers []string `json:"containers"` // mp4, webm, mkv, mov
 	HDR        bool     `json:"hdr"`
+	// DolbyVision: the client decodes Dolby Vision itself (Apple devices with a DV decoder), so a DV
+	// source is remuxed with the dvh1 sample entry instead of tone mapped, even when HDR is false.
+	DolbyVision bool `json:"dolby_vision"`
 }
 
 func has(list []string, v string) bool {
@@ -47,6 +50,8 @@ type Decision struct {
 	ToneMap    bool     `json:"tonemap"`
 	BurnSubIdx *int     `json:"burn_sub_idx,omitempty"`
 	FMP4       bool     `json:"-"` // fMP4 HLS segments: copied HEVC cannot go in MPEG-TS for Apple players / hls.js
+	// DolbyVision: the copied video keeps its Dolby Vision signalling (dvh1 sample entry + dvcC box).
+	DolbyVision bool `json:"-"`
 }
 
 // codecName maps ffprobe codec names to the names clients report.
@@ -134,7 +139,12 @@ func Decide(it *store.Item, req PlaybackRequest, audioLangs []string, maxKbps in
 	videoOK := vc != "" && has(req.Caps.Video, vc)
 	audioOK := audioCodec == "" || has(req.Caps.Audio, audioCodec)
 	overBitrate := maxKbps > 0 && it.Bitrate > maxKbps*1000
-	hdrBlocked := it.HDR != "" && !req.Caps.HDR
+	// A Dolby Vision source plays natively on a client that reported a DV decoder. Such a client
+	// gets it remuxed, not direct: Apple players want the dvh1 sample entry, and files carry dvhe,
+	// hev1 or Matroska. A client that also reports HDR keeps direct play as before.
+	dvNative := it.HDR == "Dolby Vision" && req.Caps.DolbyVision
+	dvRemuxOnly := dvNative && !req.Caps.HDR
+	hdrBlocked := it.HDR != "" && !req.Caps.HDR && !dvNative
 
 	if !containerOK {
 		why = append(why, fmt.Sprintf("a böngésző nem tudja lejátszani a(z) %s konténert", it.Container))
@@ -169,7 +179,7 @@ func Decide(it *store.Item, req PlaybackRequest, audioLangs []string, maxKbps in
 	}
 
 	direct := containerOK && videoOK && audioOK && (d.AudioIdx < 0 || d.AudioIdx == firstAudio) &&
-		!overBitrate && req.BurnSubIdx == nil && !hdrBlocked && req.Force == ""
+		!overBitrate && req.BurnSubIdx == nil && !hdrBlocked && !dvRemuxOnly && req.Force == ""
 	if direct {
 		d.Mode = "direct"
 		d.Reasons = []string{"minden kompatibilis – az eredeti fájl megy, átkódolás nélkül"}
@@ -186,6 +196,10 @@ func Decide(it *store.Item, req PlaybackRequest, audioLangs []string, maxKbps in
 		d.VideoCopy = true
 		// HEVC and copied AC-3/E-AC-3 go in fMP4 segments: hls.js can't demux AC-3 from MPEG-TS.
 		d.FMP4 = vc == "hevc" || (d.AudioCopy && surround)
+		if dvNative && vc == "hevc" {
+			d.DolbyVision = true
+			why = append(why, "Dolby Vision: a kliens maga dekódolja, a jelzés megmarad (dvh1)")
+		}
 		if !d.AudioCopy && audioCodec != "" {
 			why = append(why, fmt.Sprintf("hang átkódolása: %s → AAC", audioCodec))
 		}
@@ -217,6 +231,11 @@ func Decide(it *store.Item, req PlaybackRequest, audioLangs []string, maxKbps in
 		if toneMapAvailable {
 			d.ToneMap = true
 			why = append(why, it.HDR+" → SDR tónusleképezés")
+			if it.HDR == "Dolby Vision" {
+				// Profile 5 has no HDR10 base layer: without the RPU reshaping only libplacebo does, the
+				// tone mapping reads its IPT-PQ picture as BT.2020 and the colours come out shifted.
+				why = append(why, "Dolby Vision 5-ös profilnál a színek eltérhetnek")
+			}
 		} else {
 			why = append(why, it.HDR+" forrás: az ffmpeg nem tud tónusleképezést (zscale hiányzik), a színek fakók lehetnek")
 		}
