@@ -56,7 +56,9 @@ const (
 )
 
 // ToneMapSharedWidth is the width of a tone-mapped session started while another one runs.
-const ToneMapSharedWidth = 1280
+// Measured live (4K Dolby Vision 5, home server): next to a 1080p one, a 1280 wide session left it
+// 0.96x; 960 wide leaves both at the 1.15x read rate.
+const ToneMapSharedWidth = 960
 
 // runningToneMaps counts the tone-mapped sessions whose ffmpeg still runs, apart from the user's own
 // sessions of the same item (a restart or seek replaces those).
@@ -297,10 +299,11 @@ func (m *Manager) Start(ctx context.Context, sp HLSSpec) (*Session, error) {
 			sp.ToneMapGPU = m.Enc.PlanToneMapGPU(sp.Encoder, src)
 		}
 	}
-	// A second tone-mapped session at the same time gets 1280 wide frames: tone mapping is CPU
+	// A second tone-mapped session at the same time gets 960 wide frames: tone mapping is CPU
 	// work per pixel, and two 1080p ones did not keep up with real time on a home server.
 	if d.ToneMap && d.Width > ToneMapSharedWidth && m.runningToneMaps(sp.UserID, sp.Item.ID) > 0 {
-		m.log.Info("another tone-mapped session is running, this one is 1280 wide", "item", sp.Item.Title, "width", d.Width)
+		m.log.Info("another tone-mapped session is running, this one is narrower", "item", sp.Item.Title,
+			"width", d.Width, "shared_width", ToneMapSharedWidth)
 		sp.Decision.Width = ToneMapSharedWidth
 		d = sp.Decision
 	}
