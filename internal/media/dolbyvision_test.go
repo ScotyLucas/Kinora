@@ -250,6 +250,9 @@ func TestToneMapGPUScaleArgs(t *testing.T) {
 		Decision: Decision{Mode: "transcode", ToneMap: true, Width: 1920, Bitrate: 8_000_000, AudioIdx: -1}}
 	a := strings.Join(BuildHLSArgs(sp, t.TempDir()), " ")
 	want := "scale_vaapi=w='trunc(min(1920,iw)/2)*2':h='trunc(ow/a/2)*2':format=p010,hwdownload,format=p010le,setparams="
+	if i, j := strings.Index(a, "-readrate 1.15 -readrate_initial_burst 30"), strings.Index(a, "-i /m/x.mkv"); i < 0 || i > j {
+		t.Fatalf("tone-mapped sessions are throttled after a burst: %s", a)
+	}
 	if !strings.Contains(a, want) || !strings.Contains(a, "-hwaccel_output_format vaapi") {
 		t.Fatalf("gpu scale args: %s", a)
 	}

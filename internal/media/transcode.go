@@ -49,6 +49,12 @@ type Session struct {
 	toneMap  bool        // tone mapped on the CPU (runningToneMaps)
 }
 
+// Throttle of tone-mapped sessions (ffmpeg -readrate / -readrate_initial_burst, seconds of video).
+const (
+	ToneMapReadRate = "1.15"
+	ToneMapBurstSec = "30"
+)
+
 // ToneMapSharedWidth is the width of a tone-mapped session started while another one runs.
 const ToneMapSharedWidth = 1280
 
@@ -198,6 +204,12 @@ func BuildHLSArgs(sp HLSSpec, dir string) []string {
 	} else if !d.VideoCopy {
 		args = append(args, sp.Encoder.InitArgs()...)
 		args = append(args, sp.HWDecode...)
+	}
+	if d.ToneMap && !d.VideoCopy {
+		// CPU tone mapping takes what it gets: unthrottled, two sessions split the CPU evenly and a
+		// 1080p one fell below real time next to any other. After a burst that fills the player's
+		// buffer it reads a little faster than playback and leaves the rest to other sessions.
+		args = append(args, "-readrate", ToneMapReadRate, "-readrate_initial_burst", ToneMapBurstSec)
 	}
 	if sp.Start > 0 {
 		args = append(args, "-ss", fmt.Sprintf("%.3f", sp.Start))
