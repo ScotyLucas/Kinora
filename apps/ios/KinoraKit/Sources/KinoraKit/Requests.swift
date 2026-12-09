@@ -244,25 +244,31 @@ public struct DiscoverOptions: Codable, Sendable {
 
     public func genres(series: Bool) -> [DiscoverGenre] { (series ? seriesGenres : movieGenres) ?? [] }
 
-    /// The four big services the Felfedezés shows, in this order, as the region's list names them
+    /// The services the Felfedezés offers, in this order, as the region's list names them
     /// (the ad tiers and the channels sold through them left out) — the web client picks the same.
+    /// The first four get a shelf.
     public var bigProviders: [WatchProvider] {
         let list = providers ?? []
-        return BigProvider.allCases.compactMap { b in list.first { b.matches($0.name) } }
+        return BigProvider.allCases.compactMap { b in list.first { b.matches($0) } }
     }
 }
 
 /// The streaming services the Felfedezés offers.
 public enum BigProvider: CaseIterable, Sendable {
-    case netflix, hboMax, disney, prime
+    case netflix, hboMax, disney, prime, appleTV, skyShowtime, rtl
 
-    public func matches(_ name: String) -> Bool {
-        let n = name.lowercased().trimmingCharacters(in: .whitespaces)
+    /// Apple TV+ goes by its id too: TMDB's plain "Apple TV" (id 2) is the store.
+    public func matches(_ p: WatchProvider) -> Bool {
+        if self == .appleTV && p.id == 350 { return true }
+        let n = p.name.lowercased().trimmingCharacters(in: .whitespaces)
         switch self {
         case .netflix: return n == "netflix"
         case .hboMax: return n == "max" || n == "hbo max"
         case .disney: return n == "disney plus" || n == "disney+" || n == "disneyplus"
         case .prime: return n == "amazon prime video" || n == "prime video"
+        case .appleTV: return n == "apple tv+" || n == "apple tv plus"
+        case .skyShowtime: return n == "skyshowtime" || n == "sky showtime"
+        case .rtl: return n == "rtl+" || n == "rtl plus"
         }
     }
 
@@ -272,11 +278,14 @@ public enum BigProvider: CaseIterable, Sendable {
         case .hboMax: "HBO Max"
         case .disney: "Disney+"
         case .prime: "Prime Video"
+        case .appleTV: "Apple TV+"
+        case .skyShowtime: "SkyShowtime"
+        case .rtl: "RTL+"
         }
     }
 
     /// The short name for a service of the list.
-    public static func label(for p: WatchProvider) -> String { allCases.first { $0.matches(p.name) }?.label ?? p.name }
+    public static func label(for p: WatchProvider) -> String { allCases.first { $0.matches(p) }?.label ?? p.name }
 }
 
 /// The Felfedezés filters (GET /api/discover/browse), the same as on the web page.

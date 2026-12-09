@@ -86,10 +86,12 @@ import Testing
     @Test func bigProviders() throws {
         let o = try decode("""
         {"region":"HU","providers":[{"id":1899,"name":"HBO Max","logo":"x"},{"id":1796,"name":"Netflix basic with Ads"},
-         {"id":337,"name":"Disney Plus"},{"id":8,"name":"Netflix"},{"id":2,"name":"Apple TV"},{"id":119,"name":"Amazon Prime Video"}],
+         {"id":337,"name":"Disney Plus"},{"id":8,"name":"Netflix"},{"id":2,"name":"Apple TV"},{"id":119,"name":"Amazon Prime Video"},
+         {"id":1773,"name":"SkyShowtime"},{"id":350,"name":"Apple TV"}],
          "movie_genres":[],"series_genres":[]}
         """, as: DiscoverOptions.self)
-        #expect(o.bigProviders.map(\.id) == [8, 1899, 337, 119])
+        #expect(o.bigProviders.map(\.id) == [8, 1899, 337, 119, 350, 1773])
+        #expect(BigProvider.label(for: o.bigProviders[4]) == "Apple TV+")
         #expect(BigProvider.label(for: o.bigProviders[2]) == "Disney+")
         #expect(try decode(#"{"providers":[]}"#, as: DiscoverOptions.self).bigProviders.isEmpty)
         let page = try decode(#"{"results":[{"id":603,"title":"M","kind":"movie"}],"page":1,"total_pages":3,"total":55}"#, as: DiscoverPage.self)

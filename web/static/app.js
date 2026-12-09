@@ -5127,8 +5127,11 @@ const DISC_YEARS = () => {
   const y = new Date().getFullYear();
   return [['', T.discAnyTime, 0, 0], ['this', T.discThisYear, y, y], ['recent', T.discRecent, y - 2, 0], ...[2020, 2010, 2000, 1990, 1980].map(d => [d + 's', d + '–' + (d + 9), d, d + 9]), ['old', T.discOlder, 0, 1979]];
 };
-// the services the Felfedezés offers as filters, by their TMDB names (ads tiers and channels left out)
-const BIG_PROVIDERS = [[/^netflix$/i, 'Netflix'], [/^(hbo )?max$/i, 'HBO Max'], [/^disney\s*(\+|plus)$/i, 'Disney+'], [/^amazon prime video$|^prime video$/i, 'Prime Video']];
+// the services the Felfedezés offers as filters, by their TMDB names (ads tiers and channels left out);
+// the first four get a shelf. Apple TV+ goes by its id too: TMDB's plain "Apple TV" (id 2) is the store.
+const BIG_PROVIDERS = [[/^netflix$/i, 'Netflix'], [/^(hbo )?max$/i, 'HBO Max'], [/^disney\s*(\+|plus)$/i, 'Disney+'], [/^amazon prime video$|^prime video$/i, 'Prime Video'],
+  [/^apple tv\s*(\+|plus)$/i, 'Apple TV+', 350], [/^sky\s*showtime$/i, 'SkyShowtime'], [/^rtl\s*(\+|plus)$/i, 'RTL+']];
+const isBigProvider = ([re, , id], p) => re.test(p.name) || (id != null && p.id === id);
 const DISC_LANGS = ['hu', 'en', 'fr', 'de', 'es', 'it', 'da', 'sv', 'ko', 'ja'];
 const DISC_COUNTRIES = ['HU', 'US', 'GB', 'FR', 'DE', 'ES', 'IT', 'DK', 'SE', 'NO', 'PL', 'TR', 'IN', 'KR', 'JP', 'CN', 'CA', 'AU', 'BR', 'MX'];
 const isoName = (code, type) => { try { return new Intl.DisplayNames([T.locale], { type }).of(code); } catch { return code.toUpperCase(); } };
@@ -5152,7 +5155,7 @@ async function viewDiscover(q) {
   };
   const opts = await GET('/api/discover/options', { quiet: true }).catch(() => ({ providers: [], movie_genres: [], series_genres: [], region: '' }));
   // only the big four; a service picked earlier (a link from a title's "where to watch") stays on the bar
-  const bigProvs = BIG_PROVIDERS.map(([re]) => opts.providers.find(p => re.test(p.name))).filter(Boolean);
+  const bigProvs = BIG_PROVIDERS.map(b => opts.providers.find(p => isBigProvider(b, p))).filter(Boolean);
   for (const id of f.p) { const p = opts.providers.find(x => String(x.id) === id); if (p && !bigProvs.includes(p)) bigProvs.push(p); }
 
   // ---- the bar: search, films / series, sort; then the streaming services; then the rest
@@ -5195,7 +5198,7 @@ async function viewDiscover(q) {
     put(genreSel, h('option', { value: '' }, T.discAnyGenre), gs.map(g => h('option', { value: g.id, selected: f.g === String(g.id) }, g.name)));
     genreSel.style.display = gs.length ? '' : 'none';
   };
-  const provName = p => BIG_PROVIDERS.find(([re]) => re.test(p.name))?.[1] || p.name;
+  const provName = p => BIG_PROVIDERS.find(b => isBigProvider(b, p))?.[1] || p.name;
   const paintProv = () => {
     provMenu.style.display = bigProvs.length ? '' : 'none';
     const sel = bigProvs.filter(p => f.p.has(String(p.id)));

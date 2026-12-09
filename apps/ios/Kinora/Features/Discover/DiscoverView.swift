@@ -250,11 +250,11 @@ struct DiscoverView: View {
         }
     }
 
-    /// The four big services' shelves; a service the region lacks, or one that fails, is left out.
+    /// The first four services' shelves (like the web page); a service the region lacks, or one that fails, is left out.
     private func loadServices(_ k: Kind) async {
         guard let client = model.client else { return }
         if options == nil { options = try? await client.discoverOptions() }
-        let provs = options?.bigProviders ?? []
+        let provs = Array((options?.bigProviders ?? []).prefix(4))
         guard !provs.isEmpty else { services[k] = []; return }
         let series = k == .series
         let got = await withTaskGroup(of: (Int, [DiscoverItem]).self) { group in
