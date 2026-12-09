@@ -9,6 +9,39 @@ struct HomeView: View {
 
     var body: some View {
         @Bindable var model = model
+        sections
+        // A widget link that arrived while signing in.
+        .onAppear { model.handlePendingLink() }
+        .task(id: model.me?.profile?.id) { await announceArrivals() }
+        .alert(L("Megérkezett, amit kértél"), isPresented: Binding(get: { !arrived.isEmpty && !model.playerVisible },
+                                                                set: { if !$0 { arrived = [] } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(arrived.prefix(5).map(\.title).joined(separator: "\n"))
+        }
+        // A new profile sees its own home: rebuild everything when it changes.
+        .id(model.me?.profile?.id)
+        .sheet(isPresented: $model.settingsVisible) { SettingsView().macSheet() }
+        .sheet(isPresented: $model.journalVisible) { JournalSheet().macSheet(width: 760, height: 780) }
+        .alert(L("Watch party"), isPresented: Binding(get: { model.partyError != nil && !model.playerVisible && !model.partyJoinVisible },
+                                                   set: { if !$0 { model.partyError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.partyError ?? "")
+        }
+        .fullScreenCover(isPresented: Binding(get: { model.playerVisible && model.player != nil },
+                                              set: { model.playerVisible = $0 })) {
+            // Passed on by hand: on the Mac (Catalyst) the cover does not inherit the environment.
+            if let p = model.player { PlayerView(player: p).environment(model).environment(\.locale, Language.shared.locale) }
+        }
+    }
+
+    /// The iPhone and iPad tab bar; on the Mac a sidebar instead.
+    @ViewBuilder private var sections: some View {
+        #if targetEnvironment(macCatalyst)
+        MacShell()
+        #else
+        @Bindable var model = model
         TabView(selection: $model.tab) {
             NavigationStack(path: $model.homePath) { HomeTab().browseDestinations() }
                 .tabItem { Label(L("Kezdőlap"), systemImage: "house") }
@@ -28,30 +61,7 @@ struct HomeView: View {
                 .tabItem { Label(L("Letöltések"), systemImage: "arrow.down.circle") }
                 .tag(AppModel.Tab.downloads)
         }
-        // A widget link that arrived while signing in.
-        .onAppear { model.handlePendingLink() }
-        .task(id: model.me?.profile?.id) { await announceArrivals() }
-        .alert(L("Megérkezett, amit kértél"), isPresented: Binding(get: { !arrived.isEmpty && !model.playerVisible },
-                                                                set: { if !$0 { arrived = [] } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(arrived.prefix(5).map(\.title).joined(separator: "\n"))
-        }
-        // A new profile sees its own home: rebuild everything when it changes.
-        .id(model.me?.profile?.id)
-        .sheet(isPresented: $model.settingsVisible) { SettingsView() }
-        .sheet(isPresented: $model.journalVisible) { JournalSheet() }
-        .alert(L("Watch party"), isPresented: Binding(get: { model.partyError != nil && !model.playerVisible && !model.partyJoinVisible },
-                                                   set: { if !$0 { model.partyError = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(model.partyError ?? "")
-        }
-        .fullScreenCover(isPresented: Binding(get: { model.playerVisible && model.player != nil },
-                                              set: { model.playerVisible = $0 })) {
-            // Passed on by hand: on the Mac (Catalyst) the cover does not inherit the environment.
-            if let p = model.player { PlayerView(player: p).environment(model).environment(\.locale, Language.shared.locale) }
-        }
+        #endif
     }
 }
 
@@ -100,10 +110,12 @@ struct HomeTab: View {
         .onChange(of: model.playbackGeneration) { Task { await load() } }
         .kinoraScreen()
         .navigationTitle(L("Kezdőlap"))
-        .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .top) { header }
+        // On the Mac the bar stays: hidden, it would keep the last page's title and back button.
+        .toolbar(Platform.isMac ? .automatic : .hidden, for: .navigationBar)
+        // On the Mac the sidebar carries the name, the account and the watch party.
+        .safeAreaInset(edge: .top) { if !Platform.isMac { header } }
         .sheet(isPresented: Binding(get: { model.partyJoinVisible }, set: { model.partyJoinVisible = $0 })) {
-            PartyJoinView()
+            PartyJoinView().macSheet(width: 520, height: 600)
         }
     }
 
@@ -164,7 +176,9 @@ private struct HeroCard: View {
         ZStack(alignment: .bottomLeading) {
             NavigationLink(value: item) {
                 ArtworkView(item: item, kind: .backdrop)
-                    .heroFrame(metrics.heroRatio(16 / 10), compactHeight: vSize == .compact)
+                    .heroFrame(metrics.heroRatio(16 / 10), compactHeight: vSize == .compact,
+                               // a Mac window: the first row stays in view under the picture
+                               maxHeight: Platform.isMac ? 440 : nil)
                     .overlay {
                         // The title block starts above the middle (two lines of title, the overview, the
                         // buttons): the dim starts early enough that white text stays readable on a bright sky.
@@ -248,6 +262,8 @@ private struct Shelf: View {
                 }
                 .padding(.horizontal, metrics.gutter)
             }
+            // a card lifting under the pointer is not cut off by the row
+            .scrollClipDisabled()
         }
     }
 }

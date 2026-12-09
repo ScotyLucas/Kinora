@@ -9,6 +9,8 @@ struct SearchView: View {
     /// A result's trailer, asked for from its context menu.
     @State private var trailer: (title: String, trailer: Trailer)?
     @State private var noTrailer = false
+    /// ⌘F on the Mac lands here: the cursor is in the search field at once.
+    @FocusState private var searchFocused: Bool
 
     @Environment(\.metrics) private var metrics
 
@@ -52,6 +54,8 @@ struct SearchView: View {
         .kinoraScreen()
         .navigationTitle(L("Keresés"))
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("Cím"))
+        .searchFocusedIfAvailable($searchFocused)
+        .onAppear { if Platform.isMac { searchFocused = true } }
         .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountMenu() } }
         .sheet(isPresented: Binding(get: { trailer != nil }, set: { if !$0 { trailer = nil } })) {
             if let t = trailer { TrailerSheet(title: t.title, trailer: t.trailer) }

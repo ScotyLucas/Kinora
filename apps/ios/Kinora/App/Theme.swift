@@ -99,6 +99,15 @@ enum BrandAccent {
     }
 }
 
+/// True in the Mac app (Catalyst): a few layouts and controls follow the Mac's conventions there.
+enum Platform {
+    #if targetEnvironment(macCatalyst)
+    static let isMac = true
+    #else
+    static let isMac = false
+    #endif
+}
+
 /// Amber, full-width primary button.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
@@ -107,7 +116,7 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: Platform.isMac ? 38 : 50)
             .foregroundStyle(Theme.amberInk)
             .background(Theme.amber.opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4), in: .rect(cornerRadius: 10))
     }
@@ -121,7 +130,7 @@ struct SecondaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: Platform.isMac ? 38 : 50)
             .foregroundStyle(Theme.plasterBright.opacity(enabled ? 1 : 0.45))
             .background(Theme.panel.opacity(configuration.isPressed ? 0.6 : 1), in: .rect(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.rule))

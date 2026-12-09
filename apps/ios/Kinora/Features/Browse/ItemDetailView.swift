@@ -12,6 +12,7 @@ struct ItemDetailView: View {
     @State private var detail: ItemDetail?
     /// Height of the visible page: caps the hero picture in a wide window.
     @State private var viewportHeight: CGFloat = 0
+    @State private var viewportWidth: CGFloat = 0
     /// Height of the backdrop-and-title block: once the page scrolls past it, the title moves into the bar.
     @State private var headerHeight: CGFloat = 0
     @State private var userData = UserData()
@@ -43,15 +44,36 @@ struct ItemDetailView: View {
 
     private var current: Item { detail?.item ?? item }
 
+    /// Room for two columns under the title: only in the Mac app's wide windows.
+    private var wide: Bool { Platform.isMac && viewportWidth >= 1000 }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
-                actions
-                ratings
-                overview
-                boxOffice
-                infoSection
+                if wide {
+                    // A wide Mac window: the scores beside the text instead of under it, so the page
+                    // is not one narrow column with the right half of the window empty.
+                    HStack(alignment: .top, spacing: 0) {
+                        VStack(alignment: .leading, spacing: 20) {
+                            actions
+                            overview
+                            infoSection
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 20) {
+                            ratings
+                            boxOffice
+                        }
+                        .frame(width: 400, alignment: .leading)
+                    }
+                } else {
+                    actions
+                    ratings
+                    overview
+                    boxOffice
+                    infoSection
+                }
                 if current.kind == .series || current.kind == .season { episodesSection }
                 if let similar = detail?.similar, !similar.isEmpty { similarSection(similar) }
                 if let error, detail == nil {
@@ -79,11 +101,11 @@ struct ItemDetailView: View {
         } message: {
             Text(notice?.message ?? "")
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
-        .sheet(item: $subSearch) { SubtitleSearchView(item: $0) }
-        .sheet(item: $langsFor) { TitleLangsSheet(item: $0) }
-        .sheet(item: $tracksFor) { TracksSheet(item: $0) }
-        .sheet(item: $playingTrailer) { TrailerSheet(title: current.title, trailer: $0) }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { viewportHeight = $0.height; viewportWidth = $0.width }
+        .sheet(item: $subSearch) { SubtitleSearchView(item: $0).macSheet() }
+        .sheet(item: $langsFor) { TitleLangsSheet(item: $0).macSheet(width: 520, height: 560) }
+        .sheet(item: $tracksFor) { TracksSheet(item: $0).macSheet(width: 560, height: 620) }
+        .sheet(item: $playingTrailer) { TrailerSheet(title: current.title, trailer: $0).macSheet(width: 960, height: 600) }
         .kinoraScreen()
         .heroUnderNavigationBar(title: current.title, headerHeight: headerHeight)
         .navigationTitle(current.title)

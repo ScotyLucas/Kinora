@@ -45,6 +45,10 @@ struct AccountsSection: View {
                     .swipeActions {
                         Button(L("Elfelejtés"), role: .destructive) { Task { await model.forgetAccount(a) } }
                     }
+                    // a mouse can't swipe: the same action from the row's menu
+                    .contextMenu {
+                        Button(L("Elfelejtés"), systemImage: "trash", role: .destructive) { Task { await model.forgetAccount(a) } }
+                    }
                     .accessibilityLabel(L("Fiókváltás"))
                     .accessibilityValue(a.username)
                 }
@@ -55,7 +59,9 @@ struct AccountsSection: View {
             } header: {
                 Text(L("Fiókok"))
             } footer: {
-                Text(L("A többi fiók bejelentkezve marad ezen az eszközön, így jelszó nélkül válthatsz köztük. Egy fiók elfelejtéséhez húzd balra a sorát."))
+                Text(Platform.isMac
+                     ? L("A többi fiók bejelentkezve marad ezen az eszközön, így jelszó nélkül válthatsz köztük. Egy fiók elfelejtéséhez kattints a sorára a jobb gombbal.")
+                     : L("A többi fiók bejelentkezve marad ezen az eszközön, így jelszó nélkül válthatsz köztük. Egy fiók elfelejtéséhez húzd balra a sorát."))
             }
             .listRowBackground(Theme.panel)
         }

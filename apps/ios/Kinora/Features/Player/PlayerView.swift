@@ -32,6 +32,13 @@ struct PlayerView: View {
                             .onEnded { doubleTap(at: $0.location.x, width: geo.size.width) }
                             .exclusively(before: TapGesture().onEnded { toggleChrome() })
                     )
+                    // The Mac: moving the mouse brings the controls up, like any Mac player; they
+                    // hide again once it rests.
+                    .onContinuousHover { phase in
+                        guard Platform.isMac, case .active = phase else { return }
+                        if !chrome { show() }
+                        scheduleHide()
+                    }
             }
             .ignoresSafeArea()
             .accessibilityHidden(true)

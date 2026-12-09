@@ -76,6 +76,14 @@ struct LibraryView: View {
                     ForEach(items) { item in
                         NavigationLink(value: item) { PosterCard(item: item, fillsColumn: true) }
                             .buttonStyle(.plain)
+                            // right click (or a long press): play without opening the page
+                            .contextMenu {
+                                if item.kind == .movie {
+                                    Button(item.progress != nil ? L("Folytatás") : L("Lejátszás"), systemImage: "play.fill") {
+                                        model.play(item)
+                                    }
+                                }
+                            }
                             .onAppear { if item.id == items.last?.id { Task { await loadMore() } } }
                     }
                 }

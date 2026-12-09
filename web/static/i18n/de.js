@@ -1234,6 +1234,12 @@
    "episode": "Folge"
   },
   "app": {
+   "{0}. Törléshez kattints a sorra a jobb gombbal.": "{0}. Zum Löschen mit der rechten Maustaste auf die Zeile klicken.",
+   "Egy eszköz kiléptetéséhez kattints a sorára a jobb gombbal.": "Um ein Gerät abzumelden, klicke mit der rechten Maustaste auf seine Zeile.",
+   "A többi fiók bejelentkezve marad ezen az eszközön, így jelszó nélkül válthatsz köztük. Egy fiók elfelejtéséhez kattints a sorára a jobb gombbal.": "Deine anderen Konten bleiben auf diesem Gerät angemeldet, sodass du ohne Passwort zwischen ihnen wechseln kannst. Um ein Konto zu vergessen, klicke mit der rechten Maustaste auf seine Zeile.",
+   "Ugrás": "Gehe zu",
+   "Beállítások…": "Einstellungen …",
+   "Összes könyvtár": "Alle Mediatheken",
    "Legújabb": "Neueste",
    "Legjobbra értékelt": "Bestbewertet",
    "Minden műfaj": "Alle Genres",

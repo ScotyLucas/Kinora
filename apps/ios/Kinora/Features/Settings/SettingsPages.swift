@@ -445,7 +445,8 @@ struct DevicesSettingsView: View {
                     }
                 } footer: {
                     if model.canEditSettings, devices.count > 1 {
-                        Text(L("Egy eszköz kiléptetéséhez húzd balra a sorát, vagy tartsd rajta az ujjad."))
+                        Text(Platform.isMac ? L("Egy eszköz kiléptetéséhez kattints a sorára a jobb gombbal.")
+                                            : L("Egy eszköz kiléptetéséhez húzd balra a sorát, vagy tartsd rajta az ujjad."))
                     }
                 }
                 .listRowBackground(Theme.panel)

@@ -39,7 +39,9 @@ struct DownloadsView: View {
                         } header: {
                             Text(L("Az eszközön"))
                         } footer: {
-                            Text(L("{0}. Törléshez húzd balra a sort.", usage))
+                            // the Mac has no swipe with a mouse: the row's menu deletes there
+                            Text(Platform.isMac ? L("{0}. Törléshez kattints a sorra a jobb gombbal.", usage)
+                                                : L("{0}. Törléshez húzd balra a sort.", usage))
                         }
                         .listRowBackground(Theme.panel)
                     }

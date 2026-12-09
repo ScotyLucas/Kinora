@@ -130,19 +130,22 @@ extension Item {
 struct Metrics: Equatable {
     var regular: Bool
 
-    /// Poster card width in the horizontal rows.
-    var poster: CGFloat { regular ? 168 : 120 }
+    /// Poster card width in the horizontal rows. The Mac draws at full size (no iPad scaling): a little smaller.
+    var poster: CGFloat { Platform.isMac ? 156 : regular ? 168 : 120 }
     /// 16:9 card width in the horizontal rows.
-    var wide: CGFloat { regular ? 320 : 240 }
+    var wide: CGFloat { Platform.isMac ? 296 : regular ? 320 : 240 }
     /// Side margin of the pages.
-    var gutter: CGFloat { regular ? 32 : 20 }
+    var gutter: CGFloat { Platform.isMac ? 28 : regular ? 32 : 20 }
     /// Gap between cards.
     var spacing: CGFloat { regular ? 20 : 14 }
     /// Section title size.
     var sectionTitle: CGFloat { regular ? 28 : 22 }
     /// Poster grid of the library and search pages.
     var posterGrid: [GridItem] {
-        [GridItem(.adaptive(minimum: regular ? 150 : 104, maximum: regular ? 210 : 150), spacing: spacing, alignment: .top)]
+        if Platform.isMac {
+            return [GridItem(.adaptive(minimum: 140, maximum: 180), spacing: spacing, alignment: .top)]
+        }
+        return [GridItem(.adaptive(minimum: regular ? 150 : 104, maximum: regular ? 210 : 150), spacing: spacing, alignment: .top)]
     }
     /// Wide hero artwork: on an iPad a 16:10 picture would fill the whole screen.
     func heroRatio(_ phone: CGFloat) -> CGFloat { regular ? max(phone, 2.2) : phone }
@@ -224,7 +227,9 @@ struct WideCard: View {
 extension View {
     /// iPad trackpad or mouse: the artwork lifts under the pointer, like the system's own cards.
     func pointerLift(cornerRadius: CGFloat) -> some View {
-        #if os(iOS)
+        #if targetEnvironment(macCatalyst)
+        macHoverLift(cornerRadius: cornerRadius)
+        #elseif os(iOS)
         contentShape(.hoverEffect, .rect(cornerRadius: cornerRadius)).hoverEffect(.lift)
         #else
         self
@@ -351,9 +356,30 @@ struct LoadingState: View {
 /// Profile switch / server / logout, in every tab's toolbar.
 struct AccountMenu: View {
     @Environment(AppModel.self) private var model
+    /// The Mac keeps the account at the foot of its sidebar, with the profile's name beside the face;
+    /// the menus in the pages' bars stay out of the way there.
+    var inSidebar = false
     @State private var confirmLogout = false
 
     var body: some View {
+        if inSidebar {
+            // The Mac's menu button draws its label in one tint: the face and the name stand
+            // beside it, in their own colors.
+            HStack(spacing: 8) {
+                if let p = model.me?.profile {
+                    ProfileFace(profile: p, size: 26, showsName: false)
+                    Text(p.name).font(.callout.weight(.semibold)).foregroundStyle(Theme.plasterBright).lineLimit(1)
+                }
+                menu
+            }
+        } else if Platform.isMac {
+            EmptyView()
+        } else {
+            menu
+        }
+    }
+
+    private var menu: some View {
         Menu {
             if let p = model.me?.profile {
                 Text(p.name)
@@ -374,12 +400,20 @@ struct AccountMenu: View {
                 confirmLogout = true
             }
         } label: {
-            if let p = model.me?.profile {
+            if inSidebar {
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+                    .frame(width: 22, height: 26)
+                    .contentShape(.rect)
+            } else if let p = model.me?.profile {
                 ProfileFace(profile: p, size: 30, showsName: false)
             } else {
                 Image(systemName: "person.crop.circle")
             }
         }
+        .menuIndicator(.hidden)
+        .fixedSize()
         .accessibilityLabel(L("Fiók"))
         .accessibilityValue(model.me?.profile?.name ?? "")
         .confirmationDialog(L("Biztosan kijelentkezel?"), isPresented: $confirmLogout, titleVisibility: .visible) {

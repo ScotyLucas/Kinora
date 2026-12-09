@@ -30,6 +30,12 @@ struct KinoraApp: App {
                     await model.start()
                     KinoraShortcuts.updateAppShortcutParameters()
                 }
+                #if targetEnvironment(macCatalyst)
+                // The Mac puts a grey bezel on every plain button; the app's buttons draw their own look.
+                .buttonStyle(.borderless)
+                .onAppear { MacWindow.configure() }
+                .onChange(of: model.playerVisible) { _, on in MacWindow.playing(on) }
+                #endif
                 .onOpenURL { model.open($0) }
                 .onReceive(NotificationCenter.default.publisher(for: NetworkStatus.cameOnline)) { _ in model.syncOffline() }
                 .onContinueUserActivity(CSSearchableItemActionType) { activity in
@@ -40,6 +46,9 @@ struct KinoraApp: App {
                     if let h = Handoff.incoming(activity) { model.continueHandoff(h) }
                 }
         }
+        #if targetEnvironment(macCatalyst)
+        .commands { KinoraCommands(model: model) }
+        #endif
         // Watched marks, favorites and the like change what the widgets show;
         // refreshing on the way out catches all of them.
         .onChange(of: phase) { _, now in

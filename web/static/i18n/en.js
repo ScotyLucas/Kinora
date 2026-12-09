@@ -1240,6 +1240,12 @@
    "episode": "Episode"
   },
   "app": {
+   "{0}. Törléshez kattints a sorra a jobb gombbal.": "{0}. Right-click a row to delete it.",
+   "Egy eszköz kiléptetéséhez kattints a sorára a jobb gombbal.": "To sign a device out, right-click its row.",
+   "A többi fiók bejelentkezve marad ezen az eszközön, így jelszó nélkül válthatsz köztük. Egy fiók elfelejtéséhez kattints a sorára a jobb gombbal.": "Your other accounts stay signed in on this device, so you can switch between them without a password. To forget an account, right-click its row.",
+   "Ugrás": "Go",
+   "Beállítások…": "Settings…",
+   "Összes könyvtár": "All libraries",
    "Legújabb": "Newest",
    "Legjobbra értékelt": "Top rated",
    "Minden műfaj": "All genres",

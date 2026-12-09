@@ -9,7 +9,15 @@ struct ProfilesView: View {
     @State private var error: String?
     @State private var busy = false
 
-    private let columns = [GridItem(.adaptive(minimum: 120, maximum: 160), spacing: 20)]
+    /// An adaptive grid fills the row from the left: in a wide Mac window two faces would sit at the far
+    /// left under a centered title. There the row is just as wide as its faces, and centered.
+    private var columns: [GridItem] {
+        if Platform.isMac {
+            let n = (model.me?.profiles.count ?? 0) + (model.canAddProfile ? 1 : 0)
+            return Array(repeating: GridItem(.fixed(130), spacing: 24), count: max(1, min(n, 5)))
+        }
+        return [GridItem(.adaptive(minimum: 120, maximum: 160), spacing: 20)]
+    }
 
     var body: some View {
         ScrollView {

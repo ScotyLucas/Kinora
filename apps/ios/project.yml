@@ -39,7 +39,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(KINORA_BUNDLE_ID)
         PRODUCT_NAME: Kinora
-        TARGETED_DEVICE_FAMILY: "1,2"
+        # 6 = "Optimize Interface for Mac": the Mac app draws at full size with the Mac's own
+        # controls and type, instead of the iPad layout scaled down to 77%.
+        TARGETED_DEVICE_FAMILY: "1,2,6"
         # The Mac app is this iPad app built with Mac Catalyst. Same bundle ID as on
         # iPhone and Apple TV (universal purchase: one App Store record, same version).
         SUPPORTS_MACCATALYST: YES
