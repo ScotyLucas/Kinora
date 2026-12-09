@@ -1,5 +1,6 @@
-import ActivityKit
 import Foundation
+#if !targetEnvironment(macCatalyst)
+import ActivityKit
 
 /// Starts, updates and ends the app's Live Activities. The user can turn them off in the
 /// system Settings (Kinora → Élő tevékenységek); every call then does nothing.
@@ -167,3 +168,17 @@ enum LiveActivities {
         }
     }
 }
+
+#else
+
+/// Live Activities don't exist on the Mac (Catalyst): every call does nothing.
+@MainActor
+enum LiveActivities {
+    static func downloadEnded(failed didFail: Bool) {}
+    static func downloadsChanged(active: Int, title: String, fraction: Double, preparing: Bool) {}
+    static func demoDownload() async {}
+    static func partyChanged(code: String, _ state: PartyActivityAttributes.ContentState) {}
+    static func endParty() {}
+    static func cleanUp() {}
+}
+#endif

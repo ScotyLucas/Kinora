@@ -32,12 +32,19 @@ targets:
       - package: KinoraKit
       - target: KinoraWidgets
       - target: KinoraNotifications
+      # iMessage apps don't exist on the Mac.
       - target: KinoraMessages
+        platformFilter: iOS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(KINORA_BUNDLE_ID)
         PRODUCT_NAME: Kinora
         TARGETED_DEVICE_FAMILY: "1,2"
+        # The Mac app is this iPad app built with Mac Catalyst. Same bundle ID as on
+        # iPhone and Apple TV (universal purchase: one App Store record, same version).
+        SUPPORTS_MACCATALYST: YES
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
@@ -53,10 +60,15 @@ targets:
         com.apple.developer.group-session: true
         # Push through the relay (docs/PUSH_RELAY.md); exporting for the App Store turns it into production.
         aps-environment: development
+        # Mac (Catalyst): the Mac App Store needs the sandbox; iOS ignores these keys.
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.device.camera: true
     info:
       path: Kinora/Info.plist
       properties:
         CFBundleDisplayName: Kinora
+        LSApplicationCategoryType: public.app-category.entertainment
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: hu
@@ -108,6 +120,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(KINORA_BUNDLE_ID).widgets
+        SUPPORTS_MACCATALYST: YES
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         PRODUCT_NAME: KinoraWidgets
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
@@ -117,6 +131,8 @@ targets:
       path: KinoraWidgets/KinoraWidgets.entitlements
       properties:
         com.apple.security.application-groups: [group.$(KINORA_BUNDLE_ID)]
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
     info:
       path: KinoraWidgets/Info.plist
       properties:
@@ -178,6 +194,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(KINORA_BUNDLE_ID).notifications
+        SUPPORTS_MACCATALYST: YES
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         PRODUCT_NAME: KinoraNotifications
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
@@ -188,6 +206,8 @@ targets:
       path: KinoraNotifications/KinoraNotifications.entitlements
       properties:
         com.apple.security.application-groups: [group.$(KINORA_BUNDLE_ID)]
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
     info:
       path: KinoraNotifications/Info.plist
       properties:

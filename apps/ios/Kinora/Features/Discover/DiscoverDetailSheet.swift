@@ -12,6 +12,8 @@ struct DiscoverDetailSheet: View {
     var open: (Item) -> Void
     /// A request was sent or taken back.
     var changed: () -> Void
+    /// A streaming service of "where to watch" was tapped: the Felfedezés shows what it has.
+    var filterBy: ((WatchProvider) -> Void)? = nil
 
     @State private var detail: Detail?
     @State private var error: String?
@@ -25,6 +27,9 @@ struct DiscoverDetailSheet: View {
     @State private var confirmCancel = false
     /// Other sites' ratings and the box office, loaded after the details.
     @State private var scores: Scores?
+    /// The YouTube trailer, when TMDB knows one.
+    @State private var trailer: Trailer?
+    @State private var playingTrailer: Trailer?
     @Environment(\.horizontalSizeClass) private var hSize
 
     /// The film and series details in one shape.
@@ -73,6 +78,8 @@ struct DiscoverDetailSheet: View {
         .presentationBackground(Theme.black)
         .task { if detail == nil { await load() } }
         .task { await loadScores() }
+        .task { trailer = try? await model.api { [id = item.id, series = item.isSeries] in try await $0.discoverTrailer(id, series: series) } }
+        .sheet(item: $playingTrailer) { TrailerSheet(title: item.title, trailer: $0) }
     }
 
     // MARK: - content
@@ -106,6 +113,18 @@ struct DiscoverDetailSheet: View {
 
             status(d)
 
+            if let trailer {
+                Button { playingTrailer = trailer } label: {
+                    Label(L("Előzetes"), systemImage: "play.rectangle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(Theme.raised, in: .capsule)
+                        .overlay { Capsule().strokeBorder(Theme.rule) }
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.plasterBright)
+            }
+
             if let o = d.overview, !o.isEmpty {
                 Text(o).font(.body).foregroundStyle(Theme.plaster).fixedSize(horizontal: false, vertical: true)
             }
@@ -122,7 +141,9 @@ struct DiscoverDetailSheet: View {
                 }
             }
 
-            if let w = d.watch { WatchBlock(watch: w) }
+            if let w = d.watch {
+                WatchBlock(watch: w, filterBy: filterBy.map { f in { p in dismiss(); f(p) } })
+            }
         }
     }
 
@@ -352,6 +373,8 @@ struct DiscoverDetailSheet: View {
 /// Where a title streams in the server's region (TMDB, data by JustWatch).
 struct WatchBlock: View {
     var watch: WhereToWatch
+    /// Tapping a subscription service shows what else it has (as the web page's links do).
+    var filterBy: ((WatchProvider) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -360,35 +383,46 @@ struct WatchBlock: View {
             if stream.isEmpty {
                 Text(L("Most egyik előfizetéses szolgáltatónál sem érhető el.")).font(.callout).foregroundStyle(Theme.muted)
             } else {
-                providers(stream)
+                providers(stream, tappable: filterBy != nil)
             }
             let other = ((watch.rent ?? []) + (watch.buy ?? [])).reduce(into: [WatchProvider]()) { acc, p in
                 if !acc.contains(where: { $0.id == p.id }) && !stream.contains(where: { $0.id == p.id }) { acc.append(p) }
             }
             if !other.isEmpty {
                 Text(L("Kölcsönözhető vagy megvásárolható")).font(.subheadline).foregroundStyle(Theme.muted)
-                providers(other)
+                providers(other, tappable: false)
             }
             Text(L("Streaming-adatok: JustWatch, a TMDB-n keresztül")).font(.caption2).foregroundStyle(Theme.muted)
         }
     }
 
-    private func providers(_ list: [WatchProvider]) -> some View {
+    private func providers(_ list: [WatchProvider], tappable: Bool) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 ForEach(list) { p in
-                    AsyncImage(url: p.logo.flatMap(URL.init(string:))) { img in
-                        img.resizable().scaledToFill()
-                    } placeholder: {
-                        Text(String(p.name.prefix(2))).font(.caption.weight(.bold)).foregroundStyle(Theme.plaster)
+                    if tappable, let filterBy {
+                        Button { filterBy(p) } label: { logo(p) }
+                            .buttonStyle(.plain)
+                            .help(p.name)
+                            .pointerLift(cornerRadius: 9)
+                    } else {
+                        logo(p)
                     }
-                    .frame(width: 40, height: 40)
-                    .background(Theme.raised)
-                    .clipShape(.rect(cornerRadius: 9))
-                    .accessibilityLabel(p.name)
                 }
             }
         }
+    }
+
+    private func logo(_ p: WatchProvider) -> some View {
+        AsyncImage(url: p.logo.flatMap(URL.init(string:))) { img in
+            img.resizable().scaledToFill()
+        } placeholder: {
+            Text(String(p.name.prefix(2))).font(.caption.weight(.bold)).foregroundStyle(Theme.plaster)
+        }
+        .frame(width: 40, height: 40)
+        .background(Theme.raised)
+        .clipShape(.rect(cornerRadius: 9))
+        .accessibilityLabel(p.name)
     }
 }
 

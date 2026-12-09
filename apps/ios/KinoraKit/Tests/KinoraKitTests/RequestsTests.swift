@@ -108,4 +108,33 @@ import Testing
         """, as: Me.self)
         #expect(me.canRequest == true)
     }
+
+    @Test func discoverGenres() throws {
+        let o = try decode(#"{"region":"HU","providers":[],"movie_genres":[{"id":28,"name":"Akció"}],"series_genres":[{"id":18,"name":"Dráma"}]}"#, as: DiscoverOptions.self)
+        #expect(o.genres(series: false).map(\.id) == [28])
+        #expect(o.genres(series: true).map(\.name) == ["Dráma"])
+        #expect(try decode(#"{"providers":[]}"#, as: DiscoverOptions.self).genres(series: true).isEmpty)
+    }
+
+    /// The same query the web page sends (web/static/app.js browseURL).
+    @Test func discoverFilterQuery() {
+        var f = DiscoverFilter()
+        #expect(f.isEmpty)
+        #expect(f.query(series: false, page: 1, year: 2026) == "kind=movie&page=1")
+        f.providers = [337, 8]
+        f.sort = .top
+        f.genre = 18
+        f.years = .recent
+        f.minRating = 7
+        f.language = "ko"
+        f.country = "!HU"
+        #expect(f.count == 8)
+        #expect(f.query(series: true, page: 3, year: 2026)
+                == "kind=series&providers=8,337&sort=top&genres=18&from=2024&rating=7&lang=ko&country=!HU&page=3")
+        f = DiscoverFilter()
+        f.years = .older
+        #expect(f.query(series: false, page: 0, year: 2026) == "kind=movie&to=1979&page=1")
+        f.years = .decade(1990)
+        #expect(f.query(series: false, page: 2, year: 2026) == "kind=movie&from=1990&to=1999&page=2")
+    }
 }

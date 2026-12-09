@@ -1,3 +1,5 @@
+// Live Activities don't exist on the Mac (Catalyst).
+#if !targetEnvironment(macCatalyst)
 import ActivityKit
 import SwiftUI
 import WidgetKit
@@ -605,3 +607,4 @@ struct RequestProgress: View {
         if circular { view.progressViewStyle(.circular) } else { view }
     }
 }
+#endif

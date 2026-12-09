@@ -15,7 +15,8 @@ struct OfflineView: View {
         // the player, as on the home screen
         .fullScreenCover(isPresented: Binding(get: { model.playerVisible && model.player != nil },
                                               set: { model.playerVisible = $0 })) {
-            if let p = model.player { PlayerView(player: p) }
+            // Passed on by hand: on the Mac (Catalyst) the cover does not inherit the environment.
+            if let p = model.player { PlayerView(player: p).environment(model).environment(\.locale, Language.shared.locale) }
         }
     }
 

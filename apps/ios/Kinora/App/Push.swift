@@ -1,4 +1,6 @@
+#if !targetEnvironment(macCatalyst)
 import ActivityKit
+#endif
 import DeviceCheck
 import SwiftUI
 import UIKit
@@ -39,8 +41,12 @@ final class PushManager {
     }
     /// The server can only start a Live Activity through push from iOS 17.2, and only if the user allows them.
     var liveAvailable: Bool {
+        #if targetEnvironment(macCatalyst)
+        return false
+        #else
         guard #available(iOS 17.2, *) else { return false }
         return ActivityAuthorizationInfo().areActivitiesEnabled
+        #endif
     }
     var prefs: PushPrefs { PushPrefs(muted: muted.sorted(), live: liveWanted && liveAvailable) }
     /// The current push-to-start token of request activities (hex).
@@ -149,6 +155,7 @@ final class PushManager {
 
     /// Hands the relay the tokens it needs to start and update request activities: the app-wide
     /// push-to-start token, and each running activity's own token.
+#if !targetEnvironment(macCatalyst)
     private func observeLiveActivities() {
         if #available(iOS 17.2, *) {
             Task {
@@ -189,6 +196,10 @@ final class PushManager {
             await a.end(nil, dismissalPolicy: .immediate)
         }
     }
+#else
+    /// Live Activities don't exist on the Mac (Catalyst).
+    private func observeLiveActivities() {}
+#endif
 
     private func handInStartToken(_ p: PushPairing) async {
         guard let token = liveStartToken, p.liveStartToken != token, let relay = PushRelay(p.relayUrl) else { return }

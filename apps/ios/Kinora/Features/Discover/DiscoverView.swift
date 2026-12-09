@@ -49,7 +49,31 @@ struct DiscoverView: View {
     @State private var results: (movies: [DiscoverItem], series: [DiscoverItem])?
     @State private var searchError: String?
     @State private var selected: DiscoverItem?
+    /// The filters of the web page; with any set, a paged grid stands in for the shelves.
+    @State private var filter = DiscoverFilter()
+    /// Leaves out what the library has or someone already asked for.
+    @State private var onlyNew = false
+    @State private var browse: Browse?
+    @State private var browseError: String?
+    @State private var loadingMore = false
+    /// A service picked from a title's "where to watch" that the filter bar does not list.
+    @State private var extraProviders: [WatchProvider] = []
 
+    /// The pages of the filtered grid loaded so far.
+    struct Browse {
+        var key: BrowseKey
+        var items: [DiscoverItem]
+        var page: Int
+        var pages: Int
+        var total: Int
+    }
+
+    struct BrowseKey: Hashable {
+        var kind: Kind
+        var filter: DiscoverFilter
+    }
+
+    private var browseKey: BrowseKey { BrowseKey(kind: kind, filter: filter) }
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
@@ -70,7 +94,9 @@ struct DiscoverView: View {
         }
         .onAppear(perform: takeHandedQuery)
         .onChange(of: model.discoverQuery) { takeHandedQuery() }
+        .task { if options == nil, let client = model.client { options = try? await client.discoverOptions() } }
         .task(id: kind) { if shelves[kind] == nil { await loadShelves() } }
+        .task(id: filter.isEmpty ? nil : browseKey) { if !filter.isEmpty { await loadBrowse() } }
         .task(id: query) {
             let q = query.trimmingCharacters(in: .whitespaces)
             guard !q.isEmpty else { results = nil; searchError = nil; return }
@@ -79,74 +105,119 @@ struct DiscoverView: View {
             await search(q)
         }
         .refreshable {
-            if searching { await search(query.trimmingCharacters(in: .whitespaces)) } else { await loadShelves() }
+            if searching { await search(query.trimmingCharacters(in: .whitespaces)) }
+            else if filter.isEmpty { await loadShelves() } else { await loadBrowse() }
         }
         .sheet(item: $selected) { item in
-            DiscoverDetailSheet(item: item, open: { lib in selected = nil; open(lib) }, changed: refresh)
+            DiscoverDetailSheet(item: item, open: { lib in selected = nil; open(lib) }, changed: refresh,
+                                filterBy: { p in show(p, series: item.isSeries) })
         }
+    }
+
+    /// Keeps a title unless "only what I don't have" leaves it out (the web page's rule).
+    private func keep(_ it: DiscoverItem) -> Bool {
+        guard onlyNew else { return true }
+        if it.itemId != nil { return false }
+        if let r = it.request, r != "canceled", r != "denied" { return false }
+        return true
+    }
+
+    /// A service of a title's "where to watch": everything it has, of the title's kind.
+    private func show(_ p: WatchProvider, series: Bool) {
+        selected = nil
+        query = ""
+        if !(options?.bigProviders ?? []).contains(where: { $0.id == p.id }) && !extraProviders.contains(where: { $0.id == p.id }) {
+            extraProviders.append(p)
+        }
+        kind = series ? .series : .movies
+        filter = DiscoverFilter(providers: [p.id])
+        onlyNew = false
     }
 
     // MARK: - browsing
 
     @ViewBuilder private var browseBody: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: 20) {
             Picker(L("Filmek vagy sorozatok"), selection: $kind) {
                 Text(L("Filmek")).tag(Kind.movies)
                 Text(L("Sorozatok")).tag(Kind.series)
             }
             .pickerStyle(.segmented)
+            .frame(maxWidth: metrics.regular ? 360 : .infinity)
             .padding(.horizontal, metrics.gutter)
-            .onChange(of: kind) { Haptic.select.play() }
-
-            if let rows = shelves[kind] {
-                if rows.allSatisfy({ $0.1.isEmpty }) {
-                    ContentUnavailableView(L("Felfedezés"), systemImage: "sparkles",
-                                           description: Text(L("Most nem érhetők el a listák. Próbálj rákeresni egy címre.")))
-                        .padding(.top, 40)
-                } else {
-                    Text(L("Keress rá egy címre vagy böngéssz, és kérd meg: amint jóváhagyják, a szerver letölti és beteszi a könyvtárba."))
-                        .font(.callout).foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, metrics.gutter)
-                    ForEach(Array(rows.enumerated()), id: \.element.0) { i, row in
-                        if !row.1.isEmpty { shelf(row.0.title, row.1) }
-                        if i == 0 {
-                            ForEach(services[kind] ?? [], id: \.0.id) { p, items in
-                                if !items.isEmpty { shelf(L("{0} – most népszerű", BigProvider.label(for: p)), items, logo: p.logo) }
-                            }
-                        }
-                    }
-                }
-            } else {
-                LoadingState(error: shelfError) { Task { await loadShelves() } }
+            .onChange(of: kind) {
+                filter.genre = nil  // the genres differ between films and series
+                Haptic.select.play()
             }
+
+            DiscoverFilterBar(filter: $filter, onlyNew: $onlyNew, options: options, series: kind == .series, extra: extraProviders)
+                .onChange(of: filter) { Haptic.select.play() }
+
+            if filter.isEmpty { shelvesBody } else { resultsBody }
         }
         .padding(.vertical, 12)
     }
 
-    private func shelf(_ title: String, _ items: [DiscoverItem], logo: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                if let logo, let url = URL(string: logo) {
-                    AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { Theme.raised }
-                        .frame(width: 30, height: 30)
-                        .clipShape(.rect(cornerRadius: 6))
-                        .accessibilityHidden(true)
+    @ViewBuilder private var shelvesBody: some View {
+        if let rows = shelves[kind] {
+            if rows.allSatisfy({ $0.1.isEmpty }) {
+                ContentUnavailableView(L("Felfedezés"), systemImage: "sparkles",
+                                       description: Text(L("Most nem érhetők el a listák. Próbálj rákeresni egy címre.")))
+                    .padding(.top, 40)
+            } else {
+                Text(L("Keress rá egy címre vagy böngéssz, és kérd meg: amint jóváhagyják, a szerver letölti és beteszi a könyvtárba."))
+                    .font(.callout).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, metrics.gutter)
+                ForEach(Array(rows.enumerated()), id: \.element.0) { i, row in
+                    shelf(row.0.title, row.1)
+                    if i == 0 {
+                        ForEach(services[kind] ?? [], id: \.0.id) { p, items in
+                            shelf(L("{0} – most népszerű", BigProvider.label(for: p)), items, logo: p.logo) {
+                                filter = DiscoverFilter(providers: [p.id])
+                            }
+                        }
+                    }
                 }
-                Text(title)
-                    .font(Theme.display(metrics.sectionTitle))
-                    .accessibilityAddTraits(.isHeader)
             }
-            .padding(.horizontal, metrics.gutter)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: metrics.spacing) {
-                    ForEach(items, id: \.key) { it in
-                        Button { selected = it } label: { DiscoverCard(item: it) }
+        } else {
+            LoadingState(error: shelfError) { Task { await loadShelves() } }
+        }
+    }
+
+    @ViewBuilder private func shelf(_ title: String, _ all: [DiscoverItem], logo: String? = nil, more: (() -> Void)? = nil) -> some View {
+        let items = all.filter(keep)
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    if let logo, let url = URL(string: logo) {
+                        AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { Theme.raised }
+                            .frame(width: 30, height: 30)
+                            .clipShape(.rect(cornerRadius: 6))
+                            .accessibilityHidden(true)
+                    }
+                    Text(title)
+                        .font(Theme.display(metrics.sectionTitle))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    if let more {
+                        Button(L("Összes"), action: more)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.amber)
                             .buttonStyle(.plain)
-                            .frame(width: metrics.poster)
                     }
                 }
                 .padding(.horizontal, metrics.gutter)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: metrics.spacing) {
+                        ForEach(items, id: \.key) { it in
+                            Button { selected = it } label: { DiscoverCard(item: it) }
+                                .buttonStyle(.plain)
+                                .frame(width: metrics.poster)
+                        }
+                    }
+                    .padding(.horizontal, metrics.gutter)
+                }
             }
         }
     }
@@ -197,16 +268,101 @@ struct DiscoverView: View {
         services[k] = provs.enumerated().map { ($0.element, got[$0.offset] ?? []) }
     }
 
+    // MARK: - filtered grid
+
+    @ViewBuilder private var resultsBody: some View {
+        if let b = browse, b.key == browseKey {
+            let items = b.items.filter(keep)
+            if b.total == 0 || (items.isEmpty && b.page >= b.pages) {
+                ContentUnavailableView {
+                    Label(L("Nincs találat ezekkel a szűrőkkel."), systemImage: "line.3.horizontal.decrease.circle")
+                } description: {
+                    if !filter.providers.isEmpty { Text(L("A szolgáltatók kínálata országonként más. Próbáld kevesebb szűrővel.")) }
+                } actions: {
+                    Button(L("Szűrők törlése")) { filter = DiscoverFilter(); onlyNew = false }
+                }
+                .padding(.top, 30)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(L("{0} cím", b.total)).font(.callout).foregroundStyle(Theme.muted)
+                    LazyVGrid(columns: metrics.posterGrid, spacing: metrics.regular ? 28 : 20) {
+                        ForEach(items, id: \.key) { it in
+                            Button { selected = it } label: { DiscoverCard(item: it) }
+                                .buttonStyle(.plain)
+                                .onAppear { if it.key == items.last?.key { Task { await loadMore() } } }
+                        }
+                    }
+                    if loadingMore || b.page < b.pages {
+                        ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16)
+                            .onAppear { Task { await loadMore() } }
+                    }
+                }
+                .padding(.horizontal, metrics.regular ? metrics.gutter : 16)
+            }
+        } else if let browseError {
+            LoadingState(error: browseError) { Task { await loadBrowse() } }
+        } else {
+            ProgressView().controlSize(.large).padding(.top, 60).frame(maxWidth: .infinity)
+        }
+    }
+
+    private func loadBrowse() async {
+        let key = browseKey
+        browseError = nil
+        do {
+            let r = try await model.api { try await $0.discoverBrowse(key.filter, series: key.kind == .series, page: 1) }
+            guard key == browseKey else { return }
+            browse = Browse(key: key, items: r.results, page: r.page ?? 1, pages: r.totalPages ?? 1, total: r.total ?? r.results.count)
+            await fillOnlyNew()
+        } catch is CancellationError {
+        } catch {
+            guard key == browseKey else { return }
+            browse = nil
+            browseError = error.localizedDescription
+        }
+    }
+
+    /// The next page of the filtered grid.
+    private func loadMore() async {
+        guard !loadingMore, let b = browse, b.key == browseKey, b.page < b.pages else { return }
+        loadingMore = true
+        defer { loadingMore = false }
+        do {
+            let r = try await model.api { try await $0.discoverBrowse(b.key.filter, series: b.key.kind == .series, page: b.page + 1) }
+            guard var cur = browse, cur.key == b.key else { return }
+            let seen = Set(cur.items.map(\.key))
+            cur.items += r.results.filter { !seen.contains($0.key) }
+            cur.page = r.page ?? b.page + 1
+            cur.pages = r.totalPages ?? cur.pages
+            browse = cur
+        } catch {
+            // The grid stops growing; pulling to refresh starts it over.
+            if var cur = browse, cur.key == b.key { cur.pages = cur.page; browse = cur }
+        }
+    }
+
+    /// With "only what I don't have", a page may keep few titles: load on until the grid fills a screen.
+    private func fillOnlyNew() async {
+        var tries = 0
+        while onlyNew, tries < 4, let b = browse, b.key == browseKey, b.page < b.pages, b.items.filter(keep).count < 18 {
+            tries += 1
+            await loadMore()
+        }
+    }
+
     // MARK: - search
 
     @ViewBuilder private var searchBody: some View {
         if let results {
-            if results.movies.isEmpty && results.series.isEmpty {
+            let movies = results.movies.filter(keep), series = results.series.filter(keep)
+            if movies.isEmpty && series.isEmpty {
                 ContentUnavailableView.search(text: query).padding(.top, 60)
             } else {
                 VStack(alignment: .leading, spacing: 28) {
-                    if !results.movies.isEmpty { grid(L("Filmek"), results.movies) }
-                    if !results.series.isEmpty { grid(L("Sorozatok"), results.series) }
+                    // The kind chosen comes first, as on the web page.
+                    if kind == .series && !series.isEmpty { grid(L("Sorozatok"), series) }
+                    if !movies.isEmpty { grid(L("Filmek"), movies) }
+                    if kind == .movies && !series.isEmpty { grid(L("Sorozatok"), series) }
                 }
                 .padding(.vertical, 16)
             }
@@ -257,6 +413,7 @@ struct DiscoverView: View {
     private func refresh() {
         Task {
             if searching { await search(query.trimmingCharacters(in: .whitespaces)) }
+            if !filter.isEmpty { await loadBrowse() }
             shelves[kind] = nil
             await loadShelves()
         }

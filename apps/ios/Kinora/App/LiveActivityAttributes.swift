@@ -1,11 +1,13 @@
+#if !targetEnvironment(macCatalyst)
 import ActivityKit
+#endif
 import Foundation
 
 // Shared by the app (which starts and updates the activities) and the widget extension
 // (which draws them on the lock screen and in the Dynamic Island).
 
 /// Downloads on their way to the device.
-struct DownloadsActivityAttributes: ActivityAttributes {
+struct DownloadsActivityAttributes: Codable {
     struct ContentState: Codable, Hashable {
         /// Downloads still running (preparing on the server or transferring).
         var active: Int
@@ -37,7 +39,7 @@ struct DownloadsActivityAttributes: ActivityAttributes {
 }
 
 /// A watch party room this device is in.
-struct PartyActivityAttributes: ActivityAttributes {
+struct PartyActivityAttributes: Codable {
     var code: String
 
     struct ContentState: Codable, Hashable {
@@ -63,7 +65,7 @@ struct PartyActivityAttributes: ActivityAttributes {
 /// One requested title the server is fetching, started and driven by the server through push.
 /// The state is sealed with the pairing's key so the relay and Apple only see ciphertext; the
 /// widget opens it with the key in the shared keychain (`PushCrypto.liveState`).
-struct RequestActivityAttributes: ActivityAttributes {
+struct RequestActivityAttributes: Codable {
     /// The relay's id of the server, picks the key.
     var s: String
     /// The server's reference of the request.
@@ -74,3 +76,10 @@ struct RequestActivityAttributes: ActivityAttributes {
         var e: String
     }
 }
+
+// Live Activities don't exist on the Mac (Catalyst): there the types stay for the app's calls only.
+#if !targetEnvironment(macCatalyst)
+extension DownloadsActivityAttributes: ActivityAttributes {}
+extension PartyActivityAttributes: ActivityAttributes {}
+extension RequestActivityAttributes: ActivityAttributes {}
+#endif

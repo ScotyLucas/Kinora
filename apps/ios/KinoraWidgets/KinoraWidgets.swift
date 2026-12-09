@@ -10,9 +10,12 @@ struct KinoraWidgets: WidgetBundle {
         SeriesWidget()
         JournalWidget()
         if #available(iOS 18.0, *) { ResumeControl() }
+        // Live Activities don't exist on the Mac (Catalyst).
+        #if !targetEnvironment(macCatalyst)
         DownloadsLiveActivity()
         PartyLiveActivity()
         RequestLiveActivity()
+        #endif
     }
 }
 

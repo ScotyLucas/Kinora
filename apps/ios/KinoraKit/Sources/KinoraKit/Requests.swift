@@ -229,10 +229,20 @@ public enum DiscoverList: String, CaseIterable, Sendable {
     }
 }
 
-/// GET /api/discover/options (only the services are used here).
+/// A TMDB genre (GET /api/discover/options).
+public struct DiscoverGenre: Codable, Sendable, Hashable, Identifiable {
+    public var id: Int
+    public var name: String
+}
+
+/// GET /api/discover/options: the region's streaming services and the genres.
 public struct DiscoverOptions: Codable, Sendable {
     public var region: String?
     public var providers: [WatchProvider]?
+    public var movieGenres: [DiscoverGenre]?
+    public var seriesGenres: [DiscoverGenre]?
+
+    public func genres(series: Bool) -> [DiscoverGenre] { (series ? seriesGenres : movieGenres) ?? [] }
 
     /// The four big services the Felfedezés shows, in this order, as the region's list names them
     /// (the ad tiers and the channels sold through them left out) — the web client picks the same.
@@ -267,6 +277,69 @@ public enum BigProvider: CaseIterable, Sendable {
 
     /// The short name for a service of the list.
     public static func label(for p: WatchProvider) -> String { allCases.first { $0.matches(p.name) }?.label ?? p.name }
+}
+
+/// The Felfedezés filters (GET /api/discover/browse), the same as on the web page.
+public struct DiscoverFilter: Hashable, Sendable {
+    public enum Sort: String, CaseIterable, Sendable { case popular = "", new, top }
+
+    /// When a title came out; the ranges follow the current year.
+    public enum Years: Hashable, Sendable {
+        case any, thisYear, recent, decade(Int), older
+
+        public static let all: [Years] = [.any, .thisYear, .recent] + [2020, 2010, 2000, 1990, 1980].map { .decade($0) } + [.older]
+
+        /// First and last year; 0 is open.
+        public func range(year y: Int) -> (from: Int, to: Int) {
+            switch self {
+            case .any: (0, 0)
+            case .thisYear: (y, y)
+            case .recent: (y - 2, 0)
+            case .decade(let d): (d, d + 9)
+            case .older: (0, 1979)
+            }
+        }
+    }
+
+    /// The original languages and countries the filters offer (ISO 639-1 and 3166-1).
+    public static let languages = ["hu", "en", "fr", "de", "es", "it", "da", "sv", "ko", "ja"]
+    public static let countries = ["HU", "US", "GB", "FR", "DE", "ES", "IT", "DK", "SE", "NO", "PL", "TR", "IN", "KR", "JP", "CN", "CA", "AU", "BR", "MX"]
+    public static let ratings = [6, 7, 8]
+
+    public var providers: Set<Int> = []
+    public var genre: Int?
+    public var sort = Sort.popular
+    public var years = Years.any
+    /// TMDB score at least this.
+    public var minRating: Int?
+    /// Original language.
+    public var language: String?
+    /// Country of origin: "HU" keeps only Hungarian titles, "!HU" leaves them out.
+    public var country: String?
+
+    public init(providers: Set<Int> = []) { self.providers = providers }
+
+    /// How many filters are set (the sort counts, as on the web).
+    public var count: Int {
+        providers.count + [genre != nil, sort != .popular, years != .any, minRating != nil, language != nil, country != nil].filter { $0 }.count
+    }
+    public var isEmpty: Bool { count == 0 }
+
+    /// The query of /api/discover/browse.
+    public func query(series: Bool, page: Int, year: Int = Calendar.current.component(.year, from: .now)) -> String {
+        var q = ["kind=\(series ? "series" : "movie")"]
+        if !providers.isEmpty { q.append("providers=" + providers.sorted().map(String.init).joined(separator: ",")) }
+        if sort != .popular { q.append("sort=\(sort.rawValue)") }
+        if let genre { q.append("genres=\(genre)") }
+        let r = years.range(year: year)
+        if r.from > 0 { q.append("from=\(r.from)") }
+        if r.to > 0 { q.append("to=\(r.to)") }
+        if let minRating { q.append("rating=\(minRating)") }
+        if let language { q.append("lang=\(language)") }
+        if let country { q.append("country=\(country.addingPercentEncoding(withAllowedCharacters: .urlQueryValueAllowed) ?? country)") }
+        q.append("page=\(max(page, 1))")
+        return q.joined(separator: "&")
+    }
 }
 
 /// One page of GET /api/discover/browse.
@@ -328,7 +401,12 @@ extension KinoraClient {
 
     /// What a streaming service has, most popular first (GET /api/discover/browse).
     public func discoverBrowse(provider: Int, series: Bool) async throws -> DiscoverPage {
-        try await get("/api/discover/browse?kind=\(series ? "series" : "movie")&providers=\(provider)&page=1")
+        try await discoverBrowse(DiscoverFilter(providers: [provider]), series: series, page: 1)
+    }
+
+    /// One page of TMDB titles that match the filters.
+    public func discoverBrowse(_ filter: DiscoverFilter, series: Bool, page: Int) async throws -> DiscoverPage {
+        try await get("/api/discover/browse?" + filter.query(series: series, page: page))
     }
 
     /// An admin decides a request (from the buttons of its notification); a denial may say why.
