@@ -43,7 +43,7 @@ Az iOS-kliensben jelenleg nincs feliratkezelés; a lejátszási funkciók platfo
 - Az alkalmazások elsődleges kezelőfelülete magyar. Ez a kiadási jegyzet angol fordítást is tartalmaz, de ez nem jelenti az app teljes angol lokalizációját.
 - Chromecast-integráció és appon belüli offline letöltés nincs ebben a kiadásban.
 
-Telepítési lépések és részletes platformleírás: [fő README](README.md) · [kliensappok útmutatója](apps/README.md).
+Telepítési lépések és részletes platformleírás: [fő README](README.hu.md) · [kliensappok útmutatója](apps/README.md).
 
 ---
 
