@@ -2,7 +2,7 @@ module github.com/ScotyLucas/kinora
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
@@ -20,5 +20,5 @@ require (
 
 require (
 	github.com/andybalholm/cascadia v1.3.5 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 )
