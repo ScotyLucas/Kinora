@@ -45,7 +45,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/quickconnect/approve", s.authed(s.handleQCApprove))
 
 	// with profile
-	m.HandleFunc("GET /api/libraries", s.withProfile(s.handleLibraries))
+	m.HandleFunc("GET /api/libraries", s.authed(s.handleLibraries)) // a profile, or an admin in the first-run wizard
 	m.HandleFunc("GET /api/home", s.withProfile(s.handleHome))
 	m.HandleFunc("GET /api/items", s.withProfile(s.handleItems))
 	m.HandleFunc("GET /api/items/{id}", s.withProfile(s.handleItem))

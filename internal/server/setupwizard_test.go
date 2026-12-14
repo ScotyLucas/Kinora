@@ -88,3 +88,24 @@ func TestIsTailscaleIP(t *testing.T) {
 		}
 	}
 }
+
+// The wizard runs right after the admin account, before any profile is picked: its media step lists the libraries
+// added so far. A profile-less session of a regular user still has to pick a profile first.
+func TestLibrariesBeforeProfile(t *testing.T) {
+	c, st := newTestServer(t)
+	var libs []store.Library
+	if code := c.do("GET", "/api/libraries", nil, &libs); code != 200 || len(libs) != 2 {
+		t.Fatalf("admin without a profile: %d %d libraries", code, len(libs))
+	}
+	if _, err := st.CreateUser("plain", "secret123", false); err != nil {
+		t.Fatal(err)
+	}
+	jar, _ := cookiejar.New(nil)
+	uc := &client{t: t, base: c.base, hc: &http.Client{Jar: jar}}
+	if code := uc.do("POST", "/api/login", map[string]string{"username": "plain", "password": "secret123"}, nil); code != 200 {
+		t.Fatalf("login %d", code)
+	}
+	if code := uc.do("GET", "/api/libraries", nil, nil); code != http.StatusPreconditionRequired {
+		t.Fatalf("regular user without a profile: %d", code)
+	}
+}

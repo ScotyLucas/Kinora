@@ -13,7 +13,18 @@ import (
 )
 
 func (s *Server) handleLibraries(w http.ResponseWriter, r *http.Request, c *reqCtx) {
-	libs, err := s.visibleLibraries(c.Profile)
+	var libs []*store.Library
+	var err error
+	switch {
+	case c.Profile != nil:
+		libs, err = s.visibleLibraries(c.Profile)
+	case c.isAdmin():
+		// the first-run wizard runs before any profile is picked and lists what has been added so far
+		libs, err = s.st.Libraries()
+	default:
+		writeErr(w, http.StatusPreconditionRequired, "válassz profilt")
+		return
+	}
 	if err != nil {
 		s.internalErr(w, r, err)
 		return
