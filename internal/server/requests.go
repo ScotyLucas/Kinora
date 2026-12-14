@@ -25,7 +25,7 @@ func viewCtx(r *http.Request, c *reqCtx) context.Context {
 }
 
 func requester(c *reqCtx) acquire.Requester {
-	r := acquire.Requester{UserID: c.User.ID, IsAdmin: c.User.IsAdmin && c.ProfileLock == 0}
+	r := acquire.Requester{UserID: c.User.ID, IsAdmin: c.isAdmin()}
 	if c.Profile != nil {
 		r.ProfileID, r.Kids = c.Profile.ID, c.Profile.IsKids
 	}

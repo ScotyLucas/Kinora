@@ -138,6 +138,12 @@ type reqCtx struct {
 	StreamItem     int64 // item the stream token is scoped to (0 = artwork only)
 }
 
+// isAdmin: the account's admin rights apply only away from kids: not on a device pinned to a profile, and not while
+// a kids profile is picked (a kid would otherwise get past the PIN of the admin's own profile through it).
+func (c *reqCtx) isAdmin() bool {
+	return c.User != nil && c.User.IsAdmin && c.ProfileLock == 0 && !(c.Profile != nil && c.Profile.IsKids)
+}
+
 // tokenAllows reports whether a stream-token request may touch itemID.
 func (c *reqCtx) tokenAllows(itemID int64) bool { return !c.ViaStreamToken || c.StreamItem == itemID }
 
@@ -206,7 +212,7 @@ func (s *Server) withProfile(h handler) http.HandlerFunc {
 
 func (s *Server) admin(h handler) http.HandlerFunc {
 	return s.authed(func(w http.ResponseWriter, r *http.Request, c *reqCtx) {
-		if !c.User.IsAdmin || c.ProfileLock > 0 {
+		if !c.isAdmin() {
 			writeErr(w, http.StatusForbidden, "ehhez adminisztrátori jog kell")
 			return
 		}

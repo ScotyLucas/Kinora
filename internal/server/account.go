@@ -220,8 +220,10 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, c *reqCtx) {
 		}
 		profiles = only
 	}
+	user := *c.User
+	user.IsAdmin = c.isAdmin() // the clients show Admin only where the server honours it
 	writeJSON(w, http.StatusOK, map[string]any{
-		"user":           c.User,
+		"user":           &user,
 		"profile":        c.Profile,
 		"profiles":       profiles,
 		"profile_locked": c.ProfileLock > 0,

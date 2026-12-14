@@ -195,7 +195,7 @@ func (s *Server) handleSubtitleDownload(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) handleSubtitleDelete(w http.ResponseWriter, r *http.Request, c *reqCtx) {
-	if !c.User.IsAdmin {
+	if !c.isAdmin() {
 		writeErr(w, http.StatusForbidden, "letöltött feliratot csak admin törölhet")
 		return
 	}

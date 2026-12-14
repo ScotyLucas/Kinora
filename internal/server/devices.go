@@ -77,7 +77,7 @@ func (s *Server) handleDeviceDelete(w http.ResponseWriter, r *http.Request, c *r
 		return
 	}
 	owner := c.User.ID
-	if c.User.IsAdmin {
+	if c.isAdmin() {
 		owner = 0
 	}
 	found, err := s.st.DeleteDevice(owner, r.PathValue("id"))

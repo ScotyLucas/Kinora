@@ -72,3 +72,51 @@ func TestInternalErrorHidesDetails(t *testing.T) {
 		t.Fatalf("not found: %d", rec.Code)
 	}
 }
+
+// An admin account's rights stay away from its kids profile: otherwise a kid gets past the PIN of the admin's own
+// profile by picking the kids one. The clients learn it from /api/me, so they hide Admin there as well.
+func TestKidsProfileOfAdminHasNoAdminRights(t *testing.T) {
+	c, _ := newTestServer(t)
+	var me struct {
+		User struct {
+			IsAdmin bool `json:"is_admin"`
+		} `json:"user"`
+		Profiles []struct {
+			ID     int64 `json:"id"`
+			IsKids bool  `json:"is_kids"`
+		} `json:"profiles"`
+	}
+	if code := c.do("GET", "/api/me", nil, &me); code != 200 || !me.User.IsAdmin || len(me.Profiles) == 0 {
+		t.Fatalf("me %d %+v", code, me)
+	}
+	own := me.Profiles[0].ID
+	var kid struct {
+		ID int64 `json:"id"`
+	}
+	if code := c.do("POST", "/api/profiles", map[string]any{"name": "Gyerek", "is_kids": true}, &kid); code != 201 {
+		t.Fatalf("kids profile %d", code)
+	}
+
+	if code := c.do("POST", "/api/profiles/"+itoa(kid.ID)+"/select", map[string]string{}, nil); code != 200 {
+		t.Fatalf("select kids %d", code)
+	}
+	if code := c.do("GET", "/api/admin/settings", nil, nil); code != http.StatusForbidden {
+		t.Fatalf("admin API from a kids profile: %d", code)
+	}
+	if code := c.do("POST", "/api/admin/users", map[string]any{"username": "sneaky", "password": "secret123", "is_admin": true}, nil); code != http.StatusForbidden {
+		t.Fatalf("creating a user from a kids profile: %d", code)
+	}
+	if code := c.do("GET", "/api/me", nil, &me); code != 200 || me.User.IsAdmin {
+		t.Fatalf("/api/me on a kids profile says admin: %+v", me.User)
+	}
+
+	if code := c.do("POST", "/api/profiles/"+itoa(own)+"/select", map[string]string{}, nil); code != 200 {
+		t.Fatalf("select own %d", code)
+	}
+	if code := c.do("GET", "/api/admin/settings", nil, nil); code != 200 {
+		t.Fatalf("admin API from the admin's own profile: %d", code)
+	}
+	if code := c.do("GET", "/api/me", nil, &me); code != 200 || !me.User.IsAdmin {
+		t.Fatalf("/api/me on the admin's own profile: %+v", me.User)
+	}
+}
