@@ -1,6 +1,3 @@
-#if !targetEnvironment(macCatalyst)
-import ActivityKit
-#endif
 import DeviceCheck
 import SwiftUI
 import UIKit
@@ -29,29 +26,13 @@ final class PushManager {
 
     private static let wantedKey = "kinora.push.wanted"
     private static let mutedKey = "kinora.push.muted"
-    private static let liveKey = "kinora.push.live"
 
     /// Categories the user turned off (PushCategory); the same on every server.
     private(set) var muted = Set(UserDefaults.standard.stringArray(forKey: PushManager.mutedKey) ?? []) {
         didSet { UserDefaults.standard.set(muted.sorted(), forKey: Self.mutedKey) }
     }
-    /// The user wants the server's downloads of their requests on the Lock Screen (on by default).
-    private(set) var liveWanted = UserDefaults.standard.object(forKey: PushManager.liveKey) as? Bool ?? true {
-        didSet { UserDefaults.standard.set(liveWanted, forKey: Self.liveKey) }
-    }
-    /// The server can only start a Live Activity through push from iOS 17.2, and only if the user allows them.
-    var liveAvailable: Bool {
-        #if targetEnvironment(macCatalyst)
-        return false
-        #else
-        guard #available(iOS 17.2, *) else { return false }
-        return ActivityAuthorizationInfo().areActivitiesEnabled
-        #endif
-    }
-    var prefs: PushPrefs { PushPrefs(muted: muted.sorted(), live: liveWanted && liveAvailable) }
-    /// The current push-to-start token of request activities (hex).
-    private var liveStartToken: String?
-    private var watchedActivities = Set<String>()
+    /// `live` is always false: it tells a server not yet updated to stop starting request Live Activities.
+    var prefs: PushPrefs { PushPrefs(muted: muted.sorted(), live: false) }
     private var apnsToken: String?
     /// One sync at a time: each one may spend a registration of the relay's daily limit.
     private var syncing = false
@@ -70,7 +51,6 @@ final class PushManager {
 
     /// At launch: APNs may hand out a new token, so ask for it every time.
     func launched() {
-        observeLiveActivities()
         Task {
             await refreshAuthorization()
             if wanted, authorization.allowsPush { UIApplication.shared.registerForRemoteNotifications() }
@@ -132,11 +112,6 @@ final class PushManager {
         await sendPrefs()
     }
 
-    func setLive(_ on: Bool) async {
-        liveWanted = on
-        await sendPrefs()
-    }
-
     /// Tells every paired server what this device wants now.
     private func sendPrefs() async {
         lastError = nil
@@ -149,64 +124,6 @@ final class PushManager {
                 if saved.id == model?.server?.id { lastError = error.localizedDescription }
             }
         }
-    }
-
-    // MARK: - live activities
-
-    /// Hands the relay the tokens it needs to start and update request activities: the app-wide
-    /// push-to-start token, and each running activity's own token.
-#if !targetEnvironment(macCatalyst)
-    private func observeLiveActivities() {
-        if #available(iOS 17.2, *) {
-            Task {
-                for await data in Activity<RequestActivityAttributes>.pushToStartTokenUpdates {
-                    liveStartToken = data.map { String(format: "%02x", $0) }.joined()
-                    for p in store.pairings { await handInStartToken(p) }
-                }
-            }
-        }
-        Task {
-            for a in Activity<RequestActivityAttributes>.activities { watch(a) }
-            for await a in Activity<RequestActivityAttributes>.activityUpdates { watch(a) }
-        }
-    }
-
-    private func watch(_ activity: Activity<RequestActivityAttributes>) {
-        guard watchedActivities.insert(activity.id).inserted else { return }
-        let attrs = activity.attributes
-        // One this install can't open (left from an earlier pairing, its key gone or replaced) would
-        // only say "Kéréseim" with no title or progress, and nothing would update or end it.
-        guard let key = store.key(relayServer: attrs.s),
-              (try? PushCrypto.liveState(activity.content.state.e, key: key)) != nil else {
-            let id = activity.id
-            Task.detached { await Self.endActivity(id) }
-            return
-        }
-        Task {
-            for await data in activity.pushTokenUpdates {
-                guard let p = store.pairing(relayServer: attrs.s), let relay = PushRelay(p.relayUrl) else { continue }
-                try? await relay.liveToken(handle: p.handle, token: data.map { String(format: "%02x", $0) }.joined(), ref: attrs.ref)
-            }
-        }
-    }
-
-    /// Ends a request activity by id; looked up here so the activity itself never crosses actors.
-    nonisolated private static func endActivity(_ id: String) async {
-        for a in Activity<RequestActivityAttributes>.activities where a.id == id {
-            await a.end(nil, dismissalPolicy: .immediate)
-        }
-    }
-#else
-    /// Live Activities don't exist on the Mac (Catalyst).
-    private func observeLiveActivities() {}
-#endif
-
-    private func handInStartToken(_ p: PushPairing) async {
-        guard let token = liveStartToken, p.liveStartToken != token, let relay = PushRelay(p.relayUrl) else { return }
-        do {
-            try await relay.liveToken(handle: p.handle, token: token)
-            store.setLiveStartToken(token, saved: p.savedServerId)
-        } catch {}
     }
 
     // MARK: - pairing
@@ -250,7 +167,6 @@ final class PushManager {
                     if current { paired = true; lastError = nil }
                     // Keeps the language and the choices fresh; an older server without the endpoint just says no.
                     try? await client.setPushPrefs(prefs)
-                    await handInStartToken(p)
                     return
                 }
                 // The server forgot this device (a new session): the relay's handle still holds.
@@ -265,7 +181,6 @@ final class PushManager {
             pairing.updated = .now
             store.save(pairing, key: key)
             if current { paired = true; lastError = nil }
-            await handInStartToken(pairing)
         } catch {
             if current { paired = false; lastError = error.localizedDescription }
         }

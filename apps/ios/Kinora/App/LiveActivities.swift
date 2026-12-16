@@ -151,6 +151,10 @@ enum LiveActivities {
         for a in Activity<DownloadsActivityAttributes>.activities where a.id != downloads?.id {
             end(a.id, DownloadsActivityAttributes.self, nil, .immediate)
         }
+        // a request activity an earlier version left (the server no longer starts them)
+        for a in Activity<RequestActivityAttributes>.activities {
+            end(a.id, RequestActivityAttributes.self, nil, .immediate)
+        }
     }
 
     // Activities are not Sendable: the async calls look them up by id off the main actor.

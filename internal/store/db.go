@@ -688,6 +688,9 @@ CREATE TABLE journal_hidden(
 CREATE INDEX push_inbox_device ON push_inbox(device_id, id);`,
 	// films with no IMDb id group their versions by TMDB id
 	`CREATE INDEX items_movie_tmdb ON items(tmdb_id) WHERE kind='movie' AND imdb_id='' AND tmdb_id>0;`,
+	// the request Live Activity is gone (it could not be updated once the app was not woken for its token);
+	// push_ios.live stays as an unused column
+	`DROP TABLE IF EXISTS push_live;`,
 }
 
 // ErrNewerSchema: the database was written by a newer Kinora (after rolling back an update, for example).

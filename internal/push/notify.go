@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,18 +45,6 @@ type Message struct {
 	Sub  string `json:"sub,omitempty"`
 	Text string `json:"text,omitempty"`
 	Req  int64  `json:"req,omitempty"` // the request a request_new decides (Jóváhagyás / Elutasítás)
-}
-
-// LiveState is the sealed content of a live download activity.
-type LiveState struct {
-	V        int     `json:"v"`
-	Title    string  `json:"t"`
-	Kind     string  `json:"k"`             // movie | series
-	State    string  `json:"st"`            // downloading | importing | available | failed | canceled
-	Progress float64 `json:"p"`             // 0..1
-	ETA      int64   `json:"eta,omitempty"` // seconds from At, 0 = unknown
-	At       int64   `json:"at"`            // when this state was measured
-	Item     int64   `json:"item,omitempty"`
 }
 
 // Translator returns the texts of one language: Hungarian source text in, translation out, with
@@ -132,7 +119,6 @@ func (n *Notifier) Tick(ctx context.Context) {
 	n.requests(ctx, devs)
 	n.episodes(ctx, devs)
 	n.recap(ctx, devs)
-	n.live(ctx, devs)
 }
 
 // --- request changes ------------------------------------------------------------
@@ -529,168 +515,6 @@ func (n *Notifier) recapMessage(from time.Time, yearly bool, count int, lang str
 		Sub:   T("{0} nézés {1}", count, T(recapMonthsIn[from.Month()-1])),
 		Text:  T("A Naplóban várnak a számok: mit, mennyit és mikor néztél."),
 		Href:  fmt.Sprintf("#/journal?p=%s&b=%d", per, int(from.Month())-1)}
-}
-
-// --- live downloads ---------------------------------------------------------------
-
-const (
-	liveEvery     = 90 * time.Second // at most this often while the progress moves
-	liveKeepAlive = 10 * time.Minute // a state at least this often (it goes stale after liveStale)
-	liveStale     = 20 * time.Minute // the activity shows itself as outdated after this
-	liveNoToken   = 10 * time.Minute // a started activity whose token never came was dismissed
-	liveLinger    = 30 * time.Minute // a finished download stays on the lock screen
-	liveForget    = 24 * time.Hour
-)
-
-func liveRef(requestID int64) string { return fmt.Sprintf("req-%d", requestID) }
-
-func (n *Notifier) live(ctx context.Context, devs []store.PushIOS) {
-	now := n.now()
-	n.st.PrunePushLive(now.Add(-liveForget).Unix())
-	downloads, err := n.st.LiveDownloads()
-	if err != nil {
-		n.log.Warn("push: live downloads", "err", err)
-		return
-	}
-	lives, err := n.st.PushLives()
-	if err != nil {
-		n.log.Warn("push: live activities", "err", err)
-		return
-	}
-	type key struct {
-		dev string
-		req int64
-	}
-	known := map[key]store.PushLive{}
-	for _, l := range lives {
-		known[key{l.DeviceID, l.RequestID}] = l
-	}
-	byDevice := map[string]store.PushIOS{}
-	for _, d := range devs {
-		byDevice[d.DeviceID] = d
-	}
-
-	for _, dl := range downloads {
-		for _, d := range devs {
-			if ctx.Err() != nil {
-				return
-			}
-			if !d.Live || d.Inbox() || d.UserID != *dl.Request.UserID {
-				continue
-			}
-			k := key{d.DeviceID, dl.Request.ID}
-			l, seen := known[k]
-			delete(known, k)
-			st := n.liveState(dl, d, now)
-			switch {
-			case !seen:
-				err := n.sendLive(ctx, d, dl.Request.ID, "start", st, 10, now.Add(liveStale).Unix(), 0)
-				if err != nil && !errors.Is(err, errNoLiveToken) {
-					n.log.Warn("push: live start", "id", dl.Request.ID, "err", err)
-					continue
-				}
-				// without a push-to-start token (older iOS, Live Activities off) it is not tried again
-				n.st.SavePushLive(store.PushLive{DeviceID: d.DeviceID, RequestID: dl.Request.ID, StartedAt: now.Unix(), SentAt: now.Unix(),
-					Progress: st.Progress, State: st.State, Ended: err != nil})
-			case l.Ended:
-			default:
-				since := now.Sub(time.Unix(l.SentAt, 0))
-				moved := st.Progress-l.Progress >= 0.01 || l.Progress-st.Progress >= 0.01
-				changed := st.State != l.State
-				if !changed && !(moved && since >= liveEvery) && since < liveKeepAlive {
-					continue
-				}
-				prio := 5
-				if changed {
-					prio = 10
-				}
-				err := n.sendLive(ctx, d, dl.Request.ID, "update", st, prio, now.Add(liveStale).Unix(), 0)
-				switch {
-				case errors.Is(err, errNoLiveToken):
-					// the app has not handed in the activity's token yet, or the user dismissed it
-					if now.Sub(time.Unix(l.StartedAt, 0)) > liveNoToken {
-						l.Ended = true
-						n.st.SavePushLive(l)
-					}
-				case err != nil:
-					n.log.Warn("push: live update", "id", dl.Request.ID, "err", err)
-				default:
-					l.SentAt, l.Progress, l.State = now.Unix(), st.Progress, st.State
-					n.st.SavePushLive(l)
-				}
-			}
-		}
-	}
-
-	// what is left is no longer downloading (or the device stopped wanting it): end it
-	for _, l := range known {
-		if l.Ended || ctx.Err() != nil {
-			continue
-		}
-		d, ok := byDevice[l.DeviceID]
-		if !ok {
-			continue
-		}
-		q, err := n.st.AcqRequest(l.RequestID)
-		final := LiveState{V: 1, State: "canceled", At: now.Unix()}
-		dismiss := now.Unix()
-		if err == nil {
-			final.Title, final.Kind = q.Title, libKind(q.Kind)
-			switch q.Status {
-			case store.ReqAvailable:
-				final.State, final.Progress = "available", 1
-				final.Item = n.st.LibraryItemByTmdb(libKind(q.Kind), q.TmdbID)
-				final.Title = n.itemTitle(final.Item, d, q.Title)
-				dismiss = now.Add(liveLinger).Unix()
-			case store.ReqFailed:
-				final.State, final.Progress = "failed", l.Progress
-				dismiss = now.Add(liveLinger).Unix()
-			}
-		}
-		err = n.sendLive(ctx, d, l.RequestID, "end", final, 10, 0, dismiss)
-		if err != nil && !errors.Is(err, errNoLiveToken) {
-			n.log.Warn("push: live end", "id", l.RequestID, "err", err)
-			continue
-		}
-		l.Ended, l.SentAt = true, now.Unix()
-		n.st.SavePushLive(l)
-	}
-}
-
-func (n *Notifier) liveState(dl store.LiveDownload, d store.PushIOS, now time.Time) LiveState {
-	q := dl.Request
-	st := LiveState{V: 1, Kind: libKind(q.Kind), State: dl.State, At: now.Unix(),
-		Progress: float64(int(dl.Progress*1000)) / 1000}
-	st.Title = n.itemTitle(n.st.LibraryItemByTmdb(st.Kind, q.TmdbID), d, q.Title)
-	if dl.ETA > 0 && dl.ETA < 7*24*3600 {
-		st.ETA = dl.ETA
-	}
-	return st
-}
-
-var errNoLiveToken = errors.New("push: nincs Live Activity token")
-
-func (n *Notifier) sendLive(ctx context.Context, d store.PushIOS, requestID int64, event string, st LiveState, priority int, stale, dismissal int64) error {
-	st.Title = clip(st.Title, 120)
-	plain, err := json.Marshal(st)
-	if err != nil {
-		return err
-	}
-	sealed, err := Seal(d.Key, plain)
-	if err != nil {
-		return err
-	}
-	err = n.Relay.Live(ctx, LiveRequest{Handle: d.Handle, Ref: liveRef(requestID), Event: event, Payload: sealed,
-		Priority: priority, StaleDate: stale, DismissalDate: dismissal})
-	var re *RelayError
-	switch {
-	case errors.As(err, &re) && re.Status == http.StatusNotFound && re.Code == "no_live_token":
-		return errNoLiveToken
-	case errors.As(err, &re) && re.Code == "unknown_handle":
-		n.st.DeletePushIOSHandle(d.Handle)
-		return errNoLiveToken
-	}
-	return err
 }
 
 // --- sending ----------------------------------------------------------------------

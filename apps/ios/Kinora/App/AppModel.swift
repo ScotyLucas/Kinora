@@ -54,7 +54,7 @@ final class AppModel {
     var journalOpenRecap = false
     /// The Napló widget was tapped: open the Napló once on home.
     private var journalPending = false
-    /// A request Live Activity was tapped: Felfedezés opens its Kéréseim page (once on home).
+    /// A request notification was tapped: Felfedezés opens its Kéréseim page (once on home).
     var requestsPending = false
     /// A watch party could not be started or joined (shown as an alert, or on the join screen).
     var partyError: String? { didSet { if partyError != nil { Haptic.error.play() } } }
@@ -781,7 +781,7 @@ final class AppModel {
             if screen == .home, player == nil || !playerVisible { tab = .downloads }
             return
         }
-        // kinora://requests, from a request Live Activity: Felfedezés → Kéréseim (once on home).
+        // kinora://requests, from a request notification: Felfedezés → Kéréseim (once on home).
         if url.scheme == KinoraLink.scheme, url.host() == "requests" {
             requestsPending = true
             return handlePendingLink()

@@ -52,7 +52,7 @@ func (s *Server) handlePushIOS(w http.ResponseWriter, r *http.Request, c *reqCtx
 			if muted == nil {
 				muted = []string{}
 			}
-			out["muted"], out["live"] = muted, p.Live
+			out["muted"] = muted
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -61,7 +61,6 @@ func (s *Server) handlePushIOS(w http.ResponseWriter, r *http.Request, c *reqCtx
 // pushPrefsIn is what the app may send with a pairing and on its own.
 type pushPrefsIn struct {
 	Muted *[]string `json:"muted"`
-	Live  *bool     `json:"live"`
 }
 
 // prefs turns the request into the device's preferences on top of old: the language comes from the
@@ -88,9 +87,6 @@ func (s *Server) pushPrefs(r *http.Request, c *reqCtx, in pushPrefsIn, old *stor
 			}
 		}
 	}
-	if in.Live != nil {
-		p.Live = *in.Live
-	}
 	return p, true
 }
 
@@ -116,9 +112,6 @@ func (s *Server) handlePushIOSPrefs(w http.ResponseWriter, r *http.Request, c *r
 	if !valid {
 		writeErr(w, http.StatusBadRequest, "ismeretlen értesítéstípus")
 		return
-	}
-	if cur.Inbox() {
-		prefs.Live = false // live activities go through the relay only
 	}
 	if _, err := s.st.SetPushPrefs(c.DeviceID, prefs); err != nil {
 		s.internalErr(w, r, err)
@@ -278,7 +271,6 @@ func (s *Server) handlePushAndroidPair(w http.ResponseWriter, r *http.Request, c
 		writeErr(w, http.StatusBadRequest, "ismeretlen értesítéstípus")
 		return
 	}
-	prefs.Live = false
 	handle := store.InboxPrefix + c.DeviceID
 	if err := s.st.SetPushIOS(c.DeviceID, c.User.ID, handle, []byte{}, prefs); err != nil {
 		s.internalErr(w, r, err)

@@ -62,17 +62,14 @@ struct PartyActivityAttributes: Codable {
     }
 }
 
-/// One requested title the server is fetching, started and driven by the server through push.
-/// The state is sealed with the pairing's key so the relay and Apple only see ciphertext; the
-/// widget opens it with the key in the shared keychain (`PushCrypto.liveState`).
+/// The request activity earlier versions let the server start through push. It is gone (it stayed on
+/// its first state whenever iOS did not wake the app to hand in its token); the type is kept only so
+/// the app can end one an earlier version left on the Lock Screen. Never start one.
 struct RequestActivityAttributes: Codable {
-    /// The relay's id of the server, picks the key.
     var s: String
-    /// The server's reference of the request.
     var ref: String
 
     struct ContentState: Codable, Hashable {
-        /// base64url(nonce || ciphertext || tag) of a `PushLiveState`.
         var e: String
     }
 }

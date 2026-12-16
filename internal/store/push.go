@@ -18,12 +18,11 @@ type PushIOS struct {
 }
 
 // PushPrefs is what a device asked for: its UI language (notification texts), the TMDB language of
-// titles, the categories it turned off and whether it shows live download activities.
+// titles and the categories it turned off.
 type PushPrefs struct {
 	Lang     string
 	MetaLang string
 	Muted    []string
-	Live     bool
 }
 
 // Wants reports whether the device takes notifications of a category.
@@ -31,7 +30,7 @@ func (p PushPrefs) Wants(category string) bool {
 	return !slices.Contains(p.Muted, category)
 }
 
-const pushCols = `p.device_id,p.user_id,p.handle,p.key,p.lang,p.meta_lang,p.muted,p.live,COALESCE(s.profile_id,0),
+const pushCols = `p.device_id,p.user_id,p.handle,p.key,p.lang,p.meta_lang,p.muted,COALESCE(s.profile_id,0),
  u.is_admin AND s.profile_lock IS NULL`
 
 const pushFrom = ` FROM push_ios p JOIN users u ON u.id=p.user_id LEFT JOIN sessions s ON s.device_id=p.device_id`
@@ -39,7 +38,7 @@ const pushFrom = ` FROM push_ios p JOIN users u ON u.id=p.user_id LEFT JOIN sess
 func scanPushIOS(row interface{ Scan(...any) error }) (PushIOS, error) {
 	var p PushIOS
 	var muted string
-	err := row.Scan(&p.DeviceID, &p.UserID, &p.Handle, &p.Key, &p.Lang, &p.MetaLang, &muted, &p.Live, &p.ProfileID, &p.IsAdmin)
+	err := row.Scan(&p.DeviceID, &p.UserID, &p.Handle, &p.Key, &p.Lang, &p.MetaLang, &muted, &p.ProfileID, &p.IsAdmin)
 	if muted != "" {
 		p.Muted = strings.Split(muted, ",")
 	}
@@ -65,24 +64,21 @@ func (s *Store) queryPushIOS(where string, args ...any) ([]PushIOS, error) {
 
 // SetPushIOS pairs (or re-pairs) the session's device.
 func (s *Store) SetPushIOS(deviceID string, userID int64, handle string, key []byte, prefs PushPrefs) error {
-	_, err := s.DB.Exec(`INSERT INTO push_ios(device_id,user_id,handle,key,created_at,lang,meta_lang,muted,live) VALUES(?,?,?,?,?,?,?,?,?)
+	_, err := s.DB.Exec(`INSERT INTO push_ios(device_id,user_id,handle,key,created_at,lang,meta_lang,muted) VALUES(?,?,?,?,?,?,?,?)
 ON CONFLICT(device_id) DO UPDATE SET user_id=excluded.user_id, handle=excluded.handle, key=excluded.key, lang=excluded.lang,
- meta_lang=excluded.meta_lang, muted=excluded.muted, live=excluded.live`,
-		deviceID, userID, handle, key, now(), prefs.Lang, prefs.MetaLang, strings.Join(prefs.Muted, ","), prefs.Live)
+ meta_lang=excluded.meta_lang, muted=excluded.muted`,
+		deviceID, userID, handle, key, now(), prefs.Lang, prefs.MetaLang, strings.Join(prefs.Muted, ","))
 	return err
 }
 
 // SetPushPrefs changes what a paired device asked for. It reports false when the device is not paired.
 func (s *Store) SetPushPrefs(deviceID string, prefs PushPrefs) (bool, error) {
-	res, err := s.DB.Exec(`UPDATE push_ios SET lang=?,meta_lang=?,muted=?,live=? WHERE device_id=?`,
-		prefs.Lang, prefs.MetaLang, strings.Join(prefs.Muted, ","), prefs.Live, deviceID)
+	res, err := s.DB.Exec(`UPDATE push_ios SET lang=?,meta_lang=?,muted=? WHERE device_id=?`,
+		prefs.Lang, prefs.MetaLang, strings.Join(prefs.Muted, ","), deviceID)
 	if err != nil {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
-	if !prefs.Live {
-		s.DB.Exec(`DELETE FROM push_live WHERE device_id=?`, deviceID)
-	}
 	return n > 0, nil
 }
 
@@ -223,72 +219,6 @@ func (s *Store) DonePushEvent(id int64) {
 // ClearPushEvents drops every waiting event (push is off: nothing to send them to).
 func (s *Store) ClearPushEvents() {
 	s.DB.Exec(`DELETE FROM push_outbox`)
-}
-
-// LiveDownload is a request being downloaded, with its newest grab.
-type LiveDownload struct {
-	Request  *AcqRequest
-	State    string  // downloading | importing
-	Progress float64 // 0..1
-	ETA      int64   // seconds, -1 = unknown
-}
-
-// LiveDownloads lists every request downloading now, with its newest grab's progress.
-func (s *Store) LiveDownloads() ([]LiveDownload, error) {
-	reqs, err := s.queryRequests(`WHERE r.status=? AND r.user_id IS NOT NULL ORDER BY r.id`, ReqDownloading)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]LiveDownload, 0, len(reqs))
-	for _, q := range reqs {
-		d := LiveDownload{Request: q, State: "downloading", Progress: q.Progress, ETA: -1}
-		s.DB.QueryRow(`SELECT status,progress,eta FROM acq_grabs WHERE request_id=? AND status IN ('downloading','importing') ORDER BY id DESC LIMIT 1`,
-			q.ID).Scan(&d.State, &d.Progress, &d.ETA)
-		out = append(out, d)
-	}
-	return out, nil
-}
-
-// PushLive is the live activity of one request on one device.
-type PushLive struct {
-	DeviceID  string
-	RequestID int64
-	StartedAt int64
-	SentAt    int64
-	Progress  float64
-	State     string
-	Ended     bool
-}
-
-// PushLives lists the live activities the server knows about.
-func (s *Store) PushLives() ([]PushLive, error) {
-	rows, err := s.DB.Query(`SELECT device_id,request_id,started_at,sent_at,progress,state,ended FROM push_live`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []PushLive
-	for rows.Next() {
-		var l PushLive
-		if err := rows.Scan(&l.DeviceID, &l.RequestID, &l.StartedAt, &l.SentAt, &l.Progress, &l.State, &l.Ended); err != nil {
-			return nil, err
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
-}
-
-// SavePushLive stores what was last sent to a live activity.
-func (s *Store) SavePushLive(l PushLive) error {
-	_, err := s.DB.Exec(`INSERT INTO push_live(device_id,request_id,started_at,sent_at,progress,state,ended) VALUES(?,?,?,?,?,?,?)
-ON CONFLICT(device_id,request_id) DO UPDATE SET sent_at=excluded.sent_at, progress=excluded.progress, state=excluded.state, ended=excluded.ended`,
-		l.DeviceID, l.RequestID, l.StartedAt, l.SentAt, l.Progress, l.State, l.Ended)
-	return err
-}
-
-// PrunePushLive forgets ended live activities older than before.
-func (s *Store) PrunePushLive(before int64) {
-	s.DB.Exec(`DELETE FROM push_live WHERE ended=1 AND sent_at<?`, before)
 }
 
 // NewEpisode is an episode added to the library since the last look.

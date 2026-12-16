@@ -23,7 +23,7 @@ struct DiscoverTab: View {
 
     @Environment(AppModel.self) private var model
 
-    /// A tapped request Live Activity: straight to Kéréseim.
+    /// A tapped request notification: straight to Kéréseim.
     private func takeRequestsLink() {
         guard model.requestsPending else { return }
         model.requestsPending = false

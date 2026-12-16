@@ -5,6 +5,26 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 
 ## Kiadatlan / Unreleased
 
+## 1.2.4 – 2026-12-16
+
+- **Kivéve (iOS):** a kérés-Live Activity, amely a szerverre töltést mutatta. Gyakran az első állapotában ragadt, mert
+  az iOS nem mindig ébreszti fel az appot a frissítéshez kellő tokenért. A megérkezett kérésről továbbra is értesítés
+  jön; a Beállításokból eltűnt az „Élő letöltés a zárolási képernyőn” kapcsoló, és az app induláskor lezárja a
+  korábbi verzió itt maradt kérés-aktivitását. A készülékre töltés Live Activityje marad. / Removed (iOS): the request
+  Live Activity that showed the server's download. It often stayed on its first state, since iOS does not always wake
+  the app for the token updates need. An arrived request is still announced by a notification; the "Live download on
+  the Lock Screen" switch is gone from Settings, and the app ends a request activity an earlier version left. The
+  Live Activity of downloads to the device stays.
+- **Mac:** a Kinora Macen is fut, oldalsávval, menüsorral és billentyűparancsokkal. / Kinora runs on the Mac, with a
+  sidebar, a menu bar and shortcuts.
+- **Felfedezés:** Apple TV+, SkyShowtime és RTL+; iOS-en és Macen a webhez hasonló szűrők. / Apple TV+, SkyShowtime and
+  RTL+; iOS and Mac get filters like the web.
+- **Lejátszás:** Dolby Vision 5-ös profil Apple TV-n átkódolás nélkül, máshol tónusleképezve; a tónusleképezett
+  átkódolás valós időben fut, két nézővel is. / Dolby Vision profile 5 plays on Apple TV without a transcode and is
+  tone mapped elsewhere; tone-mapped transcodes run in real time, with two viewers as well.
+- **Biztonság:** egy admin fiók gyerekprofilján nincs admin jogosultság; Go 1.27.5 és x/net v0.64.0. / An admin
+  account's kids profile has no admin rights; Go 1.27.5 and x/net v0.64.0.
+
 ## 1.2.3 – 2026-12-06
 
 - **Javítás (Apple TV, iOS):** az átcsomagolt (például surround hangú) filmek lejátszása nem akad meg néhány perc után;

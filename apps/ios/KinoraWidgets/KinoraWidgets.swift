@@ -14,7 +14,6 @@ struct KinoraWidgets: WidgetBundle {
         #if !targetEnvironment(macCatalyst)
         DownloadsLiveActivity()
         PartyLiveActivity()
-        RequestLiveActivity()
         #endif
     }
 }

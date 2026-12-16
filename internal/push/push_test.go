@@ -326,69 +326,6 @@ func TestNewEpisodesGoToFollowersOnce(t *testing.T) {
 	}
 }
 
-func TestLiveDownloadStartsUpdatesAndEnds(t *testing.T) {
-	st, rl, n := setup(t)
-	now := time.Now()
-	clock := now
-	n.SetClock(func() time.Time { return clock })
-	u, _ := st.CreateUser("anna", "secret123", false)
-	h := strings.Repeat("l", 43)
-	key := pairWith(t, st, u.ID, 0, h, store.PushPrefs{Live: true})
-	pair(t, st, u.ID, strings.Repeat("x", 43)) // a device without live activities
-	rid := request(t, st, u.ID, store.ReqDownloading)
-	var gid int64
-	if err := st.DB.QueryRow(`INSERT INTO acq_grabs(title,release_title,info_hash,status,progress,eta,request_id,created_at,updated_at)
-		VALUES('Mátrix','Matrix.1999','abc','downloading',0.1,600,?,0,0) RETURNING id`, rid).Scan(&gid); err != nil {
-		t.Fatal(err)
-	}
-	rl.SetLiveToken(h, "", true)
-
-	n.Tick(context.Background())
-	lives := rl.LiveSnapshot()
-	if len(lives) != 1 || lives[0].Event != "start" || lives[0].Ref != "req-"+itoa(rid) || lives[0].Priority != 10 {
-		t.Fatalf("%+v", lives)
-	}
-	var ls push.LiveState
-	open(t, key, lives[0].Payload, &ls)
-	if ls.Title != "Mátrix" || ls.State != "downloading" || ls.Progress != 0.1 || ls.ETA != 600 {
-		t.Fatalf("%+v", ls)
-	}
-
-	// no activity token yet: nothing to update, the progress waits
-	st.DB.Exec(`UPDATE acq_grabs SET progress=0.5 WHERE id=?`, gid)
-	clock = now.Add(2 * time.Minute)
-	n.Tick(context.Background())
-	if len(rl.LiveSnapshot()) != 1 {
-		t.Fatal("updated without a token")
-	}
-	rl.SetLiveToken(h, "req-"+itoa(rid), true)
-	n.Tick(context.Background())
-	clock = now.Add(150 * time.Second) // too soon for the next one
-	st.DB.Exec(`UPDATE acq_grabs SET progress=0.6 WHERE id=?`, gid)
-	n.Tick(context.Background())
-	lives = rl.LiveSnapshot()
-	if len(lives) != 2 || lives[1].Event != "update" || lives[1].Priority != 5 {
-		t.Fatalf("%+v", lives)
-	}
-	open(t, key, lives[1].Payload, &ls)
-	if ls.Progress != 0.5 {
-		t.Fatalf("%+v", ls)
-	}
-
-	setStatus(t, st, rid, store.ReqAvailable, "")
-	st.DB.Exec(`UPDATE acq_grabs SET status='done' WHERE id=?`, gid)
-	n.Tick(context.Background())
-	n.Tick(context.Background())
-	lives = rl.LiveSnapshot()
-	if len(lives) != 3 || lives[2].Event != "end" || lives[2].DismissalDate <= clock.Unix() {
-		t.Fatalf("%+v", lives)
-	}
-	open(t, key, lives[2].Payload, &ls)
-	if ls.State != "available" || ls.Progress != 1 {
-		t.Fatalf("%+v", ls)
-	}
-}
-
 func TestGoneHandleIsDropped(t *testing.T) {
 	st, rl, n := setup(t)
 	u, _ := st.CreateUser("anna", "secret123", false)

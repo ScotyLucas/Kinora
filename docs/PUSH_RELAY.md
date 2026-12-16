@@ -140,6 +140,11 @@ A közvetítő az APNs-nek ezt küldi (`apns-push-type: alert`, `apns-priority: 
 Ugyanazzal az aláírással, mint a `/v1/send` (`DELETE`, a saját útvonalával, üres body). A handle-t és – ha más szerverhez már nem tartozik – az
 eszközt törli. Válasz `200 {"ok":true}`.
 
+> **1.2.4 óta a Kinora nem használja a két `/v1/live` végpontot.** A kérés-Live Activityt kivettük: frissíteni csak az
+> aktivitás saját tokenjével lehetett, azt viszont az iOS csak akkor adja oda, ha felébreszti az appot, és egy kilőtt appot
+> nem ébreszt fel. Ilyenkor az aktivitás az első állapotában maradt. A közvetítő a régebbi szerverek és appok miatt
+> egyelőre megtartja a végpontokat. A kérés állapotáról a szokásos értesítés szól.
+
 ### `POST /v1/live/tokens` (eszköz → közvetítő)
 
 Az app itt adja le a Live Activity tokenjeit. A hitelesítés a handle: csak az eszköz és a saját szervere ismeri.
