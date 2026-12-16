@@ -220,11 +220,11 @@ jobs:
       - name: inspect
         run: docker buildx imagetools inspect ${{ env.IMAGE }}:${{ steps.meta.outputs.version }}
 
-  # Native Linux and macOS binaries, for releases and for every push to main (the beta channel, see the beta
+  # Native Linux binaries, for releases and for every push to main (the beta channel, see the beta
   # job): install.sh installs them, and a running native server updates itself from them (dashboard →
   # "update now", internal/selfupdate looks for kinora-<os>-<arch>).
   # Linux: fully static (netgo, static libc), so one binary runs on every distribution. ffmpeg comes from the
-  # system's package manager (install.sh) or Homebrew.
+  # system's package manager (install.sh). No macOS server build: the Mac gets the App Store app.
   natives:
     needs: test
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
@@ -233,8 +233,6 @@ jobs:
         include:
           - { os: linux, arch: amd64, runner: ubuntu-24.04 }
           - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
-          - { os: darwin, arch: arm64, runner: macos-14 }
-          - { os: darwin, arch: amd64, runner: macos-14, cc: "clang -arch x86_64" }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -256,7 +254,6 @@ jobs:
           GOARCH: ${{ matrix.arch }}
           CGO_ENABLED: "1"
           CGO_CFLAGS: "-O2 -g -DSQLITE_DEFAULT_MEMSTATUS=0"
-          CC: ${{ matrix.cc || '' }}
         run: |
           asset="kinora-${{ matrix.os }}-${{ matrix.arch }}"
           ldflags="-s -w -X github.com/ScotyLucas/kinora/internal/server.Version=${KINORA_VERSION}"
@@ -265,11 +262,9 @@ jobs:
             ldflags="$ldflags -linkmode external -extldflags=-static"
             tags="netgo,osusergo,sqlite_omit_load_extension"
           fi
-          [ -n "$CC" ] || unset CC
           go build -trimpath -tags "$tags" -ldflags "$ldflags" -o "dist/$asset" ./cmd/kinora
           echo "ASSET=$asset" >> "$GITHUB_ENV"
       - name: smoke test
-        if: matrix.arch == 'arm64' || matrix.os == 'linux'
         run: |
           dist/$ASSET version | grep -F "$KINORA_VERSION"
           if [ "${{ matrix.os }}" = linux ]; then ! ldd "dist/$ASSET" >/dev/null 2>&1 || { ldd "dist/$ASSET"; echo "not static"; exit 1; }; fi
@@ -289,7 +284,7 @@ jobs:
           retention-days: 1
 
   # Native Windows build, only for releases (v*.*.* tags): kinora.exe + ffmpeg + the install/update scripts,
-  # attached to the GitHub Release together with the Linux and macOS binaries. scripts/windows/update.ps1 on the
+  # attached to the GitHub Release together with the Linux binaries. scripts/windows/update.ps1 on the
   # servers picks up only these releases.
   windows:
     needs: [test, natives]

@@ -79,26 +79,3 @@ jobs:
         with:
           name: kinora-android
           path: apps/android/dist/*.apk
-
-  # iOS: native SwiftUI app. KinoraKit unit tests + an unsigned simulator build.
-  # Signing for a real device needs a DEVELOPMENT_TEAM in Config/Local.xcconfig – see apps/ios/README.md.
-  # Only on a manual run (Actions → apps → Run workflow), not on pushes, tags or pull requests.
-  ios:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
-    defaults:
-      run:
-        working-directory: apps/ios
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen
-      - run: swift test --package-path KinoraKit
-      - run: xcodegen
-      - run: >
-          xcodebuild -project Kinora.xcodeproj -scheme Kinora
-          -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'
-          -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
-      - run: >
-          xcodebuild -project Kinora.xcodeproj -scheme KinoraTV
-          -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator'
-          -derivedDataPath build CODE_SIGNING_ALLOWED=NO build

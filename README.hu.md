@@ -112,8 +112,8 @@ Mindkettő amd64-re és arm64-re is elérhető (multi-arch manifest). Ha nem tud
 
 Ha újabb kiadás jelenik meg, az **Admin → Irányítópult** jelzi, és minden telepítési módnál ott a **Frissítés most** gomb:
 
-- **Natív (Windows, Linux systemd, sima program Linuxon vagy macOS-en):** a szerver letölti a platformjához tartozó kiadásfájlt
-  (`kinora-windows-amd64.zip`, `kinora-linux-amd64`, `kinora-linux-arm64`, `kinora-darwin-arm64`, `kinora-darwin-amd64`),
+- **Natív (Windows, Linux systemd, sima program Linuxon):** a szerver letölti a platformjához tartozó kiadásfájlt
+  (`kinora-windows-amd64.zip`, `kinora-linux-amd64`, `kinora-linux-arm64`),
   ellenőrzi a SHA-256 összegét és a verzióját, menti az adatbázist, lecseréli magát és újraindul. Ha az új verzió nem indul el
   rendben, magától visszaállítja a régit az adatbázissal együtt. A program mappájának írhatónak kell lennie a szolgáltatás
   felhasználója számára (a telepítők így állítják be).
