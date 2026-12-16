@@ -3,7 +3,7 @@
 A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a még ki nem adott változásokat gyűjti.
 / Detailed notes of each release: [docs/releases/](docs/releases/). This file collects the changes not released yet.
 
-## Kiadatlan / Unreleased
+## 1.2.4 – 2026-12-16
 
 - **Frissítés az adminfelületről minden telepítésen:** a „Frissítés most” gomb már Linuxon (systemd vagy sima program)
   és Dockerben is működik, nem csak Windowson. Natívan a szerver letölti és ellenőrzi a platformja programját,
@@ -21,9 +21,6 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
   Beta.** Chosen on the dashboard; beta is every new build of the main branch (the rolling `edge` pre-release on GitHub,
   the `edge` Docker image), versioned like `v1.2.4-15-gabc1234`. Main-branch Docker images carry such versions too
   (formerly `edge-<sha>`), so the update notice works on them.
-
-## 1.2.4 – 2026-12-16
-
 - **Kivéve (iOS):** a kérés-Live Activity, amely a szerverre töltést mutatta. Gyakran az első állapotában ragadt, mert
   az iOS nem mindig ébreszti fel az appot a frissítéshez kellő tokenért. A megérkezett kérésről továbbra is értesítés
   jön; a Beállításokból eltűnt az „Élő letöltés a zárolási képernyőn” kapcsoló, és az app induláskor lezárja a
