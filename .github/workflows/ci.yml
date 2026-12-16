@@ -273,7 +273,8 @@ jobs:
         run: |
           dist/$ASSET version | grep -F "$KINORA_VERSION"
           if [ "${{ matrix.os }}" = linux ]; then ! ldd "dist/$ASSET" >/dev/null 2>&1 || { ldd "dist/$ASSET"; echo "not static"; exit 1; }; fi
-          dist/$ASSET --data "$RUNNER_TEMP/kdata" --addr 127.0.0.1:18096 --discovery-port 0 &
+          # no ffmpeg on the runner: the binary only has to start and serve; it needs ffmpeg only to probe and play
+          KINORA_FFMPEG=true KINORA_FFPROBE=true dist/$ASSET --data "$RUNNER_TEMP/kdata" --addr 127.0.0.1:18096 --discovery-port 0 &
           pid=$!
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:18096/api/status && break; sleep 1; done
           curl -fs http://127.0.0.1:18096/api/status

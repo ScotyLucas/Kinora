@@ -170,11 +170,6 @@ type apiError struct {
 
 func (e *apiError) Error() string { return fmt.Sprintf("docker: %d %s", e.Status, e.Msg) }
 
-func isNotFound(err error) bool {
-	var ae *apiError
-	return errors.As(err, &ae) && ae.Status == http.StatusNotFound
-}
-
 // do calls the API (unversioned paths: the daemon's own version, which every supported daemon accepts) and
 // decodes the answer into out when it is not nil.
 func (c *client) do(ctx context.Context, method, path string, q url.Values, body, out any) error {
