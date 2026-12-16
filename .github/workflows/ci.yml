@@ -323,7 +323,8 @@ jobs:
       - name: ffmpeg
         run: |
           curl -fsSL -o ffmpeg.zip "$FFMPEG_ZIP"
-          unzip -q ffmpeg.zip -d ffmpeg-src
+          # 7-Zip is on every Windows runner; unzip is not (any more)
+          7z x -y -bd -offmpeg-src ffmpeg.zip >/dev/null
           mkdir -p dist/kinora/ffmpeg
           cp ffmpeg-src/*/bin/ffmpeg.exe ffmpeg-src/*/bin/ffprobe.exe dist/kinora/ffmpeg/
           cp ffmpeg-src/*/LICENSE.txt dist/kinora/ffmpeg/LICENSE.txt
