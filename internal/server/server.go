@@ -96,9 +96,12 @@ type Deps struct {
 // New builds the server and its routes.
 func New(cfg Config, st *store.Store, log *slog.Logger, deps Deps) *Server {
 	s := &Server{cfg: cfg, st: st, log: log, started: time.Now(), mux: http.NewServeMux(), limiter: newRateLimiter(), Deps: deps, bgCtx: deps.Ctx,
-		qc: newQuickConnect(), updates: newReleaseChecker(), extraOrigins: parseOrigins(cfg.CORSOrigins)}
+		qc: newQuickConnect(), updates: newReleaseChecker(cfg.DataDir), extraOrigins: parseOrigins(cfg.CORSOrigins)}
 	if s.bgCtx == nil {
 		s.bgCtx = context.Background()
+	}
+	if st != nil {
+		s.updates.store = st // the update channel the admin chose
 	}
 	if s.OpenSubs == nil {
 		s.OpenSubs = meta.NewOpenSubtitles(st, "Kinora v"+Version)

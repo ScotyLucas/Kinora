@@ -15,7 +15,8 @@ if [ "$(id -u kinora)" != "$PUID" ]; then usermod -o -u "$PUID" kinora; fi
 
 # Hardware acceleration: join whatever group owns the passed-through /dev/dri nodes
 # (render/video GIDs differ between Unraid, TrueNAS, Synology, plain Debian...).
-for dev in /dev/dri/* /dev/nvidia0; do
+# The same for a mounted Docker socket (the dashboard's "update now", see internal/dockerupdate).
+for dev in /dev/dri/* /dev/nvidia0 "${DOCKER_HOST#unix://}" /var/run/docker.sock; do
     [ -e "$dev" ] || continue
     gid="$(stat -c %g "$dev")"
     [ "$gid" = "0" ] && continue

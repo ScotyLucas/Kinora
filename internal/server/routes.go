@@ -128,6 +128,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/admin/dashboard", s.admin(s.handleDashboard))
 	m.HandleFunc("POST /api/admin/update-check", s.admin(s.handleUpdateCheck))
 	m.HandleFunc("POST /api/admin/update-apply", s.admin(s.handleUpdateApply))
+	m.HandleFunc("POST /api/admin/update-channel", s.admin(s.handleUpdateChannel))
 	m.HandleFunc("GET /api/admin/devices", s.admin(s.handleAdminDevices))
 	m.HandleFunc("GET /api/admin/party-reports", s.admin(s.handlePartyReports))
 	m.HandleFunc("DELETE /api/admin/party-reports/{id}", s.admin(s.handlePartyReportDelete))

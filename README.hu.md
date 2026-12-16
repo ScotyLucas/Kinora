@@ -108,6 +108,31 @@ Minden beállítás megadható környezeti változóval is. Ilyenkor az admin fe
 Mindkettő amd64-re és arm64-re is elérhető (multi-arch manifest). Ha nem tudod, melyik kell, indítsd a `latest`-et, és nézd meg az
 **Admin → Átkódolás** oldalon az encoder-önteszt eredményét. Ha AMD géped van, és a VA-API ott „nem elérhető”, válts `latest-amd`-re.
 
+### Frissítés az adminfelületről
+
+Ha újabb kiadás jelenik meg, az **Admin → Irányítópult** jelzi, és minden telepítési módnál ott a **Frissítés most** gomb:
+
+- **Natív (Windows, Linux systemd, sima program Linuxon vagy macOS-en):** a szerver letölti a platformjához tartozó kiadásfájlt
+  (`kinora-windows-amd64.zip`, `kinora-linux-amd64`, `kinora-linux-arm64`, `kinora-darwin-arm64`, `kinora-darwin-amd64`),
+  ellenőrzi a SHA-256 összegét és a verzióját, menti az adatbázist, lecseréli magát és újraindul. Ha az új verzió nem indul el
+  rendben, magától visszaállítja a régit az adatbázissal együtt. A program mappájának írhatónak kell lennie a szolgáltatás
+  felhasználója számára (a telepítők így állítják be).
+- **Docker:** csatold fel a Docker-socketet (`- /var/run/docker.sock:/var/run/docker.sock` a `volumes` alá). A szerver letölti
+  a kiadás képét (`vX.Y.Z` vagy `vX.Y.Z-amd`), egy rövid életű segédkonténer pedig ugyanazzal a névvel, beállításokkal,
+  kötetekkel, eszközökkel és hálózatokkal újra létrehozza a Kinora-konténert; ha az új nem lesz egészséges, a régit indítja
+  újra. A socket a Docker kezelését adja a konténernek (a gépen root szintű jog), csak akkor csatold fel, ha ez rendben van
+  neked. A frissítésfigyeléshez kiadás-kép kell (`vX.Y.Z` vagy `X.Y`); a `latest` és az `edge` a main ágat követi, ott nincs
+  frissítésjelzés. A webes frissítés után a compose fájlban is írd át a címkét, különben a következő `docker compose up -d`
+  visszahozza a régi képet.
+
+**Frissítési csatorna** (az irányítópulton a verzió mellett): a **Stabil** a kiadásokat követi; a **Béta** a main ág minden új
+buildjét, amely a GitHubon a gördülő `edge` előzetes kiadásként (Dockerben az `edge` képként) jelenik meg, `v1.2.4-15-gabc1234`
+formájú verzióval (15 commit a v1.2.4 után). A béta hibás is lehet. Bétáról stabilra a következő, a futó bétánál újabb kiadással
+lehet visszalépni. `KINORA_UPDATE_CHANNEL=stable|beta` beállítja és rögzíti a csatornát.
+
+Minden frissítés eredménye az `update.log`-ban (a program mellett, Dockernél az adatmappában) és az irányítópulton látszik.
+`KINORA_SELF_UPDATE=0` kikapcsolja a gombot.
+
 ### Hardveres gyorsítás
 
 - **Intel / AMD (VA-API, Quick Sync):** AMD GPU-hoz a `latest-amd` image kell. Vedd ki a kommentet a `devices: ["/dev/dri:/dev/dri"]` sor elől. Az entrypoint

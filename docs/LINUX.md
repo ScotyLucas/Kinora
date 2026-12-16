@@ -36,6 +36,11 @@ A szolgáltatás hardeningje: `NoNewPrivileges`, `ProtectSystem=strict` (minden 
 `ProtectHome=read-only`, `PrivateTmp`, kernelvédelmek, `Restart=always`. A `/opt/kinora/bin` azért írható, hogy az adminfelületről
 indított frissítés le tudja cserélni a programot. Napló: `journalctl -u kinora -f`.
 
+**Frissítés:** az **Admin → Irányítópult → Frissítés most** letölti a `kinora-linux-<arch>` kiadásfájlt, ellenőrzi, menti az
+adatbázist, lecseréli a programot és újraindul (a szolgáltatás közben fut tovább, ugyanazzal a folyamattal). Ha az új verzió nem
+indul el rendben, a régi magától visszaáll; az eredmény a `/opt/kinora/bin/update.log`-ban és az irányítópulton látszik. A
+telepítő újrafuttatása (`install.sh`) továbbra is frissít.
+
 **Eltávolítás:** `sudo bash install.sh --uninstall`. Az adatokat csak külön megerősítésre törli.
 
 **Csomagból:** a kiadásokhoz `.deb` és `.rpm` is tartozik (`sudo apt install ./kinora_1.2.3_amd64.deb`). Ez mindig a `kinora`

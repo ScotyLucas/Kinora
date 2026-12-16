@@ -98,6 +98,17 @@ All settings can also be provided through environment variables. When set this w
 
 Both images are available for amd64 and arm64 (multi-architecture manifests). If you are unsure which to use, start with `latest` and check the encoder self-test under **Admin → Transcoding**. If you have an AMD system and VA-API is reported as unavailable, switch to `latest-amd`.
 
+### Updating from the dashboard
+
+When a newer release is out, **Admin → Dashboard** shows it with an **Update now** button on every install type:
+
+- **Native (Windows, Linux systemd, a plain binary on Linux or macOS):** the server downloads the release file for its platform (`kinora-windows-amd64.zip`, `kinora-linux-amd64`, `kinora-linux-arm64`, `kinora-darwin-arm64`, `kinora-darwin-amd64`), checks its SHA-256 and version, backs up the database, swaps itself and restarts. If the new version does not start properly, the previous one and the database are restored automatically. The program's folder must be writable by the server's user (the installers set this up).
+- **Docker:** mount the Docker socket (`- /var/run/docker.sock:/var/run/docker.sock` under `volumes`). The server pulls the release's image (`vX.Y.Z`, or `vX.Y.Z-amd`) and a short-lived helper container recreates the Kinora container with it, keeping its name, settings, volumes, devices and networks; if the new container does not become healthy, the old one is started again. The socket gives the container control over Docker (root-level access on the host), so only mount it if you are comfortable with that. The update check needs a release image (`vX.Y.Z` or `X.Y`); `latest` and `edge` follow the main branch and show no update. After a dashboard update, change the tag in your compose file too, or the next `docker compose up -d` brings the old image back.
+
+**Update channel** (next to the version on the dashboard): **Stable** follows the releases; **Beta** follows every new build of the main branch, published as the rolling `edge` pre-release on GitHub (and the `edge` Docker image), with versions like `v1.2.4-15-gabc1234` (15 commits after v1.2.4). Beta builds can be broken. Going back from Beta to Stable happens with the next release newer than the beta you run. `KINORA_UPDATE_CHANNEL=stable|beta` sets the channel and locks the choice.
+
+The outcome of each update is in `update.log` (next to the program, or in the data folder with Docker) and on the dashboard. `KINORA_SELF_UPDATE=0` turns the button off.
+
 ### Hardware acceleration
 
 - **Intel / AMD (VA-API, Quick Sync):** AMD GPUs require the `latest-amd` image. Uncomment `devices: ["/dev/dri:/dev/dri"]`. The entrypoint automatically joins the group that owns `/dev/dri/*` (the render/video GID varies by system), so the `group_add` line can be omitted.

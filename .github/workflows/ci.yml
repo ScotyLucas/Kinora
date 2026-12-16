@@ -134,6 +134,8 @@ jobs:
     runs-on: ${{ matrix.arch.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags, for git describe
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -143,8 +145,9 @@ jobs:
       - name: version
         id: ver
         run: |
+          # main: v1.2.4-15-gabc1234 (15 commits after v1.2.4), which the beta update channel compares
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "v=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT";
-          else echo "v=edge-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"; fi
+          else echo "v=$(git describe --tags --match 'v*.*.*' --long --abbrev=7)" >> "$GITHUB_OUTPUT"; fi
       - id: meta
         uses: docker/metadata-action@v5
         with:
@@ -217,11 +220,79 @@ jobs:
       - name: inspect
         run: docker buildx imagetools inspect ${{ env.IMAGE }}:${{ steps.meta.outputs.version }}
 
-  # Native Windows build, only for releases (v*.*.* tags): kinora.exe + ffmpeg + the install/update scripts,
-  # attached to the GitHub Release. scripts/windows/update.ps1 on the servers picks up only these releases.
-  windows:
+  # Native Linux and macOS binaries, for releases and for every push to main (the beta channel, see the beta
+  # job): install.sh installs them, and a running native server updates itself from them (dashboard →
+  # "update now", internal/selfupdate looks for kinora-<os>-<arch>).
+  # Linux: fully static (netgo, static libc), so one binary runs on every distribution. ffmpeg comes from the
+  # system's package manager (install.sh) or Homebrew.
+  natives:
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    strategy:
+      matrix:
+        include:
+          - { os: linux, arch: amd64, runner: ubuntu-24.04 }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
+          - { os: darwin, arch: arm64, runner: macos-14 }
+          - { os: darwin, arch: amd64, runner: macos-14, cc: "clang -arch x86_64" }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - name: version
+        shell: bash
+        run: |
+          # a release: its tag; the main branch (beta channel): describe, e.g. v1.2.4-15-gabc1234
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/}"
+          else v="$(git describe --tags --match 'v*.*.*' --long --abbrev=7)"; fi
+          echo "KINORA_VERSION=$v" >> "$GITHUB_ENV"
+      - name: build
+        env:
+          GOOS: ${{ matrix.os }}
+          GOARCH: ${{ matrix.arch }}
+          CGO_ENABLED: "1"
+          CGO_CFLAGS: "-O2 -g -DSQLITE_DEFAULT_MEMSTATUS=0"
+          CC: ${{ matrix.cc || '' }}
+        run: |
+          asset="kinora-${{ matrix.os }}-${{ matrix.arch }}"
+          ldflags="-s -w -X github.com/ScotyLucas/kinora/internal/server.Version=${KINORA_VERSION}"
+          tags=""
+          if [ "$GOOS" = linux ]; then
+            ldflags="$ldflags -linkmode external -extldflags=-static"
+            tags="netgo,osusergo,sqlite_omit_load_extension"
+          fi
+          [ -n "$CC" ] || unset CC
+          go build -trimpath -tags "$tags" -ldflags "$ldflags" -o "dist/$asset" ./cmd/kinora
+          echo "ASSET=$asset" >> "$GITHUB_ENV"
+      - name: smoke test
+        if: matrix.arch == 'arm64' || matrix.os == 'linux'
+        run: |
+          dist/$ASSET version | grep -F "$KINORA_VERSION"
+          if [ "${{ matrix.os }}" = linux ]; then ! ldd "dist/$ASSET" >/dev/null 2>&1 || { ldd "dist/$ASSET"; echo "not static"; exit 1; }; fi
+          dist/$ASSET --data "$RUNNER_TEMP/kdata" --addr 127.0.0.1:18096 --discovery-port 0 &
+          pid=$!
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:18096/api/status && break; sleep 1; done
+          curl -fs http://127.0.0.1:18096/api/status
+          kill "$pid" || true
+      - name: checksum
+        working-directory: dist
+        run: shasum -a 256 "$ASSET" > "$ASSET.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/kinora-*
+          retention-days: 1
+
+  # Native Windows build, only for releases (v*.*.* tags): kinora.exe + ffmpeg + the install/update scripts,
+  # attached to the GitHub Release together with the Linux and macOS binaries. scripts/windows/update.ps1 on the
+  # servers picks up only these releases.
+  windows:
+    needs: [test, natives]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: windows-2022
     permissions:
       contents: write
@@ -233,16 +304,25 @@ jobs:
       FFMPEG_ZIP: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-8.1.zip
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
+      - name: version
+        shell: bash
+        run: |
+          # a release: its tag; the main branch (beta channel): describe, e.g. v1.2.4-15-gabc1234
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/}"
+          else v="$(git describe --tags --match 'v*.*.*' --long --abbrev=7)"; fi
+          echo "KINORA_VERSION=$v" >> "$GITHUB_ENV"
       - name: build kinora.exe (cgo/sqlite with MinGW)
         run: |
           export PATH="/c/mingw64/bin:$PATH"
           gcc --version | head -1
           # SQLite without its global memory-statistics mutex (see the Dockerfile)
           CGO_ENABLED=1 CGO_CFLAGS="-O2 -g -DSQLITE_DEFAULT_MEMSTATUS=0" go build -trimpath \
-            -ldflags "-s -w -extldflags=-static -X github.com/ScotyLucas/kinora/internal/server.Version=${GITHUB_REF_NAME}" \
+            -ldflags "-s -w -extldflags=-static -X github.com/ScotyLucas/kinora/internal/server.Version=${KINORA_VERSION}" \
             -o dist/kinora/kinora.exe ./cmd/kinora
       - name: ffmpeg
         run: |
@@ -257,7 +337,7 @@ jobs:
           cp docs/WINDOWS.md dist/kinora/README.md
       - name: smoke test
         run: |
-          dist/kinora/kinora.exe version | grep -F "$GITHUB_REF_NAME"
+          dist/kinora/kinora.exe version | grep -F "$KINORA_VERSION"
           dist/kinora/kinora.exe --data "$RUNNER_TEMP/kdata" --addr 127.0.0.1:18096 --discovery-port 0 &
           pid=$!
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:18096/api/status && break; sleep 1; done
@@ -269,7 +349,15 @@ jobs:
           $zip = "kinora-windows-amd64.zip"
           Compress-Archive -Path dist/kinora/* -DestinationPath $zip
           (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() + "  $zip" | Out-File -Encoding ascii "$zip.sha256"
+      # the beta channel needs only the zip (the dashboard update); the beta job publishes it
+      - uses: actions/upload-artifact@v4
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        with:
+          name: native-windows-amd64
+          path: kinora-windows-amd64.zip*
+          retention-days: 1
       - name: setup.exe (Inno Setup)
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -281,10 +369,18 @@ jobs:
           (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() + "  $exe" | Out-File -Encoding ascii "$exe.sha256"
       # bilingual release notes from docs/releases/<tag>.md, when the file exists
       - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           f="docs/releases/${GITHUB_REF_NAME}.md"
           if [ -f "$f" ]; then cp "$f" release-notes.md; else : > release-notes.md; fi
+      - uses: actions/download-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          path: natives
+          pattern: native-*
+          merge-multiple: true
       - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
           body_path: release-notes.md
           files: |
@@ -292,10 +388,59 @@ jobs:
             kinora-windows-amd64.zip.sha256
             kinora-setup.exe
             kinora-setup.exe.sha256
+            natives/kinora-*
+
+  # Beta channel: every push to main refreshes the rolling "edge" pre-release (the tag moves to this commit, the
+  # files are replaced). Its name carries the version ("edge v1.2.4-15-gabc1234"), which the servers on the beta
+  # channel compare (internal/server/updates.go); the Docker side uses the :edge image the build job pushes.
+  beta:
+    needs: [natives, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: beta-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: version
+        shell: bash
+        run: |
+          # a release: its tag; the main branch (beta channel): describe, e.g. v1.2.4-15-gabc1234
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/}"
+          else v="$(git describe --tags --match 'v*.*.*' --long --abbrev=7)"; fi
+          echo "KINORA_VERSION=$v" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: native-*
+          merge-multiple: true
+      - name: publish the edge pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # a newer main build may have published already (runs finish out of order): never go back
+          cur="$(gh release view edge --json name -q .name 2>/dev/null | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-g[0-9a-f]+' || true)"
+          if [ -n "$cur" ] && git merge-base --is-ancestor "${GITHUB_SHA}" "${cur##*-g}" 2>/dev/null && [ "${cur##*-g}" != "${GITHUB_SHA::7}" ]; then
+            echo "edge already has the newer $cur"; exit 0
+          fi
+          git tag -f edge "$GITHUB_SHA"
+          git push -f origin refs/tags/edge
+          notes="Béta: a main ág legfrissebb buildje ($KINORA_VERSION). Nem kiadás – az adminfelületen a béta csatornát választó szerverek frissülnek rá. / Beta: the latest build of the main branch. Not a release – servers on the beta update channel update to it."
+          if gh release view edge >/dev/null 2>&1; then
+            gh release edit edge --prerelease --title "edge $KINORA_VERSION" --notes "$notes"
+          else
+            gh release create edge --prerelease --title "edge $KINORA_VERSION" --notes "$notes" --target "$GITHUB_SHA"
+          fi
+          gh release upload edge dist/kinora-* --clobber
 
   # Discord: the release notes go to the language releases channels once the GitHub Release exists
   discord:
     needs: windows
+    if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: read
     uses: ./.github/workflows/discord.yml

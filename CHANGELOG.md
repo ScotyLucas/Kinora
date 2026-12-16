@@ -5,6 +5,23 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 
 ## Kiadatlan / Unreleased
 
+- **Frissítés az adminfelületről minden telepítésen:** a „Frissítés most” gomb már Linuxon (systemd vagy sima program),
+  macOS-en és Dockerben is működik, nem csak Windowson. Natívan a szerver letölti és ellenőrzi a platformja programját,
+  lecseréli magát és újraindul; ha az új verzió nem indul el, visszaállítja a régit. Dockerben, felcsatolt Docker-sockettel,
+  letölti a kiadás képét, és egy segédkonténer ugyanazokkal a beállításokkal újra létrehozza a konténert, hiba esetén a régit
+  indítja vissza. A kiadásokhoz Linux (amd64, arm64) és macOS (arm64, amd64) program is tartozik. / **Update from the
+  dashboard on every install:** "Update now" works on Linux (systemd or a plain binary), macOS and Docker, not only on
+  Windows. Natively the server downloads and checks its platform's program, swaps itself and restarts, restoring the
+  previous version if the new one does not start. On Docker, with the socket mounted, it pulls the release's image and a
+  helper container recreates the container with the same settings, starting the old one again on failure. Releases
+  include Linux (amd64, arm64) and macOS (arm64, amd64) binaries.
+- **Frissítési csatorna: Stabil vagy Béta.** Az irányítópulton választható; a béta a main ág minden új buildje (gördülő
+  `edge` előzetes kiadás a GitHubon, `edge` Docker-kép), `v1.2.4-15-gabc1234` formájú verzióval. A main ági Docker-képek
+  verziója is ilyen lett (eddig `edge-<sha>`), így rajtuk is működik a frissítésjelzés. / **Update channel: Stable or
+  Beta.** Chosen on the dashboard; beta is every new build of the main branch (the rolling `edge` pre-release on GitHub,
+  the `edge` Docker image), versioned like `v1.2.4-15-gabc1234`. Main-branch Docker images carry such versions too
+  (formerly `edge-<sha>`), so the update notice works on them.
+
 ## 1.2.4 – 2026-12-16
 
 - **Kivéve (iOS):** a kérés-Live Activity, amely a szerverre töltést mutatta. Gyakran az első állapotában ragadt, mert

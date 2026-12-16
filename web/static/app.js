@@ -3684,7 +3684,7 @@ async function adminDash(body) {
     if (updWait) { // an update started here: the new version answering ends the wait
       const a = parseVer(d.version), b = parseVer(updWait.target);
       if (a && b && a.every((x, i) => x === b[i])) { updWait = null; toast(T.updDone(d.version)); setTimeout(() => location.reload(), 1500); }
-      else if (Date.now() - updWait.since > 5 * 60e3) { updWait = null; toast(T.updSlow, true); }
+      else if (Date.now() - updWait.since > 10 * 60e3) { updWait = null; toast(T.updSlow, true); } // a Docker image pull can be slow
     }
     const up = d.uptime_sec, uptime = up < 60 ? T.uptimeUnder1 : up < 3600 ? T.min(Math.floor(up / 60)) : up > 86400 ? T.uptimeDH(Math.floor(up / 86400), Math.floor(up / 3600) % 24) : T.uptimeHM(Math.floor(up / 3600), Math.floor(up / 60) % 60);
     const stat = (v, l) => h('div.stat', null, h('b', { title: String(v) }, v), h('span', null, l));
@@ -3702,6 +3702,10 @@ async function adminDash(body) {
             btn.disabled = true;
             try { await POST('/api/admin/update-apply'); updWait = { target: d.update.latest, since: Date.now() }; }
             catch { /* api() already showed the error */ }
+            if (!dead) { clearTimeout(t); render(); }
+          }, async (sel, channel) => {
+            sel.disabled = true;
+            try { await POST('/api/admin/update-channel', { channel }); await POST('/api/admin/update-check'); } catch {}
             if (!dead) { clearTimeout(t); render(); }
           }))),
       d.library.missing > 0 && h('p.a-warn', null, T.missingFiles(d.library.missing)),
@@ -3721,15 +3725,21 @@ async function adminDash(body) {
 // the update the dashboard started ({ target, since }); kept across re-renders and admin page changes
 let updWait = null;
 const parseVer = v => { const m = /(\d+)\.(\d+)\.(\d+)/.exec(v || ''); return m && m.slice(1).map(Number); };
-function verLine(version, u, onCheck, onApply) {
+function verLine(version, u, onCheck, onApply, onChannel) {
   const day = s => new Date(s * 1000).toLocaleDateString(T.locale);
   const line = h('p.a-ver', null, T.version + ' ', h('span', null, version));
   if (!u || u.disabled) return line;
+  // update channel: stable releases or beta builds of the main branch (KINORA_UPDATE_CHANNEL locks it)
+  line.append(' · ', h('select.a-upd-ch', { 'aria-label': T.updChannel, title: u.channel_locked ? T.updChannelLocked : T.updChannelHint,
+    disabled: !!u.channel_locked || !onChannel, onchange: e => onChannel(e.currentTarget, e.currentTarget.value) },
+  h('option', { value: 'stable', selected: u.channel !== 'beta' }, T.updStable),
+  h('option', { value: 'beta', selected: u.channel === 'beta' }, T.updBeta)));
   const checked = u.checked_at ? T.updChecked(new Date(u.checked_at * 1000).toLocaleString(T.locale)) : '';
   const again = h('button.a-upd-again', { type: 'button', title: checked ? checked + ' · ' + T.updCheckNow : T.updCheckNow, 'aria-label': T.updCheckNow,
     onclick: e => onCheck && onCheck(e.currentTarget) }, '↻');
   if (u.available) {
-    const how = { docker: T.updHowDocker, windows: u.can_apply ? T.updHowWindows : T.updHowManual, systemd: T.updHowSystemd }[u.mode] || T.updHowManual;
+    const how = u.can_apply ? (u.mode === 'windows' ? T.updHowWindows : T.updHowHere)
+      : { docker: T.updHowDocker, systemd: T.updHowSystemd }[u.mode] || T.updHowManual;
     const running = updWait || u.applying;
     const failed = !running && u.last_run && !u.last_run.ok;
     line.append(' ', again);

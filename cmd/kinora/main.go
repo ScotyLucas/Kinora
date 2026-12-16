@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ScotyLucas/kinora/internal/dockerupdate"
 	"github.com/ScotyLucas/kinora/internal/intro"
 	"github.com/ScotyLucas/kinora/internal/jfcompat"
 	"github.com/ScotyLucas/kinora/internal/media"
@@ -48,6 +49,9 @@ func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "--version") {
 		fmt.Println("kinora", server.Version)
 		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "docker-update" {
+		os.Exit(dockerupdate.Helper(os.Args[2:])) // the helper container of a dashboard update (Docker)
 	}
 	if len(os.Args) > 1 && os.Args[1] == "service" {
 		os.Exit(serviceCommand(os.Args[2:])) // Windows: install / uninstall / start / stop
@@ -85,10 +89,16 @@ func main() {
 	}
 	log := newLogger(os.Stdout)
 	slog.SetDefault(log)
+	startSelfUpdate(cfg, log)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, cfg, log); err != nil {
+		if errors.Is(err, selfupdate.ErrRestart) {
+			stop()
+			finishSelfUpdate(cfg, log) // swaps the new release in and restarts into it
+		}
 		log.Error("kinora stopped", "err", err)
+		retryOnProbation(log)
 		os.Exit(1)
 	}
 }

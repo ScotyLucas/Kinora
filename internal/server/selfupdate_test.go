@@ -32,13 +32,13 @@ func TestLastUpdateRun(t *testing.T) {
 	}
 }
 
-func TestApplyOutsideWindows(t *testing.T) {
-	t.Setenv("KINORA_INSTALL", "docker")
-	rc := newReleaseChecker()
+// Without self-update turned on (no writable install folder, no Docker socket) the button stays off.
+func TestApplyNotPossible(t *testing.T) {
+	rc := newReleaseChecker(t.TempDir())
 	if ok, reason := rc.Apply(); ok || reason == "" {
-		t.Fatalf("a docker install must not start update.ps1: %v %q", ok, reason)
+		t.Fatalf("an install that cannot update itself started an update: %v %q", ok, reason)
 	}
 	if st := rc.withApply(releaseInfo{}); st.CanApply {
-		t.Fatal("can_apply outside Windows")
+		t.Fatal("can_apply without self-update")
 	}
 }

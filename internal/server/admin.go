@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -510,6 +511,24 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request, c *re
 	}
 	s.log.Info("update started from the dashboard", "user", c.User.Username)
 	writeJSON(w, http.StatusAccepted, map[string]bool{"started": true})
+}
+
+// handleUpdateChannel switches between the stable releases and the beta builds of the main branch; the answer is
+// the new channel's status (its check starts in the background).
+func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+	var in struct {
+		Channel string `json:"channel"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, "hibás kérés")
+		return
+	}
+	if err := s.updates.SetChannel(in.Channel); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.log.Info("update channel changed", "channel", in.Channel, "user", c.User.Username)
+	writeJSON(w, http.StatusOK, s.updates.Status(s.bgCtx))
 }
 
 // handleUpdateCheck is the dashboard's "check now" button: it asks GitHub for the latest release and returns the result.

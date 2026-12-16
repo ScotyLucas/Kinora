@@ -46,6 +46,55 @@ func serve(t *testing.T, zipBody []byte, sum string) Release {
 	return Release{Tag: "v1.2.0", ZipURL: ts.URL + "/pkg.zip", SumURL: ts.URL + "/pkg.zip.sha256"}
 }
 
+// The tests below use the Windows layout (a zip with kinora.exe) on every OS; TestPrepareBareBinary the other.
+func TestMain(m *testing.M) {
+	Asset, exeName = AssetFor("windows", "amd64"), exeFor("windows")
+	os.Exit(m.Run())
+}
+
+func TestAssetFor(t *testing.T) {
+	for _, c := range [][3]string{
+		{"windows", "amd64", "kinora-windows-amd64.zip"},
+		{"linux", "arm64", "kinora-linux-arm64"},
+		{"darwin", "arm64", "kinora-darwin-arm64"},
+	} {
+		if got := AssetFor(c[0], c[1]); got != c[2] {
+			t.Errorf("AssetFor(%s, %s) = %s, want %s", c[0], c[1], got, c[2])
+		}
+	}
+}
+
+// Linux and macOS: the release file is the program itself; it keeps the name it runs under.
+func TestPrepareBareBinary(t *testing.T) {
+	noVersionCheck(t)
+	oldAsset, oldExe := Asset, exeName
+	t.Cleanup(func() { Asset, exeName = oldAsset, oldExe })
+	Asset, exeName = AssetFor("linux", "amd64"), "kinora-linux-amd64"
+	body := []byte("#!/bin/sh\necho kinora v1.2.0\n")
+	install := t.TempDir()
+	os.WriteFile(filepath.Join(install, exeName), []byte("old"), 0o755)
+	if err := Prepare(context.Background(), http.DefaultClient, install, serve(t, body, hexSum(body))); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(filepath.Join(stageDir(install), exeName))
+	if err != nil || st.Mode()&0o100 == 0 {
+		t.Fatalf("the staged program is missing or not executable: %v", err)
+	}
+	if err := Swap(install, t.TempDir(), "v1.1.0", "v1.2.0"); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, Exe(install)) != string(body) || read(t, filepath.Join(backupDir(install), exeName)) != "old" {
+		t.Fatal("the program was not swapped in under its own name")
+	}
+}
+
+func TestSameVersion(t *testing.T) {
+	if !SameVersion("v1.2.3", "1.2.3") || !SameVersion("v1.2.3-4-gabc", "v1.2.3-4-gabc") ||
+		SameVersion("v1.2.3-4-gabc", "v1.2.3-5-gdef") || SameVersion("v1.2.3", "v1.2.3-4-gabc") || SameVersion("", "") {
+		t.Error("SameVersion")
+	}
+}
+
 func hexSum(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
 func noVersionCheck(t *testing.T) {

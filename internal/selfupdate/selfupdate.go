@@ -1,14 +1,18 @@
-// Package selfupdate lets the Windows service replace itself with a newer release, without update.ps1.
+// Package selfupdate lets a native install (the Windows service, a systemd service or a plain binary on Linux
+// or macOS) replace itself with a newer release, started from the admin dashboard.
 //
-// The steps, all inside kinora.exe:
+// The steps, all inside the kinora program:
 //
-//  1. Prepare (server still running): download kinora-windows-amd64.zip and its .sha256, check the hash,
-//     unpack into <install>\update\stage and check the version of the new kinora.exe.
+//  1. Prepare (server still running): download the release file of this platform (Asset: the
+//     kinora-windows-amd64.zip package on Windows, the bare kinora-<os>-<arch> binary elsewhere) and its
+//     .sha256, check the hash, unpack it into <install>/update/stage and check the version of the new program.
 //  2. RequestRestart: the server shuts down gracefully (the database is closed).
-//  3. Swap: copy kinora.db* to <install>\update\backup\db, move every file the package replaces to
-//     <install>\update\backup (Windows lets a running exe be renamed, only not deleted), move the new files
-//     into place and write the marker <install>\update\pending.json. The process then exits as a failure and
-//     the service's recovery actions start the new kinora.exe.
+//  3. Swap: copy kinora.db* to <install>/update/backup/db, move every file the package replaces to
+//     <install>/update/backup (Windows lets a running exe be renamed, only not deleted; Unix lets it be
+//     replaced), move the new files into place and write the marker <install>/update/pending.json. On Windows
+//     the process then exits as a failure and the service's recovery actions start the new kinora.exe; on
+//     Linux and macOS it executes the new program in its own place (same process, so systemd or a terminal
+//     keeps it).
 //  4. Guard, at every service start: with a marker present the new version is on probation. It counts the
 //     starts; on the third start, or five minutes after the swap, it puts the old files and database back and
 //     exits, so the old version starts again. A start that does not serve within the probation time exits too.
@@ -33,20 +37,44 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 )
 
+// Asset is the release file this platform updates from, and exeName the program inside the install folder.
+// Tests change them to try the other platform's layout.
+var (
+	Asset   = AssetFor(runtime.GOOS, runtime.GOARCH)
+	exeName = exeFor(runtime.GOOS)
+)
+
+// AssetFor names the release file of a platform: a zip with ffmpeg on Windows, the bare binary elsewhere.
+func AssetFor(goos, goarch string) string {
+	if goos == "windows" {
+		return "kinora-windows-" + goarch + ".zip"
+	}
+	return "kinora-" + goos + "-" + goarch
+}
+
+func exeFor(goos string) string {
+	if goos == "windows" {
+		return "kinora.exe"
+	}
+	return "kinora"
+}
+
+// Exe is the program in the install folder: what a restart after a swap or a rollback runs.
+func Exe(install string) string { return filepath.Join(install, exeName) }
+
 const (
-	// Asset is the release file a Windows install updates from.
-	Asset = "kinora-windows-amd64.zip"
 	// ProbationTime is how long a freshly swapped version may take to start serving.
 	ProbationTime = 3 * time.Minute
 	// maxStarts: on this start of a version still on probation the old one is put back.
 	maxStarts   = 3
 	rollbackAge = 5 * time.Minute
-	maxUnpacked = 2 << 30 // the zip is ~100 MB; refuse anything absurd
+	maxUnpacked = 2 << 30 // the package is ~100 MB; refuse anything absurd
 )
 
 // ErrRestart is what the server's run loop returns when it stopped for an update.
@@ -59,17 +87,25 @@ var (
 	restart    = make(chan struct{}, 1)
 )
 
-// Enable turns self-update on for this process: the Windows service calls it with the folder of kinora.exe.
+// Enable turns self-update on for this process, with the folder of the running program.
 func Enable(install string) {
 	mu.Lock()
 	installDir = install
 	mu.Unlock()
 }
 
+// EnableExe turns self-update on for the program at exe (Linux, macOS): the folder is the install folder and the
+// file keeps its name, so a binary run as "kinora-linux-amd64" is replaced under that name.
+func EnableExe(exe string) {
+	mu.Lock()
+	installDir, exeName = filepath.Dir(exe), filepath.Base(exe)
+	mu.Unlock()
+}
+
 // Enabled reports whether this process can update itself.
 func Enabled() bool { return InstallDir() != "" }
 
-// InstallDir is the folder of kinora.exe when self-update is on.
+// InstallDir is the folder of the program when self-update is on.
 func InstallDir() string {
 	mu.Lock()
 	defer mu.Unlock()
@@ -87,14 +123,19 @@ func RequestRestart() {
 // Restart is watched by the run loop: a value arrives when an update is staged.
 func Restart() <-chan struct{} { return restart }
 
-// Log appends one line to <install>\update.log in update.ps1's format.
-func Log(install, msg string) {
-	f, err := os.OpenFile(filepath.Join(install, "update.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+// Log appends one line to <dir>/update.log in update.ps1's format (dir is the install folder, or the data
+// folder of a Docker install).
+func Log(dir, msg string) {
+	f, err := os.OpenFile(filepath.Join(dir, "update.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return
 	}
 	defer f.Close()
-	fmt.Fprintf(f, "%s  %s\r\n", time.Now().Format("2006-01-02 15:04:05"), msg)
+	eol := "\n"
+	if runtime.GOOS == "windows" {
+		eol = "\r\n"
+	}
+	fmt.Fprintf(f, "%s  %s%s", time.Now().Format("2006-01-02 15:04:05"), msg, eol)
 }
 
 func updateDir(install string) string { return filepath.Join(install, "update") }
@@ -111,25 +152,42 @@ type Release struct {
 	SumURL string
 }
 
-// CheckVersion runs the unpacked kinora.exe and checks that it is the expected release (tests replace it).
+// CheckVersion runs the unpacked program and checks that it is the expected release (tests replace it). It also
+// proves that the binary runs on this machine (architecture, C library) before anything is swapped.
 var CheckVersion = func(ctx context.Context, exe, tag string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, exe, "version").Output()
 	if err != nil {
-		return fmt.Errorf("az új kinora.exe nem indul: %w", err)
+		return fmt.Errorf("az új %s nem indul ezen a gépen: %w", filepath.Base(exe), err)
 	}
-	if semver(string(out)) != semver(tag) || semver(tag) == "" {
-		return fmt.Errorf("a csomagban lévő kinora.exe verziója váratlan: %s", strings.TrimSpace(string(out)))
+	if semver(tag) == "" || !SameVersion(string(out), tag) {
+		return fmt.Errorf("a csomagban lévő %s verziója váratlan: %s", filepath.Base(exe), strings.TrimSpace(string(out)))
 	}
 	return nil
 }
+
+// SameVersion compares two versions ("kinora v1.2.3" and "1.2.3" are the same: the last word, without the v).
+// A beta build's version is longer than x.y.z ("v1.2.3-15-gabc1234"), so two are only the same when all of it is.
+func SameVersion(a, b string) bool {
+	norm := func(s string) string {
+		f := strings.Fields(s)
+		if len(f) == 0 {
+			return ""
+		}
+		return strings.TrimPrefix(f[len(f)-1], "v")
+	}
+	return norm(a) != "" && norm(a) == norm(b)
+}
+
+// Semver is the x.y.z in s ("v1.2.3", "kinora 1.2.3"), "" when there is none (dev builds).
+func Semver(s string) string { return semver(s) }
 
 var semverRe = regexp.MustCompile(`\d+\.\d+\.\d+`)
 
 func semver(s string) string { return semverRe.FindString(s) }
 
-// Prepare downloads, checks and unpacks rel into <install>\update\stage. The running server is not touched.
+// Prepare downloads, checks and unpacks rel into <install>/update/stage. The running server is not touched.
 func Prepare(ctx context.Context, hc *http.Client, install string, rel Release) error {
 	if err := os.RemoveAll(stageDir(install)); err != nil {
 		return fmt.Errorf("a régi előkészítés nem törölhető: %w", err)
@@ -137,9 +195,9 @@ func Prepare(ctx context.Context, hc *http.Client, install string, rel Release) 
 	if err := os.MkdirAll(updateDir(install), 0o755); err != nil {
 		return err
 	}
-	zipPath := filepath.Join(updateDir(install), Asset)
-	defer os.Remove(zipPath)
-	sum, err := download(ctx, hc, rel.ZipURL, zipPath)
+	pkg := filepath.Join(updateDir(install), Asset)
+	defer os.Remove(pkg)
+	sum, err := download(ctx, hc, rel.ZipURL, pkg)
 	if err != nil {
 		return fmt.Errorf("a letöltés nem sikerült: %w", err)
 	}
@@ -150,11 +208,11 @@ func Prepare(ctx context.Context, hc *http.Client, install string, rel Release) 
 	if !strings.EqualFold(want, sum) {
 		return errors.New("SHA-256 eltérés, a frissítés megszakítva")
 	}
-	if err := unzip(zipPath, stageDir(install)); err != nil {
+	if err := unpack(pkg, stageDir(install)); err != nil {
 		os.RemoveAll(stageDir(install))
 		return fmt.Errorf("a csomag nem bontható ki: %w", err)
 	}
-	if err := CheckVersion(ctx, filepath.Join(stageDir(install), "kinora.exe"), rel.Tag); err != nil {
+	if err := CheckVersion(ctx, filepath.Join(stageDir(install), exeName), rel.Tag); err != nil {
 		os.RemoveAll(stageDir(install))
 		return err
 	}
@@ -232,6 +290,20 @@ func fetchSum(ctx context.Context, hc *http.Client, url string) (string, error) 
 	return fields[0], nil
 }
 
+// unpack puts the downloaded release file into dst: a zip is extracted, a bare binary becomes the program.
+func unpack(src, dst string) error {
+	if strings.HasSuffix(Asset, ".zip") {
+		return unzip(src, dst)
+	}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	if err := os.Chmod(src, 0o755); err != nil {
+		return err
+	}
+	return os.Rename(src, filepath.Join(dst, exeName))
+}
+
 // unzip extracts src into dst, refusing paths that would leave dst.
 func unzip(src, dst string) error {
 	r, err := zip.OpenReader(src)
@@ -263,8 +335,8 @@ func unzip(src, dst string) error {
 			return err
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dst, "kinora.exe")); err != nil {
-		return errors.New("a csomagban nincs kinora.exe")
+	if _, err := os.Stat(filepath.Join(dst, exeName)); err != nil {
+		return errors.New("a csomagban nincs " + exeName)
 	}
 	return nil
 }
@@ -288,7 +360,7 @@ func extract(f *zip.File, target string) error {
 
 // Staged reports whether Prepare left a package ready to swap in.
 func Staged(install string) bool {
-	_, err := os.Stat(filepath.Join(stageDir(install), "kinora.exe"))
+	_, err := os.Stat(filepath.Join(stageDir(install), exeName))
 	return err == nil
 }
 
@@ -467,7 +539,7 @@ func Guard(install, data, running string) (exit, probation bool) {
 		}
 		return false, false
 	}
-	if semver(running) != semver(m.To) {
+	if !SameVersion(running, m.To) {
 		// not the version that was swapped in (put back by hand, or reinstalled): no probation
 		os.Remove(markerPath(install))
 		return false, false

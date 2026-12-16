@@ -25,4 +25,7 @@ services:
     # Intel/AMD hardveres gyorsítás:
     # devices: ["/dev/dri:/dev/dri"]
     # group_add: ["video", "render"]
+    # Frissítés az adminfelületről („Frissítés most”): vedd ki a kommentből a socketet a volumes alatt. Ezzel a konténer
+    # kezelheti a Dockert (root szintű jog a gépen). A csatornát (Stabil/Béta) az irányítópulton választod.
+    #   - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped

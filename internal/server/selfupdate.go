@@ -1,9 +1,15 @@
 package server
 
-// One-click update from the admin dashboard on a native Windows install. The server updates itself (see
-// internal/selfupdate): it downloads and checks the release while it keeps serving, then stops, swaps the
-// files and is started again by the service manager. The dashboard waits for the new version to answer.
-// update.ps1 stays for the nightly scheduled task and for updating by hand; both write update.log.
+// One-click update from the admin dashboard.
+//
+//   - Native install (Windows service, systemd service or a plain binary on Linux and macOS): the server updates
+//     itself (see internal/selfupdate): it downloads and checks the release while it keeps serving, then stops,
+//     swaps the files and starts again (service manager on Windows, exec in place elsewhere).
+//   - Docker with the socket mounted: the release's image is pulled and a helper container recreates this one
+//     from it (see internal/dockerupdate).
+//
+// The dashboard waits for the new version to answer. update.ps1 stays for the nightly scheduled task on Windows
+// and for updating by hand; everything writes update.log.
 
 import (
 	"bufio"
@@ -14,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ScotyLucas/kinora/internal/dockerupdate"
 	"github.com/ScotyLucas/kinora/internal/selfupdate"
 )
 
@@ -67,22 +74,33 @@ func sameRun(a, b string) bool {
 	return err1 == nil && err2 == nil && tb.Sub(ta) < 5*time.Minute
 }
 
+// logDir is where this install's update.log is, "" when the dashboard cannot update it.
+func (rc *releaseChecker) logDir() (dir string, docker bool) {
+	if install := selfupdate.InstallDir(); install != "" {
+		return install, false
+	}
+	if rc.dataDir != "" && dockerupdate.Enabled() {
+		return rc.dataDir, true
+	}
+	return "", false
+}
+
 // withApply fills in what the dashboard needs for the "update now" button.
 func (rc *releaseChecker) withApply(info releaseInfo) releaseInfo {
-	install := selfupdate.InstallDir()
-	if install == "" {
+	dir, _ := rc.logDir()
+	if dir == "" {
 		return info
 	}
 	info.CanApply = true
 	info.Applying = !rc.applied.IsZero() && time.Since(rc.applied) < applyWindow
-	info.LastRun = lastUpdateRun(install)
+	info.LastRun = lastUpdateRun(dir)
 	return info
 }
 
 // Apply starts the self-update in the background. It returns a short reason when it cannot.
 func (rc *releaseChecker) Apply() (ok bool, reason string) {
-	install := selfupdate.InstallDir()
-	if install == "" {
+	dir, docker := rc.logDir()
+	if dir == "" {
 		return false, "ez a telepítés nem frissíthető innen"
 	}
 	rc.mu.Lock()
@@ -93,14 +111,37 @@ func (rc *releaseChecker) Apply() (ok bool, reason string) {
 	if !withAvailable(rc.info).Available {
 		return false, "nincs újabb kiadás"
 	}
+	if docker {
+		to, image := rc.info.Latest, rc.info.Latest // a release has an image of its own tag
+		if rc.channel == channelBeta {
+			image = betaTag // the main branch's rolling image
+		}
+		rc.applied = time.Now()
+		selfupdate.Log(dir, "Frissítés: kinora "+Version+" → "+to)
+		go rc.dockerPull(dir, to, image)
+		return true, ""
+	}
 	if rc.zipURL == "" || rc.sumURL == "" {
-		return false, "a(z) " + rc.info.Latest + " kiadásban nincs Windows-csomag"
+		return false, "a(z) " + rc.info.Latest + " kiadásban nincs csomag ehhez a rendszerhez (" + selfupdate.Asset + ")"
 	}
 	rel := selfupdate.Release{Tag: rc.info.Latest, ZipURL: rc.zipURL, SumURL: rc.sumURL}
 	rc.applied = time.Now()
-	selfupdate.Log(install, "Frissítés: kinora "+Version+" → "+rel.Tag)
-	go rc.prepare(install, rel)
+	selfupdate.Log(dir, "Frissítés: kinora "+Version+" → "+rel.Tag)
+	go rc.prepare(dir, rel)
 	return true, ""
+}
+
+// dockerPull pulls the release's image and starts the helper container that recreates this one; a failure goes
+// to update.log and frees the button again.
+func (rc *releaseChecker) dockerPull(data, to, image string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	if err := dockerupdate.Start(ctx, Version, to, image, data); err != nil {
+		selfupdate.Log(data, "HIBA: "+err.Error())
+		rc.mu.Lock()
+		rc.applied = time.Time{}
+		rc.mu.Unlock()
+	}
 }
 
 // prepare downloads and stages rel, then asks the process to restart into it. A failure goes to update.log,
