@@ -61,6 +61,7 @@ struct RequestsView: View {
         }
         .sheet(item: $selected) { it in
             DiscoverDetailSheet(item: it, open: { lib in selected = nil; open(lib) }, changed: { Task { await load() } })
+                .environment(model).environment(\.locale, Language.shared.locale)
         }
         .confirmationDialog(L("Visszavonod a kérést?"), isPresented: Binding(get: { cancelling != nil }, set: { if !$0 { cancelling = nil } }),
                             titleVisibility: .visible, presenting: cancelling) { r in

@@ -55,27 +55,36 @@ struct DiscoverDetailSheet: View {
         NavigationStack {
             ScrollView {
                 if let detail {
-                    content(detail)
-                        .frame(maxWidth: 640, alignment: .leading)
-                        .padding(20)
-                        .frame(maxWidth: .infinity)
+                    VStack(spacing: 0) {
+                        if Platform.isMac { hero(detail) }
+                        content(detail)
+                            .frame(maxWidth: Platform.isMac ? 700 : 640, alignment: .leading)
+                            .padding(.horizontal, Platform.isMac ? 40 : 20)
+                            .padding(.vertical, 20)
+                            .frame(maxWidth: .infinity)
+                    }
                 } else {
                     LoadingState(error: error) { Task { await load() } }
                 }
             }
             .kinoraScreen()
-            .navigationTitle(item.title)
+            // The Mac's hero runs up under the bar.
+            .toolbarBackground(Platform.isMac ? .hidden : .automatic, for: .navigationBar)
+            .navigationTitle(Platform.isMac ? "" : item.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(L("Bezárás")) { dismiss() } }
             }
-            .safeAreaInset(edge: .bottom) { if let detail { actions(detail) } }
+            // On the Mac the actions sit in the hero, under the title.
+            .safeAreaInset(edge: .bottom) { if let detail, !Platform.isMac { actions(detail) } }
             .confirmationDialog(L("Visszavonod a kérést?"), isPresented: $confirmCancel, titleVisibility: .visible) {
                 Button(L("Visszavonás"), role: .destructive) { Task { await cancel() } }
             }
         }
         .presentationDetents([.large])
         .presentationBackground(Theme.black)
+        // On the Mac a sheet is a small window by default: give it room for the whole page.
+        .macSheet(width: 780, height: 760)
         .task { if detail == nil { await load() } }
         .task { await loadScores() }
         .task { trailer = try? await model.api { [id = item.id, series = item.isSeries] in try await $0.discoverTrailer(id, series: series) } }
@@ -85,22 +94,12 @@ struct DiscoverDetailSheet: View {
     // MARK: - content
 
     @ViewBuilder private func content(_ d: Detail) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top, spacing: 16) {
-                RemotePoster(url: d.poster, title: d.title)
-                    .frame(width: 120)
-                    .clipShape(.rect(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(d.title).font(Theme.display(28)).foregroundStyle(Theme.plasterBright)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let o = d.originalTitle, !o.isEmpty, o != d.title {
-                        Text(o).font(.subheadline).foregroundStyle(Theme.muted)
-                    }
-                    let facts = facts(d)
-                    if !facts.isEmpty {
-                        Text(facts).font(.subheadline).foregroundStyle(Theme.plaster)
-                    }
-                }
+        VStack(alignment: .leading, spacing: Platform.isMac ? 26 : 18) {
+            if !Platform.isMac { header(d) }
+
+            if Platform.isMac, let o = d.overview, !o.isEmpty {
+                Text(o).font(.body).foregroundStyle(Theme.plaster).lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let s = scores, !s.ratings.isEmpty {
@@ -113,19 +112,9 @@ struct DiscoverDetailSheet: View {
 
             status(d)
 
-            if let trailer {
-                Button { playingTrailer = trailer } label: {
-                    Label(L("Előzetes"), systemImage: "play.rectangle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14).padding(.vertical, 9)
-                        .background(Theme.raised, in: .capsule)
-                        .overlay { Capsule().strokeBorder(Theme.rule) }
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.plasterBright)
-            }
+            if !Platform.isMac { trailerButton }
 
-            if let o = d.overview, !o.isEmpty {
+            if !Platform.isMac, let o = d.overview, !o.isEmpty {
                 Text(o).font(.body).foregroundStyle(Theme.plaster).fixedSize(horizontal: false, vertical: true)
             }
 
@@ -145,6 +134,90 @@ struct DiscoverDetailSheet: View {
                 WatchBlock(watch: w, filterBy: filterBy.map { f in { p in dismiss(); f(p) } })
             }
         }
+    }
+
+    /// The Mac's header: the poster blurred behind it, the poster, the title, and what can be done with it.
+    @ViewBuilder private func hero(_ d: Detail) -> some View {
+        HStack(alignment: .bottom, spacing: 28) {
+            RemotePoster(url: d.poster, title: d.title)
+                .frame(width: 180)
+                .clipShape(.rect(cornerRadius: 10))
+                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.08)) }
+                .shadow(color: .black.opacity(0.55), radius: 20, y: 10)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(d.title).font(Theme.display(36)).foregroundStyle(Theme.plasterBright)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let o = d.originalTitle, !o.isEmpty, o != d.title {
+                    Text(o).font(.subheadline).foregroundStyle(Theme.muted)
+                }
+                let facts = facts(d)
+                if !facts.isEmpty {
+                    Text(facts).font(.subheadline).foregroundStyle(Theme.plaster)
+                }
+                HStack(spacing: 10) {
+                    actionButton(d).frame(width: 190)
+                    trailerButton
+                }
+                .padding(.top, 10)
+                ErrorText(message: actionError)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: 700, alignment: .leading)
+        .padding(.horizontal, 40)
+        .padding(.top, 24)
+        .padding(.bottom, 28)
+        .frame(maxWidth: .infinity)
+        .background {
+            GeometryReader { g in
+                RemotePoster(url: d.poster, title: "")
+                    .frame(width: g.size.width, height: g.size.height)
+                    .scaleEffect(1.4)
+                    .blur(radius: 50)
+                    .opacity(0.55)
+                    .clipped()
+            }
+            .overlay {
+                LinearGradient(colors: [Theme.black.opacity(0.2), Theme.black.opacity(0.6), Theme.black],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .ignoresSafeArea(edges: .top)
+        }
+    }
+
+    @ViewBuilder private var trailerButton: some View {
+        if let trailer {
+            Button { playingTrailer = trailer } label: {
+                Label(L("Előzetes"), systemImage: "play.rectangle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(Theme.raised.opacity(Platform.isMac ? 0.7 : 1), in: .capsule)
+                    .overlay { Capsule().strokeBorder(Theme.rule) }
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.plasterBright)
+        }
+    }
+
+    /// The phone and iPad header: poster and title side by side.
+    @ViewBuilder private func header(_ d: Detail) -> some View {
+            HStack(alignment: .top, spacing: 16) {
+                RemotePoster(url: d.poster, title: d.title)
+                    .frame(width: Platform.isMac ? 170 : 120)
+                    .clipShape(.rect(cornerRadius: 8))
+                    .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(d.title).font(Theme.display(Platform.isMac ? 34 : 28)).foregroundStyle(Theme.plasterBright)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let o = d.originalTitle, !o.isEmpty, o != d.title {
+                        Text(o).font(.subheadline).foregroundStyle(Theme.muted)
+                    }
+                    let facts = facts(d)
+                    if !facts.isEmpty {
+                        Text(facts).font(.subheadline).foregroundStyle(Theme.plaster)
+                    }
+                }
+            }
     }
 
     /// The facts line, with TMDB's star while no ratings strip stands in for it.
@@ -250,8 +323,23 @@ struct DiscoverDetailSheet: View {
     // MARK: - actions
 
     @ViewBuilder private func actions(_ d: Detail) -> some View {
-        VStack(spacing: 8) {
+        VStack(alignment: Platform.isMac ? .trailing : .center, spacing: 8) {
             ErrorText(message: actionError)
+            Group { actionButton(d) }
+                // On the Mac a window-wide amber bar is too loud: a button of its own size, at the right.
+                .frame(maxWidth: Platform.isMac ? 240 : .infinity)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, Platform.isMac ? 14 : 10)
+        .padding(.bottom, Platform.isMac ? 14 : 8)
+        .frame(maxWidth: Platform.isMac ? .infinity : 680, alignment: .trailing)
+        .frame(maxWidth: .infinity)
+        .background(Theme.black.opacity(0.96))
+        .overlay(alignment: .top) { if Platform.isMac { Rectangle().fill(Theme.rule).frame(height: 1) } }
+    }
+
+    @ViewBuilder private func actionButton(_ d: Detail) -> some View {
+        Group {
             if let id = d.itemId {
                 Button {
                     var it = Item(id: id, kind: item.isSeries ? .series : .movie, title: d.title)
@@ -278,12 +366,6 @@ struct DiscoverDetailSheet: View {
                 .disabled(busy || !canSend)
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-        .frame(maxWidth: 680)
-        .frame(maxWidth: .infinity)
-        .background(Theme.black.opacity(0.96))
     }
 
     private var canSend: Bool {
