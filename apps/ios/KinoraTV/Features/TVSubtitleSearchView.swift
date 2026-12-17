@@ -46,7 +46,7 @@ struct TVSubtitleSearchView: View {
         .background(Theme.panel.ignoresSafeArea())
         .task { await search() }
         .alert(L("Felirat"), isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-            Button("OK", role: .cancel) {}
+            Button(L("Rendben"), role: .cancel) {}
         } message: {
             Text(notice ?? "")
         }

@@ -2315,7 +2315,15 @@
    "Válassz jelenetet, utána beállíthatod, hogy csak sötétben fusson.": "Pick a scene, then you can set it to run only when it's dark.",
    "csak sötétben": "only when dark",
    "csak világosban": "only when light",
-   "A Kinora nem férhet hozzá az Otthonhoz. Engedélyezd a Beállítások → Adatvédelem → HomeKit menüben.": "Kinora can't access Home. Allow it in Settings → Privacy → HomeKit."
+   "A Kinora nem férhet hozzá az Otthonhoz. Engedélyezd a Beállítások → Adatvédelem → HomeKit menüben.": "Kinora can't access Home. Allow it in Settings → Privacy → HomeKit.",
+   "Mit keresel?": "What are you looking for?",
+   "Filmek, sorozatok és részek címére kereshetsz. Írj be legalább két betűt.": "Search the titles of films, series and episodes. Type at least two letters.",
+   "Próbáld rövidebben, vagy a cím egy másik szavával.": "Try something shorter, or another word from the title.",
+   "Elfelejted: {0}?": "Forget {0}?",
+   "A szerver és az ezen az Apple TV-n hozzá mentett bejelentkezések törlődnek. Később a címével újra hozzáadhatod.": "The server and the sign-ins saved for it on this Apple TV are removed. You can add it again later with its address.",
+   "Egy mentett fiók elfelejtéséhez tartsd lenyomva a gombját.": "To forget a saved account, press and hold its button.",
+   "A fiók kijelentkezik erről az Apple TV-ről; legközelebb jelszóval vagy kóddal léphetsz be.": "The account is signed out of this Apple TV; next time, sign in with a password or a code.",
+   "Party · {0}": "Party · {0}"
   },
   "srv": {
    "a kezdő beállítás csak a helyi hálózatról végezhető el (vagy KINORA_ALLOW_REMOTE_SETUP=1 beállítással)": "initial setup is only possible from the local network (or with KINORA_ALLOW_REMOTE_SETUP=1)",

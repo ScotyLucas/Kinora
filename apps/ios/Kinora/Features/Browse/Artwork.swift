@@ -317,7 +317,7 @@ enum Format {
         if let y = item.year { parts.append(String(y)) }
         if item.kind == .movie || item.kind == .episode, let r = runtime(item.runtimeSec) { parts.append(r) }
         if let c = item.contentRating, !c.isEmpty { parts.append(c) }
-        if rating, let r = item.communityRating, r > 0 { parts.append("★ " + r.formatted(.number.precision(.fractionLength(1)))) }
+        if rating, let r = item.communityRating, r > 0 { parts.append("★ " + r.formatted(.number.precision(.fractionLength(1)).locale(Language.shared.locale))) }
         if let w = item.width, let h = item.height { parts.append(resolution(w, h)) }
         return parts.joined(separator: " · ")
     }
@@ -342,7 +342,13 @@ struct LoadingState: View {
             if let error {
                 Image(systemName: "wifi.exclamationmark").font(.largeTitle).foregroundStyle(Theme.muted)
                 Text(error).multilineTextAlignment(.center).foregroundStyle(Theme.plaster)
+                #if os(tvOS)
+                Button(action: retry) { Label(L("Újra"), systemImage: "arrow.clockwise") }
+                    .buttonStyle(TVPillStyle())
+                    .padding(.top, 10)
+                #else
                 Button(L("Újra"), action: retry).buttonStyle(.bordered)
+                #endif
             } else {
                 ProgressView().controlSize(.large)
             }

@@ -390,7 +390,7 @@ private struct TVMenuRow: View, Equatable {
                     Button(L("Kilépés a watch partyból"), systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                         player.close()
                     }
-                } label: { Label("Party · \(party.code)", systemImage: "person.2.fill") }
+                } label: { Label(L("Party · {0}", party.code), systemImage: "person.2.fill") }
                 .focused(focus, equals: .party)
                 .alert(L("Üzenet a partynak"), isPresented: $composing) {
                     TextField(L("Üzenet"), text: $message)

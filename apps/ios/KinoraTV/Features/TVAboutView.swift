@@ -12,7 +12,8 @@ struct TVInfoTileLabel: View {
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(focused ? Theme.amberInk.opacity(0.75) : Theme.muted)
             ForEach(tile.lines, id: \.self) { line in
-                Text(line).font(.headline).lineLimit(1)
+                // a single fact may take two lines; two facts get one each, shrunk a little rather than cut
+                Text(line).font(.headline).lineLimit(tile.lines.count == 1 ? 2 : 1).minimumScaleFactor(0.75)
             }
             Spacer(minLength: 0)
         }
@@ -40,7 +41,7 @@ struct TVAboutView: View {
                         .joined(separator: " · "))
                         .font(.callout).foregroundStyle(Theme.plaster)
                     if let g = item.genres, !g.isEmpty {
-                        Text(g.joined(separator: " · ")).font(.callout).foregroundStyle(Theme.muted)
+                        Text(g.joined(separator: " · ")).font(.callout).foregroundStyle(Theme.plaster)
                     }
                     if let o = item.overview, !o.isEmpty {
                         // Long overviews shrink to fit rather than run off the screen.

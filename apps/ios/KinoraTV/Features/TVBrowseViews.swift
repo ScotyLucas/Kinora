@@ -25,7 +25,7 @@ struct TVMainView: View {
         .id(model.me?.profile?.id)
         .alert(L("Watch party"), isPresented: Binding(get: { model.partyError != nil && !model.playerVisible },
                                                    set: { if !$0 { model.partyError = nil } })) {
-            Button("OK", role: .cancel) {}
+            Button(L("Rendben"), role: .cancel) {}
         } message: {
             Text(model.partyError ?? "")
         }
@@ -53,6 +53,8 @@ struct TVItemCard: View {
     var width: CGFloat = 250
     /// Movies and episodes start playing instead of opening their page.
     var playsDirectly = false
+    /// An episode card leads with its series (rows that mix series); on the series' own page the episode's title leads.
+    var seriesFirst = true
 
     var body: some View {
         Group {
@@ -81,7 +83,7 @@ struct TVItemCard: View {
             TVArtwork(item: item, kind: landscape ? (item.kind == .episode ? .thumb : .backdrop) : .poster,
                       ratio: landscape ? 16 / 9 : 2 / 3)
             // the programme card already prints the title and the year
-            if landscape || !item.showsProgrammeCard { TVCardCaption(item: item, landscape: landscape) }
+            if landscape || !item.showsProgrammeCard { TVCardCaption(item: item, landscape: landscape, seriesFirst: seriesFirst) }
         }
         .frame(width: width)
         .accessibilityElement(children: .ignore)
@@ -93,10 +95,13 @@ private struct TVCardCaption: View {
     @Environment(\.tvCardFocused) private var focused
     var item: Item
     var landscape: Bool
+    var seriesFirst: Bool
+
+    private var episodeCard: Bool { landscape && item.kind == .episode }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(landscape && item.kind == .episode ? (item.seriesTitle ?? item.title) : item.title)
+            Text(episodeCard && seriesFirst ? (item.seriesTitle ?? item.title) : item.title)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(focused ? Theme.plasterBright : Theme.plaster)
             Text(caption)
@@ -107,8 +112,8 @@ private struct TVCardCaption: View {
 
     /// As on the phone: a started title says how much is left ("2012 · még 48 perc"), not only its year.
     private var caption: String {
-        let base = landscape && item.kind == .episode
-            ? [item.episodeLabel, item.title].compactMap { $0 }.joined(separator: " · ")
+        let base = episodeCard
+            ? [item.episodeLabel, seriesFirst ? item.title : nil].compactMap { $0 }.joined(separator: " · ")
             : Format.subtitle(item)
         guard landscape, item.progress != nil, let len = item.runtimeSec,
               let left = Format.runtime(len - (item.userData?.position ?? 0)) else { return base }
@@ -123,6 +128,7 @@ struct TVShelf: View {
     var items: [Item]
     var landscape = false
     var playsDirectly = false
+    var seriesFirst = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -131,7 +137,8 @@ struct TVShelf: View {
                 LazyHStack(alignment: .top, spacing: 44) {
                     ForEach(items) { item in
                         TVItemCard(item: item, landscape: landscape, width: landscape ? 420 : 250,
-                                   playsDirectly: playsDirectly && (item.kind == .movie || item.kind == .episode))
+                                   playsDirectly: playsDirectly && (item.kind == .movie || item.kind == .episode),
+                                   seriesFirst: seriesFirst)
                     }
                 }
                 .padding(.horizontal, 80)
@@ -149,11 +156,17 @@ struct TVBackdrop: View {
     var body: some View {
         ArtworkView(item: item, kind: .backdrop)
             .overlay {
-                LinearGradient(colors: [Theme.black.opacity(0.2), Theme.black.opacity(0.85), Theme.black],
+                LinearGradient(stops: [.init(color: Theme.black.opacity(0.35), location: 0),
+                                       .init(color: Theme.black.opacity(0.85), location: 0.55),
+                                       .init(color: Theme.black, location: 1)],
                                startPoint: .top, endPoint: .bottom)
             }
             .overlay {
-                LinearGradient(colors: [Theme.black.opacity(0.9), .clear], startPoint: .leading, endPoint: .trailing)
+                // the title, genres and overview sit in the left half: keep that half dark on a bright picture
+                LinearGradient(stops: [.init(color: Theme.black.opacity(0.95), location: 0),
+                                       .init(color: Theme.black.opacity(0.8), location: 0.45),
+                                       .init(color: .clear, location: 0.9)],
+                               startPoint: .leading, endPoint: .trailing)
             }
             .ignoresSafeArea()
     }
@@ -211,6 +224,10 @@ private struct TVHero: View {
     @State private var bleed: CGPoint?
     /// A series' next episode (as on its title page), so Play starts it right from the hero.
     @State private var next: Item?
+    /// Coming into the hero (Down from the tab bar, Up from a row) lands on Play, not on whichever
+    /// button sits nearer: tvOS moves by geometry, and Details is closer to the middle of the screen.
+    @FocusState private var focused: HeroButton?
+    private enum HeroButton { case play, details }
 
     /// What Play starts: the film or episode itself, or the series' next episode once it is known.
     private var playTarget: Item? {
@@ -242,9 +259,14 @@ private struct TVHero: View {
                             Label(t.progress != nil ? L("Folytatás") : L("Lejátszás"), systemImage: "play.fill")
                         }
                         .buttonStyle(TVPillStyle(prominent: true))
+                        .focused($focused, equals: .play)
                     }
                     NavigationLink(value: item) { Label(L("Részletek"), systemImage: "info.circle") }
                         .buttonStyle(TVPillStyle())
+                        .focused($focused, equals: .details)
+                }
+                .onChange(of: focused) { old, new in
+                    if old == nil, new == .details, playTarget != nil { focused = .play }
                 }
                 .padding(.top, 10)
             }
@@ -367,7 +389,7 @@ struct TVDetailView: View {
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.callout).foregroundStyle(Theme.plaster)
             if let g = current.genres, !g.isEmpty {
-                Text(g.prefix(4).joined(separator: " · ")).font(.callout).foregroundStyle(Theme.muted)
+                Text(g.prefix(4).joined(separator: " · ")).font(.callout).foregroundStyle(Theme.plaster)
             }
             if let o = current.overview, !o.isEmpty {
                 // Focusable, so a long overview can be opened in full (Up from the buttons).
@@ -527,7 +549,7 @@ struct TVDetailView: View {
             if list.isEmpty {
                 Text(L("Ebben az évadban nincs rész.")).foregroundStyle(Theme.muted).padding(.horizontal, 80)
             } else {
-                TVShelf(title: L("Részek"), items: list, landscape: true, playsDirectly: true)
+                TVShelf(title: L("Részek"), items: list, landscape: true, playsDirectly: true, seriesFirst: false)
             }
         } else if let episodesError {
             HStack(spacing: 30) {
@@ -617,6 +639,7 @@ struct TVLibrariesTab: View {
                         NavigationLink(value: lib) {
                             VStack(alignment: .leading, spacing: 10) {
                                 TVRowIcon(systemName: icon(lib.kind)).font(.system(size: 56))
+                                    .frame(height: 72, alignment: .bottomLeading)
                                 Text(lib.name).font(.title3.weight(.semibold))
                                 if let n = lib.count { Text(L("{0} cím", n)).font(.callout).opacity(0.75) }
                             }
@@ -661,16 +684,20 @@ struct TVLibraryGrid: View {
     @State private var loaded = false
     @State private var loadingMore = false
     @State private var error: String?
+    /// A later page or a new sort that did not load: the titles already shown stay, with this and a retry.
+    @State private var pageError: String?
+    /// The sort the shown titles are in; differs from `sort` while a new sort loads or after it failed.
+    @State private var shownSort: ItemSort?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
+            VStack(alignment: .leading, spacing: 50) {
                 HStack(spacing: 20) {
                     Text(library.name).font(Theme.display(64)).lineLimit(1).minimumScaleFactor(0.6)
                     Spacer(minLength: 40)
                     ForEach(ItemSort.allCases) { s in
                         Button(s.label) { sort = s }
-                            .buttonStyle(TVPillStyle(selected: s == sort))
+                            .buttonStyle(TVPillStyle(selected: s == (shownSort ?? sort)))
                     }
                 }
                 .focusSection()
@@ -682,6 +709,16 @@ struct TVLibraryGrid: View {
                         }
                     }
                     if loadingMore { ProgressView().frame(maxWidth: .infinity) }
+                    if let pageError {
+                        HStack(spacing: 30) {
+                            TVErrorText(message: pageError)
+                            Button {
+                                Task { if shownSort != sort { await load() } else { await more() } }
+                            } label: { Label(L("Újra"), systemImage: "arrow.clockwise") }
+                                .buttonStyle(TVPillStyle())
+                        }
+                        .focusSection()
+                    }
                     if items.isEmpty {
                         ContentUnavailableView(L("Üres könyvtár"), systemImage: "film.stack").padding(.top, 80)
                     }
@@ -702,6 +739,7 @@ struct TVLibraryGrid: View {
     /// came back to, deep in a long library, and leave the focus nowhere.
     private func load(keepPages: Bool = false) async {
         error = nil
+        pageError = nil
         do {
             let page = try await model.api { [library, sort] in try await $0.items(library: library.id, sort: sort) }
             if keepPages, items.count > page.items.count {
@@ -712,20 +750,27 @@ struct TVLibraryGrid: View {
             }
             total = page.total
             loaded = true
+            shownSort = sort
         } catch is CancellationError {
         } catch {
-            if !loaded { self.error = error.localizedDescription }
+            if !loaded { self.error = error.localizedDescription } else if !keepPages { pageError = error.localizedDescription }
         }
     }
 
     private func more() async {
-        guard !loadingMore, items.count < total else { return }
+        guard !loadingMore, items.count < total, shownSort == sort else { return }
         loadingMore = true
+        pageError = nil
         defer { loadingMore = false }
         let offset = items.count
-        if let page = try? await model.api({ [library, sort] in try await $0.items(library: library.id, sort: sort, offset: offset) }) {
-            items += page.items.filter { n in !items.contains { $0.id == n.id } }
+        do {
+            let page = try await model.api { [library, sort] in try await $0.items(library: library.id, sort: sort, offset: offset) }
+            let have = Set(items.map(\.id))
+            items += page.items.filter { !have.contains($0.id) }
             total = page.total
+        } catch is CancellationError {
+        } catch {
+            pageError = error.localizedDescription
         }
     }
 }
@@ -744,11 +789,19 @@ struct TVSearchTab: View {
             if let error, results.isEmpty {
                 LoadingState(error: error) { Task { await search() } }
             } else if results.isEmpty {
-                Text(query.trimmingCharacters(in: .whitespaces).count < 2
-                     ? L("Írj be legalább két betűt.") : (searching ? L("Keresés…") : L("Nincs találat.")))
-                    .foregroundStyle(Theme.muted)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 60)
+                Group {
+                    if query.trimmingCharacters(in: .whitespaces).count < 2 {
+                        ContentUnavailableView(L("Mit keresel?"), systemImage: "magnifyingglass",
+                                               description: Text(L("Filmek, sorozatok és részek címére kereshetsz. Írj be legalább két betűt.")))
+                    } else if searching {
+                        ProgressView().controlSize(.large)
+                    } else {
+                        ContentUnavailableView(L("Nincs találat."), systemImage: "magnifyingglass",
+                                               description: Text(L("Próbáld rövidebben, vagy a cím egy másik szavával.")))
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 60)
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(250), spacing: 44), count: 6), alignment: .leading, spacing: 60) {
                     ForEach(results) { TVItemCard(item: $0) }
@@ -789,6 +842,9 @@ struct TVSettingsTab: View {
     @State private var confirmLogout = false
     @State private var joining = false
     @State private var partyCode = ""
+    @FocusState private var focusedLanguage: String?
+    /// A new language rebuilds every screen; the focus goes back to the language just picked, not to the tab bar.
+    private static var refocus: (code: String, at: Date)?
 
     var body: some View {
         ScrollView {
@@ -859,6 +915,14 @@ struct TVSettingsTab: View {
                     }
                     .scrollClipDisabled()
                     .focusSection()
+                    .onAppear {
+                        guard let r = Self.refocus, Date().timeIntervalSince(r.at) < 60 else { return }
+                        Self.refocus = nil
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(150))
+                            focusedLanguage = r.code
+                        }
+                    }
                     Text(L("A nyelveket a szerver adja: ha az adminisztrátor a webes felületen új nyelvet ad hozzá, itt is megjelenik. A letöltött nyelvek ezen az eszközön maradnak, a szerver nélkül is."))
                         .font(.caption).foregroundStyle(Theme.muted)
                 }
@@ -894,13 +958,17 @@ struct TVSettingsTab: View {
     }
 
     private func languageButton(_ title: String, code: String) -> some View {
-        Button { model.languageChoice = code } label: {
+        Button {
+            Self.refocus = (code, Date())
+            model.languageChoice = code
+        } label: {
             HStack(spacing: 12) {
                 Text(title)
                 if model.languageLoading && model.languageChoice == code && Language.shared.code != code { ProgressView() }
             }
         }
         .buttonStyle(TVPillStyle(selected: model.languageChoice == code))
+        .focused($focusedLanguage, equals: code)
     }
 
     private func sizeLabel(_ s: SubtitleStyle.Size) -> String {

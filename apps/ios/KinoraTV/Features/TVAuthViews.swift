@@ -45,6 +45,7 @@ struct TVServersView: View {
     @State private var scanning = false
     @State private var busy = false
     @State private var error: String?
+    @State private var forgetting: SavedServer?
 
     var body: some View {
         TVAuthPage(title: L("Válassz szervert")) {
@@ -62,7 +63,7 @@ struct TVServersView: View {
                             }
                             .buttonStyle(TVRowStyle())
                             .contextMenu {
-                                Button(L("Elfelejtés"), systemImage: "trash", role: .destructive) { model.forget(s) }
+                                Button(L("Elfelejtés"), systemImage: "trash", role: .destructive) { forgetting = s }
                             }
                         }
                         Text(L("Egy mentett szerver elfelejtéséhez tartsd lenyomva a sorát."))
@@ -104,6 +105,14 @@ struct TVServersView: View {
         }
         .task { scan() }
         .onDisappear { model.notice = nil }
+        .alert(L("Elfelejted: {0}?", forgetting?.name ?? ""),
+               isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
+               presenting: forgetting) { s in
+            Button(L("Elfelejtés"), role: .destructive) { model.forget(s) }
+            Button(L("Mégse"), role: .cancel) {}
+        } message: { _ in
+            Text(L("A szerver és az ezen az Apple TV-n hozzá mentett bejelentkezések törlődnek. Később a címével újra hozzáadhatod."))
+        }
     }
 
     private func row(_ title: String, _ subtitle: String, icon: String) -> some View {
@@ -306,9 +315,11 @@ struct TVQuickConnectView: View {
 /// without a password.
 struct TVParkedAccounts: View {
     @Environment(AppModel.self) private var model
+    @State private var forgetting: SavedAccount?
 
     var body: some View {
         if !model.accounts.isEmpty {
+            VStack(spacing: 16) {
             TVButtonRow {
                 ForEach(model.accounts) { a in
                     Button { Task { await model.switchAccount(to: a) } } label: {
@@ -318,11 +329,22 @@ struct TVParkedAccounts: View {
                     .accessibilityLabel(L("Fiókváltás"))
                     .accessibilityValue(a.username)
                     .contextMenu {
-                        Button(L("Elfelejtés"), role: .destructive) { Task { await model.forgetAccount(a) } }
+                        Button(L("Elfelejtés"), systemImage: "trash", role: .destructive) { forgetting = a }
                     }
                 }
             }
             .focusSection()
+            Text(L("Egy mentett fiók elfelejtéséhez tartsd lenyomva a gombját."))
+                .font(.callout).foregroundStyle(Theme.muted)
+            }
+            .alert(L("Elfelejted: {0}?", forgetting?.username ?? ""),
+                   isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
+                   presenting: forgetting) { a in
+                Button(L("Elfelejtés"), role: .destructive) { Task { await model.forgetAccount(a) } }
+                Button(L("Mégse"), role: .cancel) {}
+            } message: { _ in
+                Text(L("A fiók kijelentkezik erről az Apple TV-ről; legközelebb jelszóval vagy kóddal léphetsz be."))
+            }
         }
     }
 }
@@ -334,6 +356,7 @@ struct TVProfilesView: View {
     @State private var pinFor: Profile?
     @State private var adding = false
     @State private var error: String?
+    @State private var loadError: String?
     @State private var busy = false
 
     var body: some View {
@@ -350,7 +373,8 @@ struct TVProfilesView: View {
                     .scrollClipDisabled()
                 }
             } else {
-                ProgressView()
+                LoadingState(error: loadError) { Task { await loadProfiles() } }
+                    .frame(maxWidth: 900)
             }
             TVErrorText(message: error)
             TVParkedAccounts()
@@ -364,9 +388,17 @@ struct TVProfilesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task { if model.me == nil { try? await model.guarded { try await model.loadMe() } } }
+        .task { if model.me == nil { await loadProfiles() } }
         .sheet(item: $pinFor) { TVPinSheet(profile: $0) }
         .sheet(isPresented: $adding) { TVAddProfileSheet() }
+    }
+
+    private func loadProfiles() async {
+        loadError = nil
+        do { try await model.guarded { try await model.loadMe() } }
+        catch is CancellationError {}
+        catch KinoraError.unauthorized {} // back to sign in
+        catch { loadError = error.localizedDescription }
     }
 
     private func profileRow(_ profiles: [Profile]) -> some View {

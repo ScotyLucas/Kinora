@@ -147,10 +147,13 @@ final class AppModel {
 
     private func syncLanguages(_ c: KinoraClient) async {
         let before = Language.shared.code
+        // On the very first start the screens were drawn with the few texts built into the app;
+        // the full pack of the same language must redraw them too (the tab bar kept the Hungarian keys).
+        let hadPack = Language.shared.available.contains { $0.code == before }
         let changed = await Language.shared.sync(c)
         languages = Language.shared.known
         // a new version of the language in use applies quietly; a different language rebuilds the screens
-        if Language.shared.code != before { languageChanged() } else if changed { reloadWidgets() }
+        if Language.shared.code != before || (changed && !hadPack) { languageChanged() } else if changed { reloadWidgets() }
     }
 
     private func languageChanged() {
