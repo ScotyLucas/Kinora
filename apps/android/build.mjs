@@ -33,7 +33,7 @@ if (local) {
   run(isWin ? 'gradlew.bat' : './gradlew', [task, '--no-daemon'], { cwd: join(here, 'android'), env });
 } else {
   if (!has('docker')) throw new Error('Neither a local JDK + Android SDK (JAVA_HOME, ANDROID_HOME) nor Docker was found.');
-  const img = 'kinora-android-build';
+  const img = 'kinora-android-build:cap9'; // tag bumped with the Dockerfile so an old cached image is not reused
   try { run('docker', ['image', 'inspect', img], { stdio: 'ignore', shell: false }); }
   catch { run('docker', ['build', '-t', img, join(here, 'docker')], { shell: false }); }
   const mount = appsDir.replace(/\\/g, '/');

@@ -1,6 +1,6 @@
-# Android build environment for the Kinora APK (JDK 21 + Android SDK 36 + Node 22).
+# Android build environment for the Kinora APK (JDK 21 + Android SDK 37 + Node 24).
 # Nothing has to be installed on the host: apps/android/build.sh runs Gradle inside this image.
-FROM node:22.23.5-bookworm-slim AS node
+FROM node:24.24.0-bookworm-slim AS node
 
 FROM eclipse-temurin:21.0.13_9-jdk-jammy
 ENV ANDROID_HOME=/opt/android-sdk ANDROID_SDK_ROOT=/opt/android-sdk \
@@ -13,6 +13,6 @@ RUN mkdir -p $ANDROID_HOME/cmdline-tools && cd /tmp \
  && unzip -q tools.zip -d $ANDROID_HOME/cmdline-tools && mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest \
  && rm tools.zip \
  && yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null \
- && $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" >/dev/null
-ENV PATH=$PATH:$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/36.0.0
+ && $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" >/dev/null
+ENV PATH=$PATH:$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/37.0.0
 WORKDIR /src

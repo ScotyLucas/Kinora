@@ -19,3 +19,9 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Kinora: the Cast SDK instantiates the OptionsProvider by the class name in the manifest
+# (com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME), so R8 cannot see it is used.
+-keep class io.github.scotylucas.kinora.KinoraCast$Options { <init>(); *; }
+# Keep line numbers in release crash reports.
+-keepattributes SourceFile,LineNumberTable

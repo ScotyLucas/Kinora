@@ -9,6 +9,6 @@
     "ios": { "src": "ios" }
   },
   "peerDependencies": {
-    "@capacitor/core": "8.6.0"
+    "@capacitor/core": "9.2.0"
   }
 }

@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.webkit.WebView;
 
+import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 
 import com.getcapacitor.BridgeActivity;
@@ -30,6 +31,9 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(KinoraNativePlugin.class);
         super.onCreate(savedInstanceState);
+        // Capacitor 9: system bar insets are handled natively (SystemBars insetsHandling 'native'),
+        // which needs edge-to-edge on; the WebView is padded clear of the bars
+        EdgeToEdge.enable(this);
         current = new WeakReference<>(getBridge().getWebView());
         // added after Capacitor's own handler, so it runs first: Back (button, gesture, TV remote) asks the page
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {

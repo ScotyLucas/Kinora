@@ -43,7 +43,7 @@ apps/
 | Samsung (Tizen) | Tizen 5.0 (2019) webklienssel, Tizen 4.0 (2018) a régi appal | `$WEBAPIS/webapis.js`: modellnév, saját IP a kereséshez |
 | LG (webOS) | webOS 5 (2020) webklienssel, webOS 4.x a régi appal | `disableBackHistoryAPI`: a Vissza 461-es gombként érkezik |
 | Titan OS | minden (friss Chromium) | hosztolt oldal, lásd lent |
-| Android telefon / TV | Android 7+ friss WebView-val | a Vissza (gomb, gesztus, távirányító) a natív oldalról jut el a laphoz (`window.kinoraBack`) |
+| Android telefon / TV | Android 8+ friss WebView-val | a Vissza (gomb, gesztus, távirányító) a natív oldalról jut el a laphoz (`window.kinoraBack`) |
 
 ## Építés
 
@@ -51,7 +51,7 @@ Egyszer: `cd apps && npm install`. Utána minden platformnak egy parancsa van (W
 
 | Platform | Parancs | Kimenet | Ami a géphez kell |
 |---|---|---|---|
-| Android | `npm run build:android` | `android/dist/kinora.apk` (debug) | Docker **vagy** JDK 21 + Android SDK 36 (`JAVA_HOME`, `ANDROID_HOME`) |
+| Android | `npm run build:android` | `android/dist/kinora.apk` (debug) | Docker **vagy** JDK 21 + Android SDK 37 (`JAVA_HOME`, `ANDROID_HOME`) |
 | Android release | `npm run build:release -w android` | `android/dist/kinora-release.apk` | ugyanaz + aláírókulcs env-ben (lásd lent) |
 | LG webOS | `npm run build:webos` | `webos/dist/kinora_<ver>_all.ipk` | semmi (a webOS CLI devDependency) |
 | Samsung Tizen | `npm run build:tizen` | `tizen/dist/kinora.wgt`, CLI nélkül `kinora-unsigned.wgt` | Tizen Studio CLI + Samsung-tanúsítvány az aláíráshoz |

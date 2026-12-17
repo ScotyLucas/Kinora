@@ -11,7 +11,7 @@ nyilvános issue-ban jelents, hanem a [SECURITY.md](SECURITY.md) szerint.
   Helyi Go nélkül minden Go-parancs futtatható Dockerben: `scripts/go.sh go test ./...` (a `kinora-dev` image-et
   magától felépíti).
 - **Webes kliens:** `web/static/` – sima JavaScript, build-lépés nincs; a szerver beágyazza.
-- **Kliensappok:** `apps/` (Node 22+, `cd apps && npm install`), az iOS-app macOS-en Xcode-dal; részletek:
+- **Kliensappok:** `apps/` (Node 24+, `cd apps && npm install`), az iOS-app macOS-en Xcode-dal; részletek:
   [apps/README.md](apps/README.md).
 - **Indítás:** `go run ./cmd/kinora --data ./data`, majd `http://localhost:8096`. Docker Compose-zal:
   `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build`.
@@ -81,7 +81,7 @@ issues privately as described in [SECURITY.md](SECURITY.md), not in a public iss
 
 **Setup.** Server: Go 1.27 with cgo (SQLite needs a C compiler) and `ffmpeg`/`ffprobe` on the `PATH`; without a local
 Go toolchain, run any Go command in Docker: `scripts/go.sh go test ./...`. Web client: plain JavaScript in
-`web/static/`, no build step. Apps: `apps/` (Node 22+, `npm install`), iOS on macOS with Xcode — see
+`web/static/`, no build step. Apps: `apps/` (Node 24+, `npm install`), iOS on macOS with Xcode — see
 [apps/README.md](apps/README.md). Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 **Tests.** Generate the test library once with `scripts/mkmedia.sh testmedia`, then `go vet ./...`,
