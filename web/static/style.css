@@ -337,6 +337,12 @@ input[type=file]::file-selector-button:hover { background: var(--g3); }
 .nav a { color: var(--t2); font-weight: 700; white-space: nowrap; min-height: var(--hit); display: inline-flex; align-items: center; padding: 0 var(--s1); border-bottom: var(--frame) solid transparent; }
 .nav a:hover { color: var(--t0); }
 .nav a.on { color: var(--t0); border-color: var(--amber); }
+/* more than three libraries: one entry that opens the list, looking like the links beside it */
+.nav .nav-drop { color: var(--t2); font-weight: 700; white-space: nowrap; min-height: var(--hit); display: inline-flex; align-items: center; gap: var(--s1); padding: 0 var(--s1);
+  background: none; border: 0; border-bottom: var(--frame) solid transparent; border-radius: 0; font: inherit; font-weight: 700; cursor: pointer; }
+.nav .nav-drop:hover { color: var(--t0); }
+.nav .nav-drop.on { color: var(--t0); border-color: var(--amber); }
+.nav .nav-drop svg { width: 1em; height: 1em; }
 .search-box { width: min(300px, 34vw); }
 body:has(.toolbar .search-field) .search-box kbd { display: none; }
 .top:not(.solid) .search-box { background: rgb(var(--scrim) / .6); }
@@ -352,6 +358,12 @@ body:has(.toolbar .search-field) .search-box kbd { display: none; }
 .menu-pop button, .menu-pop a { display: flex; align-items: center; width: 100%; text-align: left; min-height: var(--hit); padding: 0 var(--s3); border: 0; background: none; border-radius: var(--r1); color: var(--t0); }
 .menu-pop button:hover, .menu-pop a:hover { background: var(--g3); }
 .menu-pop hr { margin: var(--s1) 0; }
+.menu-pop a.on { color: var(--amber); }
+/* a finished download not seen yet (the avatar and the Downloads entry of its menu) */
+.avatar.dot, .menu-pop a.dot { position: relative; }
+.avatar.dot::after { content: ""; position: absolute; top: calc(-1 * var(--dot-s) / 2); right: calc(-1 * var(--dot-s) / 2); width: var(--dot); height: var(--dot);
+  border-radius: var(--round); background: var(--amber); box-shadow: 0 0 0 var(--hair) var(--g0); }
+.menu-pop a.dot::after { content: ""; width: var(--dot-s); height: var(--dot-s); border-radius: var(--round); background: var(--amber); margin-left: auto; }
 /* language switcher: a dropdown (menu, sign-in pages, account) */
 .lang-switch { margin-top: var(--s5); }
 .panel .lang-switch, .menu-pop .lang-switch { margin-top: 0; }
@@ -645,6 +657,8 @@ pre.code { background: var(--g1); border-left: var(--hair) solid var(--rule-hi);
 .empty-note p { margin: 0; }
 .empty-note p + p { margin-top: var(--s1); }
 .empty-note .btn { margin-top: var(--s4); }
+.search-more { margin-top: var(--s6); color: var(--t2); }
+.search-more a { color: var(--amber); }
 /* a page-level note sits in the flow: keep the next section off its border */
 .empty-note:not(:last-child) { margin-bottom: var(--s7); }
 .u-ini { display: inline-grid; place-items: center; width: calc(var(--hit) - var(--s3)); height: calc(var(--hit) - var(--s3)); border-radius: var(--round); background: var(--g3); color: var(--t0); font-weight: 700; margin-right: var(--s3); vertical-align: middle; flex: none; }
@@ -1093,7 +1107,7 @@ html.tv .ep:focus .art { border-color: var(--amber); }
 html.tv .ep:focus h3 { color: var(--amber); }
 html.tv .btn:focus { background: var(--g3); border-color: var(--rule-hi); }
 html.tv .btn.primary:focus { background: var(--t0); border-color: var(--t0); }
-html.tv .nav a:focus, html.tv .menu-pop button:focus, html.tv .menu-pop a:focus { color: var(--t0); background: var(--g3); }
+html.tv .nav a:focus, html.tv .nav .nav-drop:focus, html.tv .menu-pop button:focus, html.tv .menu-pop a:focus { color: var(--t0); background: var(--g3); }
 html.tv .opt:focus, html.tv .p-btn:focus { background: rgb(var(--t0-rgb) / .14); color: var(--t0); }
 html.tv .p-btn.p-main:focus { background: var(--amber); color: var(--amber-ink); }
 html.tv .search-field kbd { display: none; }

@@ -336,7 +336,7 @@ async function route() {
   if (p0 === 'quickconnect' && state.me.profile) return viewQuickConnect(q.get('code') || '');
   if ((p0 === 'quickconnect' || p0 === 'party') && !state.me.profile) rememberAfter(location.hash);
   if (p0 === 'profiles' || !state.me.profile) return viewProfiles(p1 === 'edit');
-  if (DEV) deviceSync();
+  if (DEV) deviceSync(); else dlWatch(false);
   try {
     await routeView(p0, p1, p2, q);
     if (gen === state.gen) titleFromHeading();
@@ -452,14 +452,19 @@ function shell(active, ...content) {
     if (v.length >= 2) goSearch(v);
   }, 300));
   searchInput.addEventListener('keydown', e => { if (e.key === 'Enter' && searchInput.value.trim()) goSearch(searchInput.value.trim()); });
+  // the menu in groups: the profile's own lists, joining from elsewhere, the profile and the account, leaving.
+  // In a browser Downloads lives here (files fetched now and then); in the phone app it is offline viewing and stays in the top menu.
+  const mItem = (href, label, on) => h('a' + (on ? '.on' : ''), { role: 'menuitem', href, 'aria-current': on ? 'page' : null }, label);
   const menuPop = h('div.menu-pop.hidden', { role: 'menu' },
-    h('button', { role: 'menuitem', onclick: () => POST('/api/profiles/leave').then(() => { state.me.profile = null; go('#/profiles'); }) }, T.switchProfile),
+    mItem('#/journal', T.journal, active === 'journal'),
+    me.can_request && mItem('#/requests', T.myRequests, active === 'requests'),
+    !DEV && h('a.menu-dl' + (active === 'downloads' ? '.on' : ''), { role: 'menuitem', href: '#/downloads', 'aria-current': active === 'downloads' ? 'page' : null }, T.downloads),
+    h('hr'),
     h('a', { role: 'menuitem', href: '#/party' }, T.joinParty),
-    h('a', { role: 'menuitem', href: '#/journal' }, T.journal),
-    h('a', { role: 'menuitem', href: '#/account' }, T.account),
-    me.can_request && h('a', { role: 'menuitem', href: '#/requests' }, T.myRequests),
     !p.is_kids && !me.profile_locked && h('a', { role: 'menuitem', href: '#/quickconnect' }, T.connectDevice),
     h('hr'),
+    h('button', { role: 'menuitem', onclick: () => POST('/api/profiles/leave').then(() => { state.me.profile = null; go('#/profiles'); }) }, T.switchProfile),
+    mItem('#/account', T.account, active === 'account'),
     langSwitch(),
     h('hr'),
     APP && APP.canSwitchServer && h('button', { role: 'menuitem', onclick: () => APP.switchServer(T.leavingApp) }, T.switchServer),
@@ -482,7 +487,7 @@ function shell(active, ...content) {
       libsNav,
       h('a' + (active === 'collections' ? '.on' : ''), { href: '#/collections' }, T.collections),
       me.can_request && h('a' + (active === 'discover' ? '.on' : ''), { href: '#/discover' }, T.discover),
-      h('a' + (active === 'downloads' ? '.on' : ''), { href: '#/downloads' }, T.downloads),
+      DEV && h('a' + (active === 'downloads' ? '.on' : ''), { href: '#/downloads' }, T.downloads),
       me.user.is_admin && h('a' + (active === 'admin' ? '.on' : ''), { href: '#/admin' }, T.admin)),
     searchField(searchInput, 'search-box'),
     h('div.menu', null, avatarBtn, menuPop));
@@ -509,6 +514,7 @@ function shell(active, ...content) {
   onCleanup(() => window.removeEventListener('scroll', onTuck));
   const main = h('main', null, content);
   root.append(top, main);
+  dlBadge();
   const fit = () => fitTopNav(top);
   let fitRaf = 0;
   const onResize = () => { cancelAnimationFrame(fitRaf); fitRaf = requestAnimationFrame(fit); };
@@ -516,7 +522,17 @@ function shell(active, ...content) {
   onCleanup(() => { removeEventListener('resize', onResize); cancelAnimationFrame(fitRaf); });
   document.fonts?.ready.then(fit);
   (state.libs ? Promise.resolve(state.libs) : GET('/api/libraries').then(l => (state.libs = l))).then(libs => {
-    libsNav.replaceWith(...libs.map(l => h('a' + (active === 'lib' + l.id ? '.on' : ''), { href: '#/library/' + l.id }, l.name)));
+    // up to three libraries sit in the menu by name; past that one "Libraries" entry opens a list of them,
+    // so the menu stays one line (the entry shows the open library's name while one is open)
+    if (libs.length <= 3) libsNav.replaceWith(...libs.map(l => h('a' + (active === 'lib' + l.id ? '.on' : ''), { href: '#/library/' + l.id }, l.name)));
+    else {
+      const cur = libs.find(l => active === 'lib' + l.id);
+      const btn = h('button.nav-drop' + (cur ? '.on' : ''), { 'aria-haspopup': 'menu', onclick: e => {
+        e.stopPropagation();
+        popMenu(btn, libs.map(l => [l.name, () => go('#/library/' + l.id)]));
+      } }, cur ? cur.name : T.libraries, icon('chevDown'));
+      libsNav.replaceWith(btn);
+    }
     fit();
   }).catch(() => {});
   window.scrollTo(0, 0);
@@ -536,7 +552,7 @@ function fitTopNav(top) {
 }
 // on a phone the menu scrolls sideways; keep the current page's link in view instead of cut off at the edge
 function revealActiveNav(top) {
-  const nav = top.querySelector('.nav'), a = nav && nav.querySelector('a.on');
+  const nav = top.querySelector('.nav'), a = nav && nav.querySelector('.on');
   if (!a || nav.scrollWidth <= nav.clientWidth) return;
   const r = a.getBoundingClientRect(), nr = nav.getBoundingClientRect();
   if (r.left < nr.left || r.right > nr.right) nav.scrollLeft += r.left - nr.left - (nr.width - r.width) / 2;
@@ -1208,7 +1224,12 @@ async function viewSearch(q) {
     it.kind === 'movie' && [T.play, () => go('#/play/' + it.id)],
     (it.kind === 'movie' || it.kind === 'series') && [T.discTrailer, () => playTrailerOf(it)],
     [T.details, () => go('#/item/' + it.id)]]);
-  main.append(items.length ? h('div.grid', null, items.map(it => card(it, 'poster', { menu }))) : h('p.empty', null, T.searchEmpty));
+  // nothing (or not the right thing) in the library: one click to the same query in Discover, for those who may request
+  const disc = state.me.can_request && q.trim().length >= 2 && '#/discover?q=' + encodeURIComponent(q.trim());
+  main.append(items.length ? h('div.grid', null, items.map(it => card(it, 'poster', { menu })))
+    : disc ? emptyNote(T.searchNotInLib, null, h('a.btn.primary', { href: disc }, icon('search'), T.searchInDiscover(q.trim())))
+      : h('p.empty', null, T.searchEmpty));
+  if (items.length && disc) main.append(h('p.search-more', null, T.searchNotIt, ' ', h('a', { href: disc }, T.searchInDiscoverShort)));
 }
 
 // ===================================================================== library browser
@@ -1665,6 +1686,7 @@ function downloadWidget(it) {
       if (DEV) { await deviceWant(it, r, q.value); return; }
       if (r.url) { location.href = r.url; return; }
       toast(T.dlStarted);
+      dlWatch(true);
     } finally { btn.disabled = false; }
   } }, icon('dl'), DEV ? T.dlToDevice : T.download);
   return h('span.row-gap', null, q, btn);
@@ -1908,6 +1930,41 @@ async function viewCollectionEdit(id, q) {
 }
 
 // ===================================================================== downloads
+// In a browser Downloads sits in the profile menu, so a file finished in the background is announced: a toast when it
+// finishes while Kinora is open, and a dot on the avatar and the menu entry until the Downloads page has been opened.
+// What has been seen is kept per profile in this browser. The phone app (DEV) has its own Downloads tab instead.
+let dlJobs = null, dlTimer = 0, dlFor = 0;
+const dlSeenKey = () => 'kinora.dlSeen.' + state.me.profile.id;
+function dlSeen() { try { return new Set(JSON.parse(localStorage.getItem(dlSeenKey()) || '[]')); } catch { return new Set(); } }
+function dlBadge() {
+  if (DEV || !dlJobs || !state.me || !state.me.profile) return;
+  const seen = dlSeen(), fresh = dlJobs.some(j => j.status === 'done' && !seen.has(j.key));
+  document.querySelectorAll('.top .avatar, .top .menu-dl').forEach(el => el.classList.toggle('dot', fresh));
+}
+// jobs: the latest list; seen: the Downloads page is open, so every finished one counts as seen
+function dlUpdate(jobs, seen) {
+  if (dlJobs) for (const j of jobs) {
+    const was = dlJobs.find(x => x.key === j.key);
+    if (was && was.status !== 'done' && j.status === 'done' && !seen) toast(T.dlReady(j.file_name || j.title));
+  }
+  dlJobs = jobs;
+  if (seen) try { localStorage.setItem(dlSeenKey(), JSON.stringify(jobs.filter(j => j.status === 'done').map(j => j.key))); } catch { /* private mode */ }
+  dlBadge();
+}
+// force: a download was just started. Otherwise it asks once per profile and keeps asking only while something is being made.
+async function dlWatch(force) {
+  if (DEV || !state.me || !state.me.profile) return;
+  if (!force && dlFor === state.me.profile.id) return;
+  if (dlFor !== state.me.profile.id) dlJobs = null;
+  dlFor = state.me.profile.id;
+  clearTimeout(dlTimer);
+  let jobs;
+  try { jobs = (await GET('/api/downloads', { quiet: true })).jobs || []; } catch { return; }
+  if (dlFor !== (state.me && state.me.profile && state.me.profile.id)) return; // the profile changed meanwhile
+  dlUpdate(jobs, location.hash.startsWith('#/downloads'));
+  if (jobs.some(j => j.status === 'queued' || j.status === 'running')) dlTimer = setTimeout(() => dlWatch(true), 5000);
+}
+
 async function viewDownloads() {
   const main = shell('downloads');
   main.append(h('div.page-head', null, h('div', null, h('h1', null, T.downloads), h('span.muted', null, T.dlKept))));
@@ -1917,6 +1974,7 @@ async function viewDownloads() {
   const render = async () => {
     const r = await GET('/api/downloads');
     if (dead) return; // left while the request was out: start no new timer
+    if (!DEV) dlUpdate(r.jobs, true);
     const dev = deviceSection(() => { clearTimeout(timer); render(); });
     if (DEV && (devCall(() => DEV.list()) || []).some(x => x.state === 'preparing' || x.state === 'downloading')) { clearTimeout(timer); timer = setTimeout(render, 2000); }
     if (!r.jobs.length) { put(box, emptyNote(T.dlNone, T.dlEmpty, h('a.btn', { href: '#/home' }, T.home)), dev); return; }
