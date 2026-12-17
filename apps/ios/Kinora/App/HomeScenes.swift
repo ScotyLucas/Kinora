@@ -3,7 +3,9 @@ import Observation
 import KinoraKit
 
 /// Runs a Home app scene when playback starts, pauses or stops ("Movie night": lights off).
-/// The scenes are picked in Settings and kept on this device only.
+/// The scenes are picked in Settings and kept on this device only. Each one may be limited to the dark (or light)
+/// part of the day, like the Home app's Sunset/Sunrise condition: the sun times are worked out on the device for
+/// the place set here.
 @MainActor @Observable
 final class HomeScenes: NSObject, HMHomeManagerDelegate {
     static let shared = HomeScenes()
@@ -50,6 +52,56 @@ final class HomeScenes: NSObject, HMHomeManagerDelegate {
     }
 
     private var anyScene: Bool { Moment.allCases.contains { scene(for: $0) != nil } }
+
+    // MARK: - only when it's dark
+
+    private static func conditionKey(_ m: Moment) -> String { "kinora.homeScene.\(m.rawValue).when" }
+
+    func condition(for moment: Moment) -> DaylightCondition {
+        UserDefaults.standard.data(forKey: Self.conditionKey(moment))
+            .flatMap { try? JSONDecoder().decode(DaylightCondition.self, from: $0) } ?? .always
+    }
+
+    func setCondition(_ condition: DaylightCondition, for moment: Moment) {
+        UserDefaults.standard.set(condition == .always ? nil : try? JSONEncoder().encode(condition), forKey: Self.conditionKey(moment))
+        placeVersion += 1
+    }
+
+    /// Where the sun times come from.
+    enum PlaceSource { case device, city, timeZone, estimated }
+
+    private static let cityKey = "kinora.sun.city"
+    private static let deviceKey = "kinora.sun.device"
+    /// Bumped when the place or a condition changes, so the settings screen redraws.
+    private(set) var placeVersion = 0
+
+    /// The city picked in Settings; nil: automatic (this device's location, else its time zone).
+    var city: String? {
+        get { _ = placeVersion; return UserDefaults.standard.string(forKey: Self.cityKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.cityKey); placeVersion += 1 }
+    }
+
+    /// This device's location, last found (rounded to about a kilometre); kept for when it can't be found again.
+    var deviceLocation: SunPlace? {
+        get {
+            _ = placeVersion
+            return UserDefaults.standard.data(forKey: Self.deviceKey).flatMap { try? JSONDecoder().decode(SunPlace.self, from: $0) }
+        }
+        set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.deviceKey); placeVersion += 1 }
+    }
+
+    /// The place the sun times are worked out for.
+    var place: (place: SunPlace, source: PlaceSource) {
+        if let city, let p = SunPlace.cities.first(where: { $0.name == city }) { return (p, .city) }
+        if let d = deviceLocation { return (d, .device) }
+        let tz = SunPlace.forTimeZone(.current)
+        return (tz.place, tz.estimated ? .estimated : .timeZone)
+    }
+
+    /// Whether the moment's scene may run now, by its condition.
+    func allowed(_ moment: Moment, at date: Date = Date()) -> Bool {
+        condition(for: moment).allows(at: date, place: place.place)
+    }
 
     /// Reads the homes; asks for Home access the first time. Only called once the user
     /// opens the setting or has already picked a scene, so nobody is asked out of the blue.
@@ -107,7 +159,7 @@ final class HomeScenes: NSObject, HMHomeManagerDelegate {
     }
 
     private func run(_ moment: Moment) {
-        guard let id = scene(for: moment) else { return }
+        guard let id = scene(for: moment), allowed(moment) else { return }
         connect()
         guard let manager, let (home, set) = find(id, in: manager) else { return }
         home.executeActionSet(set) { _ in }

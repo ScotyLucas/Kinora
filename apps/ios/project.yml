@@ -274,6 +274,8 @@ targets:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: A Kinora a helyi hálózaton keresi és éri el a médiaszerveredet.
         NSHomeKitUsageDescription: A Kinora a lejátszás indulásakor, szünetekor és végén lefuttatja az általad választott Otthon-jelenetet, például lekapcsolja a lámpákat.
+        # Only for the Home scenes' "only when it's dark" condition: sunset and sunrise are worked out on the device.
+        NSLocationWhenInUseUsageDescription: A Kinora a napnyugta és a napkelte idejét számolja ki belőle, hogy az Otthon-jelenetek csak sötétben fussanak. A hely nem hagyja el a készüléket.
         KinoraAppGroup: group.$(KINORA_BUNDLE_ID)
     # The App Group carries the saved servers and the login token to the Top Shelf extension.
     entitlements:

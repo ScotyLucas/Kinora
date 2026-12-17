@@ -21,7 +21,7 @@ struct KinoraTVApp: App {
                 .preferredColorScheme(.dark)
                 .tint(Theme.amber)
                 .task {
-                    _ = NetworkStatus.shared; HomeScenes.shared.warmUp(); await model.start()
+                    _ = NetworkStatus.shared; HomeScenes.shared.warmUp(); TVDeviceLocation.shared.refreshIfAllowed(); await model.start()
                     await devSignIn()
                 }
                 .onOpenURL { model.open($0) }
