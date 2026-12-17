@@ -877,6 +877,8 @@
   "retry": "Erneut versuchen",
   "forceTranscode": "Transkodiert versuchen",
   "loading": "Wird geladen…",
+  "acqOffAdmin": "Diese Seite gehört zur Beschaffung, die ausgeschaltet ist. Quellen und Download-Client richtest du unter Admin → Quellen & Client ein.",
+  "acqOffUser": "Diese Seite ist gerade nicht verfügbar: Die Beschaffung ist auf diesem Server ausgeschaltet. Frag den Administrator, wenn du sie nutzen möchtest.",
   "unknownLang": "unbekannt",
   "party": "Watch-Party",
   "partyLeave": "Watch-Party verlassen",

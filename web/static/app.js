@@ -617,8 +617,12 @@ document.addEventListener('visibilitychange', async () => {
   if (b && (b.accent || '') !== ((state.branding && state.branding.accent) || '')) { state.branding = b; applyBranding(); }
 });
 
+// Sign-in and setup pages: the brand and the language picker share the top line, so a visitor
+// who doesn't read the default language finds the switch before the form, not under it.
+function authHead() { return h('div.auth-head', null, brandMark('span'), langSwitch(false)); }
+
 function authPage(title, lede, form) {
-  put(app(), h('div.center', null, h('div.auth', null, brandMark('span'), h('h1', null, title), h('p.lede', null, lede), form, langSwitch(),
+  put(app(), h('div.center', null, h('div.auth', null, authHead(), h('h1', null, title), h('p.lede', null, lede), form,
     APP && APP.canSwitchServer && h('button.btn.ghost.wide.app-switch', { type: 'button', onclick: () => APP.switchServer(T.leavingApp) }, T.switchServer))));
   setTimeout(() => form.querySelector('input')?.focus(), 30);
 }
@@ -656,13 +660,13 @@ async function viewWizard(step) {
   const i = WIZ.indexOf(step);
   if (i < 0) return go('#/setup/' + WIZ[0]);
   document.title = T.wizDocTitle;
-  const body = h('div.wiz-body', { 'aria-busy': 'true' });
+  const body = h('div.wiz-body', { 'aria-busy': 'true', 'data-loading': T.loading });
   const foot = h('div.wiz-foot');
   const names = [T.wizStepAdmin, ...WIZ.map(k => T['wizStep_' + k])];
-  put(app(), h('div.center', null, h('div.wiz', null, brandMark('span'),
+  put(app(), h('div.center', null, h('div.wiz', null, authHead(),
     h('ol.wiz-steps', { 'aria-label': T.wizProgress(i + 2, names.length) }, names.map((n, j) => h('li' + (j === i + 1 ? '.on' : j <= i ? '.done' : ''),
       { 'aria-current': j === i + 1 ? 'step' : null }, h('span.wiz-dot', { 'aria-hidden': 'true' }, j <= i ? icon('check') : String(j + 1)), h('span.wiz-name', null, n)))),
-    h('h1', null, T['wizTitle_' + step]), h('p.lede', null, T['wizLede_' + step]), body, foot, langSwitch())));
+    h('h1', null, T['wizTitle_' + step]), h('p.lede', null, T['wizLede_' + step]), body, foot)));
   let onNext = null;
   try { onNext = await WIZ_STEPS[step](body); }
   catch (e) { put(body, h('p.bad', { role: 'alert' }, e.message || String(e))); }
@@ -1426,7 +1430,7 @@ async function fillScores(url, ratingsSlot, boxSlot, compact, onRatings) {
   try { s = await GET(url); } catch { return; }
   const strip = scoreStrip(s.ratings);
   if (ratingsSlot) {
-    const hint = !s.omdb && state.me.user.is_admin && !compact && !APP && h('p.muted.small.score-hint', null, T.scoresOmdbHint);
+    const hint = !s.omdb && state.me.user.is_admin && !compact && !APP && h('p.muted.small.score-hint', null, h('a', { href: '#/admin/metadata' }, T.scoresOmdbHint));
     put(ratingsSlot, strip, hint);
     ratingsSlot.hidden = !strip && !hint;
   }
@@ -1496,7 +1500,7 @@ async function viewItem(id) {
   } }, icon(ud.hidden ? 'eye' : 'eyeOff'));
   const canParty = it.kind === 'movie' || it.kind === 'episode' || !!playTarget;
   const canDl = it.kind === 'movie' || it.kind === 'episode';
-  const moreBtn = h('button.btn', { 'aria-haspopup': 'menu', onclick: e => popMenu(e.currentTarget, [
+  const moreBtn = h('button.btn.more-btn', { 'aria-haspopup': 'menu', onclick: e => popMenu(e.currentTarget, [
     !kidsP && [T.addToCollection, () => addToCollectionMenu(it, moreBtn)],
     canParty && [T.startParty, async () => { const r = await POST('/api/party', { item_id: (playTarget || it).id, everyone: false }); go(`#/play/${(playTarget || it).id}?party=${r.code}`); }],
     canDl && [T.subSearch + '…', () => subSearchDialog(it)],
@@ -1864,7 +1868,7 @@ async function viewCollectionEdit(id, q) {
   const pinned = h('input', { type: 'checkbox', checked: c.pinned });
   const match = h('select', null, h('option', { value: 'all', selected: rs.match !== 'any' }, T.matchAll), h('option', { value: 'any', selected: rs.match === 'any' }, T.matchAny));
   const sort = h('select', null, f.sorts.map(s => h('option', { value: s.value, selected: s.value === (rs.sort || 'title') }, lbl(T.sortLabels, s.value, s.label))));
-  const order = h('select', null, h('option', { value: 'asc', selected: rs.order !== 'desc' }, T.asc), h('option', { value: 'desc', selected: rs.order === 'desc' }, T.desc));
+  const order = h('select', { 'aria-label': T.order }, h('option', { value: 'asc', selected: rs.order !== 'desc' }, T.asc), h('option', { value: 'desc', selected: rs.order === 'desc' }, T.desc));
   const limit = h('input', { type: 'number', min: 0, value: rs.limit || '' });
   const rows = h('div', { class: 'stack' });
   const previewHead = h('h2', null, T.preview(0));
@@ -5407,8 +5411,19 @@ const DISC_SORTS = kind => [['', 'discSortPopular'], ['new', 'discSortNew'], ['o
 const discTagNames = new Map();
 const isoName = (code, type) => { try { return new Intl.DisplayNames([T.locale], { type }).of(code); } catch { return code.toUpperCase(); } };
 
+// Discover and Requests exist only while acquisition is on. A kids profile never sees them; anyone
+// else reaching one by an old link or bookmark gets told why it's empty instead of a silent bounce home.
+function acqOff(view, title) {
+  if (state.me.profile && state.me.profile.is_kids) { go('#/home'); return true; }
+  const admin = state.me.user.is_admin;
+  document.title = title + ' – ' + T.appName;
+  shell(view).append(h('div.empty', { class: 'pt9' }, h('h1', null, title), h('p', null, admin ? T.acqOffAdmin : T.acqOffUser),
+    admin ? h('a.btn.primary', { href: '#/admin/acqsettings' }, T.aAcqSettings) : h('a.btn', { href: '#/home' }, T.home)));
+  return true;
+}
+
 async function viewDiscover(q) {
-  if (!state.me.can_request) return go('#/home');
+  if (!state.me.can_request) return acqOff('discover', T.discover);
   const main = shell('discover');
   const f = { q: q.get('q') || '', kind: q.get('kind') === 'series' ? 'series' : 'movie', p: new Set((q.get('p') || '').split(',').filter(Boolean)),
     g: q.get('g') || '', sort: q.get('sort') || '', y: q.get('y') || '', r: q.get('r') || '', lang: q.get('lang') || '', c: q.get('c') || '',
@@ -5711,7 +5726,7 @@ async function viewDiscover(q) {
 }
 
 async function viewRequests() {
-  if (!state.me.can_request) return go('#/home');
+  if (!state.me.can_request) return acqOff('requests', T.myRequests);
   const main = shell('requests');
   main.append(h('div.page-head', null, h('h1', null, T.myRequests), h('a.btn', { href: '#/discover' }, T.discover)), h('p.muted.disc-lede', null, T.reqLede));
   const box = h('div');

@@ -156,7 +156,7 @@ Depth comes only from overlap: text sits on its own solid ground or behind the s
 - One accent, marquee amber, reserved for what is live.
 - Condensed display face for titles; hyperlegible text face for everything read, including small numerals.
 - Hairline rules divide; containers are rare and flat.
-- Remote-first: 44 px targets, a 3 px offset amber ring, arrow-key spatial navigation with the facade following focus.
+- Remote-first: 44 px targets, a 3 px amber focus ring at 3 px offset (fields: 2 px, flush; lit cases and profile faces: the two-ring offset), arrow-key spatial navigation with the facade following focus.
 - Token-only styling: literals survive only where a token cannot (breakpoints, gradient angles, rotation, 100vh).
 
 ## Colors
@@ -187,7 +187,7 @@ A warm, low-key palette of lacquer and plaster lit by a single amber bulb.
 Profile faces use a fixed muted foyer set of eight (`#c97c5d`, `#b5a27a`, `#8fa37a`, `#7fa6a0`, `#c2b4a3`, `#a3826b`, `#b07a7a`, `#8a9a8f`), with foyer-black initials. The set deliberately contains no amber and no blue-purple, so a profile face never competes with the bulb.
 
 ### Named Rules
-**The One Bulb Rule.** Amber marks only what is live: focus and the lit case, the primary action, progress, the active nav item, the reason line. A resting poster case carries a hairline Rule frame (programme cards add a Rule High top rule), never amber.
+**The One Bulb Rule.** Amber marks only what is live: focus and the lit case, the primary action, progress, the active nav item, the reason line. A resting poster case carries a 2 px Rule frame (programme cards add a Rule High top rule), never amber.
 
 **The Warm Ground Rule.** The ground is the four foyer steps. Pure black appears only behind the video; blue or purple tints appear nowhere.
 
@@ -237,7 +237,7 @@ Flat by default. Depth is overlap: titles over backdrops behind the scrim, pop-o
 
 ## Shapes
 
-Two radii only: 2 px (r1) for controls (buttons, fields, badges, menus, toasts, avatars) and 6 px (r2) for cases and sheets (poster cases, detail poster, modals, player pop-overs, profile faces). Circles are reserved for small status marks: radio buttons, the watched tick, toast and status dots, the timeline knob. Borders are hairline (1 px) for controls and dividers and a 2 px frame for poster cases and tab/nav underlines.
+Two radii only: 2 px (r1) for controls (buttons, fields, badges, menus, toasts) and 6 px (r2) for cases, sheets and faces (poster cases, detail poster, modals, player pop-overs, profile faces, the top-bar avatar). Circles are reserved for small status marks: radio buttons, the watched tick, toast and status dots, the timeline knob. Borders are hairline (1 px) for controls and dividers and a 2 px frame for poster cases and tab/nav underlines.
 
 ## Components
 
@@ -271,7 +271,7 @@ The signature missing-artwork state: the case prints itself like a cinema progra
 
 ### Inputs / Fields
 - **Style:** Foyer Lacquer interior, Rule High hairline, 2 px radius, 44 px minimum height, amber caret. Labels sit above in 13 px plaster-muted.
-- **Focus:** border and a 3 px outline both turn amber, zero offset.
+- **Focus:** border and a 2 px (frame) outline both turn amber, zero offset: the one exception to the 3 px offset ring, so a field never looks detached from its label.
 - **Checkbox / radio:** custom 24 px marks with a 2 px Rule High frame; checked fills amber with an amber-ink tick or dot.
 - **Disabled:** 50 % opacity.
 
@@ -290,10 +290,10 @@ The only true-black surface. Chrome fades in over top and bottom scrims and hide
 - **Do** reserve marquee amber for what is live: focus and the lit case, the one primary action, progress, the active nav item, the reason line.
 - **Do** set every small or medium number in Atkinson Hyperlegible 700 with tabular figures.
 - **Do** divide with 1 px Rule hairlines and let content sit on the ground; use a container only for floating layers (modals, menus, pop-overs, toasts).
-- **Do** give every interactive target at least 44 px (hit token) and the 3 px amber offset focus ring; lift focused cases by 4 %.
+- **Do** give every interactive target at least 44 px (hit token; compact booth buttons may shrink for a mouse but return to 44 px on touch, and a small control may reach 44 px with an invisible pad) and the 3 px amber offset focus ring; lift focused cases by 4 %.
 - **Do** keep arrow-key / D-pad spatial navigation working on every new surface, with the facade following focus where there is one.
 - **Do** design the no-artwork state as a programme card, not a placeholder.
-- **Do** honour prefers-reduced-motion: no lift, no transitions, slowed spinner, instant reactions.
+- **Do** honour prefers-reduced-motion: no lift (a focused case shows by its amber frame and two-ring alone), no transitions, slowed spinner, instant reactions.
 - **Do** use the motion tokens: 160 ms out, 240 ms in, one shared ease curve.
 - **Do** pull every value from a `:root` token; script geometry reads tokens too.
 

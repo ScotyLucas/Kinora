@@ -880,6 +880,8 @@
   "retry": "Retry",
   "forceTranscode": "Try transcoded",
   "loading": "Loading…",
+  "acqOffAdmin": "This page belongs to acquisition, which is switched off. Set up sources and the download client under Admin → Sources & client.",
+  "acqOffUser": "This page isn’t available right now: acquisition is switched off on this server. Ask the administrator if you’d like to use it.",
   "unknownLang": "unknown",
   "party": "Watch party",
   "partyLeave": "Leave the watch party",

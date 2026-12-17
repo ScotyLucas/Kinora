@@ -877,6 +877,8 @@
   "retry": "Újra",
   "forceTranscode": "Próbáld átkódolva",
   "loading": "Betöltés…",
+  "acqOffAdmin": "Ez az oldal a beszerzéshez tartozik, ami most ki van kapcsolva. A forrásokat és a letöltőklienst az Admin → Források és kliens oldalon állíthatod be.",
+  "acqOffUser": "Ez az oldal most nem elérhető: a szerveren nincs bekapcsolva a beszerzés. Szólj az adminisztrátornak, ha szeretnéd használni.",
   "unknownLang": "ismeretlen",
   "party": "Watch party",
   "partyLeave": "Kilépés a watch partyból",
