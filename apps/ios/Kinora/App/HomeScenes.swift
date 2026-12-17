@@ -189,3 +189,81 @@ final class HomeScenes: NSObject, HMHomeManagerDelegate {
         loaded = true
     }
 }
+
+// MARK: - texts of the daylight condition (Apple TV, iPhone, Mac)
+
+extension DaylightCondition.Rule {
+    var label: String {
+        switch self {
+        case .always: L("Bármikor")
+        case .dark: L("Csak ha sötét van")
+        case .light: L("Csak ha világos van")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .always: "clock"
+        case .dark: "moon.stars.fill"
+        case .light: "sun.max.fill"
+        }
+    }
+
+    /// Dark counts from sunset + offset: "30 perccel napnyugta előtt". Light counts from sunrise − offset, so the
+    /// same offset reads the other way round there: −30 is "30 perccel napkelte után".
+    func offsetLabel(_ m: Int) -> String {
+        if self == .dark {
+            if m == 0 { return L("Napnyugtakor") }
+            return m < 0 ? L("{0} perccel napnyugta előtt", -m) : L("{0} perccel napnyugta után", m)
+        }
+        if m == 0 { return L("Napkeltekor") }
+        return m < 0 ? L("{0} perccel napkelte után", -m) : L("{0} perccel napkelte előtt", m)
+    }
+}
+
+extension HomeScenes {
+    /// "Mozi · csak sötétben", or "Semmi".
+    func summary(_ moment: Moment) -> String {
+        guard let id = scene(for: moment) else { return L("Semmi") }
+        let name = scenes.first { $0.id == id }?.name ?? "–"
+        switch condition(for: moment).rule {
+        case .always: return name
+        case .dark: return "\(name) · \(L("csak sötétben"))"
+        case .light: return "\(name) · \(L("csak világosban"))"
+        }
+    }
+
+    /// The part of today a scene may run in with this rule and offset: "15:23 – 07:56".
+    func window(_ rule: DaylightCondition.Rule, offset m: Int) -> String? {
+        let today = SunTimes.today(place: place.place)
+        guard let rise = today.sunrise, let set = today.sunset else { return nil }
+        let shift = Double(m) * 60
+        let dusk = Self.clock(set.addingTimeInterval(shift)), dawn = Self.clock(rise.addingTimeInterval(-shift))
+        return rule == .dark ? "\(dusk) – \(dawn)" : "\(dawn) – \(dusk)"
+    }
+
+    /// "Budapest · időzóna alapján", "ez az Apple TV (47,50°, 19,04°)"…
+    static func placeLabel(_ place: (place: SunPlace, source: PlaceSource)) -> String {
+        let p = place.place
+        switch place.source {
+        case .city: return p.name
+        case .device:
+            let f = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(2)).locale(Language.shared.locale)
+            return L("ez az Apple TV ({0}°, {1}°)", p.latitude.formatted(f), p.longitude.formatted(f))
+        case .timeZone: return L("{0} · időzóna alapján", p.name)
+        case .estimated: return L("{0} · becsült, időzóna alapján", p.name)
+        }
+    }
+
+    /// What "automatic" uses: the Apple TV's location once found, else the time zone's city.
+    var automaticSource: String {
+        if let d = deviceLocation { let t = Self.placeLabel((d, .device)); return t.prefix(1).uppercased() + t.dropFirst() }
+        let tz = SunPlace.forTimeZone(.current)
+        return Self.placeLabel((tz.place, tz.estimated ? .estimated : .timeZone))
+    }
+
+    /// 16:23 in the app's language.
+    static func clock(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(Language.shared.locale))
+    }
+}

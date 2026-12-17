@@ -2323,7 +2323,8 @@
    "A szerver és az ezen az Apple TV-n hozzá mentett bejelentkezések törlődnek. Később a címével újra hozzáadhatod.": "The server and the sign-ins saved for it on this Apple TV are removed. You can add it again later with its address.",
    "Egy mentett fiók elfelejtéséhez tartsd lenyomva a gombját.": "To forget a saved account, press and hold its button.",
    "A fiók kijelentkezik erről az Apple TV-ről; legközelebb jelszóval vagy kóddal léphetsz be.": "The account is signed out of this Apple TV; next time, sign in with a password or a code.",
-   "Party · {0}": "Party · {0}"
+   "Party · {0}": "Party · {0}",
+   "Ma ekkor futhat: {0}": "Today it can run: {0}"
   },
   "srv": {
    "a kezdő beállítás csak a helyi hálózatról végezhető el (vagy KINORA_ALLOW_REMOTE_SETUP=1 beállítással)": "initial setup is only possible from the local network (or with KINORA_ALLOW_REMOTE_SETUP=1)",
