@@ -41,53 +41,51 @@ final class HomeScenes: NSObject, HMHomeManagerDelegate {
     private var dimmed = false
 
     private static func key(_ m: Moment) -> String { "kinora.homeScene.\(m.rawValue)" }
+    private static func conditionKey(_ m: Moment) -> String { "kinora.homeScene.\(m.rawValue).when" }
+    private static let cityKey = "kinora.sun.city"
+    private static let deviceKey = "kinora.sun.device"
 
-    func scene(for moment: Moment) -> UUID? {
-        UserDefaults.standard.string(forKey: Self.key(moment)).flatMap(UUID.init)
+    // The settings are kept in UserDefaults and mirrored here, so the screens showing them follow every change.
+    private var sceneIDs: [Moment: UUID] = HomeScenes.load { UserDefaults.standard.string(forKey: HomeScenes.key($0)).flatMap(UUID.init) }
+    private var conditions: [Moment: DaylightCondition] = HomeScenes.load {
+        UserDefaults.standard.data(forKey: HomeScenes.conditionKey($0)).flatMap { try? JSONDecoder().decode(DaylightCondition.self, from: $0) }
     }
 
+    private static func load<T>(_ read: (Moment) -> T?) -> [Moment: T] {
+        Dictionary(uniqueKeysWithValues: Moment.allCases.compactMap { m in read(m).map { (m, $0) } })
+    }
+
+    func scene(for moment: Moment) -> UUID? { sceneIDs[moment] }
+
     func setScene(_ id: UUID?, for moment: Moment) {
+        sceneIDs[moment] = id
         UserDefaults.standard.set(id?.uuidString, forKey: Self.key(moment))
         if id != nil { connect() }
     }
 
-    private var anyScene: Bool { Moment.allCases.contains { scene(for: $0) != nil } }
+    private var anyScene: Bool { !sceneIDs.isEmpty }
 
     // MARK: - only when it's dark
 
-    private static func conditionKey(_ m: Moment) -> String { "kinora.homeScene.\(m.rawValue).when" }
-
-    func condition(for moment: Moment) -> DaylightCondition {
-        UserDefaults.standard.data(forKey: Self.conditionKey(moment))
-            .flatMap { try? JSONDecoder().decode(DaylightCondition.self, from: $0) } ?? .always
-    }
+    func condition(for moment: Moment) -> DaylightCondition { conditions[moment] ?? .always }
 
     func setCondition(_ condition: DaylightCondition, for moment: Moment) {
+        conditions[moment] = condition == .always ? nil : condition
         UserDefaults.standard.set(condition == .always ? nil : try? JSONEncoder().encode(condition), forKey: Self.conditionKey(moment))
-        placeVersion += 1
     }
 
     /// Where the sun times come from.
     enum PlaceSource { case device, city, timeZone, estimated }
 
-    private static let cityKey = "kinora.sun.city"
-    private static let deviceKey = "kinora.sun.device"
-    /// Bumped when the place or a condition changes, so the settings screen redraws.
-    private(set) var placeVersion = 0
-
     /// The city picked in Settings; nil: automatic (this device's location, else its time zone).
-    var city: String? {
-        get { _ = placeVersion; return UserDefaults.standard.string(forKey: Self.cityKey) }
-        set { UserDefaults.standard.set(newValue, forKey: Self.cityKey); placeVersion += 1 }
+    var city: String? = UserDefaults.standard.string(forKey: HomeScenes.cityKey) {
+        didSet { UserDefaults.standard.set(city, forKey: Self.cityKey) }
     }
 
     /// This device's location, last found (rounded to about a kilometre); kept for when it can't be found again.
-    var deviceLocation: SunPlace? {
-        get {
-            _ = placeVersion
-            return UserDefaults.standard.data(forKey: Self.deviceKey).flatMap { try? JSONDecoder().decode(SunPlace.self, from: $0) }
-        }
-        set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.deviceKey); placeVersion += 1 }
+    var deviceLocation: SunPlace? = UserDefaults.standard.data(forKey: HomeScenes.deviceKey)
+        .flatMap { try? JSONDecoder().decode(SunPlace.self, from: $0) } {
+        didSet { UserDefaults.standard.set(deviceLocation.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.deviceKey) }
     }
 
     /// The place the sun times are worked out for.

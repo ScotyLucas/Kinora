@@ -1,13 +1,12 @@
 import SwiftUI
 import KinoraKit
 
-/// Beállítások → Otthon-jelenetek on the Apple TV: which Home app scene runs at the start,
-/// pause and end of playback, and whether only when it's dark (or light) outside, like the Home app's
-/// Sunset/Sunrise condition. Same logic and storage as the iPhone app (HomeScenes).
+/// Beállítások → Otthon-jelenetek on the Apple TV: today's sun times, then one summary row per moment of playback
+/// (start, pause, end). A row opens the moment's own screen: which Home app scene runs, and whether only when it's
+/// dark (or light) outside, like the Home app's Sunset/Sunrise condition. Same logic and storage as the iPhone app
+/// (HomeScenes).
 struct TVHomeScenesView: View {
     @State private var homes = HomeScenes.shared
-    @State private var picks: [HomeScenes.Moment: UUID] = [:]
-    @State private var conditions: [HomeScenes.Moment: DaylightCondition] = [:]
 
     var body: some View {
         ScrollView {
@@ -22,96 +21,135 @@ struct TVHomeScenesView: View {
                     Text(L("Még nincs jeleneted. Az Otthon appban hozz létre egyet (például „Mozi”: lámpák le, TV be), aztán itt kiválaszthatod."))
                         .foregroundStyle(Theme.muted)
                 } else {
-                    TVSunCard()
+                    TVSunCard().padding(.bottom, 20)
                     ForEach(HomeScenes.Moment.allCases) { moment in
-                        TVHeading(text: moment.label).padding(.top, 30)
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 20) {
-                                pill(L("Semmi"), id: nil, moment: moment)
-                                ForEach(homes.scenes) { scene in
-                                    pill(multipleHomes ? "\(scene.name) · \(scene.home)" : scene.name, id: scene.id, moment: moment)
+                        NavigationLink { TVSceneMomentView(moment: moment) } label: {
+                            Label {
+                                HStack(spacing: 20) {
+                                    Text(moment.label)
+                                    Spacer(minLength: 20)
+                                    Text(summary(moment)).opacity(0.75).lineLimit(1)
                                 }
-                            }
-                            .padding(.vertical, 20)
+                            } icon: { Image(systemName: icon(moment)) }
                         }
-                        .scrollClipDisabled()
-                        .focusSection()
-                        if picks[moment] != nil {
-                            TVSceneCondition(condition: conditionBinding(moment))
-                        }
+                        .buttonStyle(TVRowStyle())
                     }
                     Text(L("A szünet jelenete pár másodperc után fut le, hogy egy tekerés ne kapcsolja fel a lámpákat. Részek között, automatikus továbblépésnél nem fut semmi. Csak ezen a készüléken érvényes."))
-                        .font(.caption).foregroundStyle(Theme.muted).padding(.top, 20)
+                        .font(.caption).foregroundStyle(Theme.muted).padding(.top, 10)
                 }
             }
             .frame(maxWidth: 1400, alignment: .leading)
             .padding(80)
         }
         .background(Theme.black)
-        .onAppear {
-            homes.connect()
-            for m in HomeScenes.Moment.allCases {
-                picks[m] = homes.scene(for: m)
-                conditions[m] = homes.condition(for: m)
+        .onAppear { homes.connect() }
+    }
+
+    /// "Mozi · csak sötétben", or "Semmi".
+    private func summary(_ moment: HomeScenes.Moment) -> String {
+        guard let id = homes.scene(for: moment) else { return L("Semmi") }
+        let name = homes.scenes.first { $0.id == id }?.name ?? "–"
+        switch homes.condition(for: moment).rule {
+        case .always: return name
+        case .dark: return "\(name) · \(L("csak sötétben"))"
+        case .light: return "\(name) · \(L("csak világosban"))"
+        }
+    }
+
+    private func icon(_ moment: HomeScenes.Moment) -> String {
+        switch moment {
+        case .start: "play.fill"
+        case .pause: "pause.fill"
+        case .stop: "stop.fill"
+        }
+    }
+}
+
+/// One moment of playback: its scene on the left; on the right when it runs and, unless any time, from when it
+/// counts as dark (or light), each choice with the times it comes to today.
+private struct TVSceneMomentView: View {
+    let moment: HomeScenes.Moment
+    @State private var homes = HomeScenes.shared
+    @State private var pick: UUID?
+    @State private var condition = DaylightCondition.always
+    /// Focus starts on the chosen scene, not on the first row.
+    @FocusState private var focus: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 30) {
+                Text(moment.label).font(.title2)
+                HStack(alignment: .top, spacing: 60) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        TVHeading(text: L("Jelenet"))
+                        choice(L("Semmi"), icon: "nosign", selected: pick == nil) { setScene(nil) }
+                            .focused($focus, equals: "none")
+                        ForEach(homes.scenes) { scene in
+                            choice(multipleHomes ? "\(scene.name) · \(scene.home)" : scene.name, icon: "lightbulb.2",
+                                   selected: pick == scene.id) { setScene(scene.id) }
+                                .focused($focus, equals: scene.id.uuidString)
+                        }
+                    }
+                    .frame(width: 560, alignment: .topLeading)
+                    .focusSection()
+
+                    VStack(alignment: .leading, spacing: 18) {
+                        if pick != nil {
+                            TVHeading(text: L("Mikor fusson?"))
+                            ForEach(DaylightCondition.Rule.allCases) { rule in
+                                choice(label(rule), icon: icon(rule), selected: condition.rule == rule) { setRule(rule) }
+                            }
+                            if condition.rule != .always {
+                                TVHeading(text: condition.rule == .dark ? L("Mikortól számít sötétnek?") : L("Mikortól számít világosnak?"))
+                                    .padding(.top, 24)
+                                ForEach(DaylightCondition.offsets, id: \.self) { m in
+                                    choice(offsetLabel(m), detail: window(m), icon: m == 0 ? (condition.rule == .dark ? "sunset" : "sunrise") : "clock.arrow.2.circlepath",
+                                           selected: condition.offset == m) { setOffset(m) }
+                                }
+                            }
+                        } else {
+                            Text(L("Válassz jelenetet, utána beállíthatod, hogy csak sötétben fusson."))
+                                .font(.callout).foregroundStyle(Theme.muted).padding(.top, 60)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .focusSection()
+                }
             }
+            .frame(maxWidth: 1600, alignment: .leading)
+            .padding(80)
+        }
+        .background(Theme.black)
+        .defaultFocus($focus, pick?.uuidString ?? "none")
+        .animation(.easeOut(duration: 0.2), value: condition)
+        .animation(.easeOut(duration: 0.2), value: pick)
+        .onAppear {
+            pick = homes.scene(for: moment)
+            condition = homes.condition(for: moment)
         }
     }
 
     private var multipleHomes: Bool { Set(homes.scenes.map(\.home)).count > 1 }
 
-    private func pill(_ title: String, id: UUID?, moment: HomeScenes.Moment) -> some View {
-        Button(title) {
-            picks[moment] = id
-            homes.setScene(id, for: moment)
-        }
-        .buttonStyle(TVPillStyle(selected: picks[moment] == id))
-    }
+    private func setScene(_ id: UUID?) { pick = id; homes.setScene(id, for: moment) }
+    private func setRule(_ rule: DaylightCondition.Rule) { condition.rule = rule; homes.setCondition(condition, for: moment) }
+    private func setOffset(_ m: Int) { condition.offset = m; homes.setCondition(condition, for: moment) }
 
-    private func conditionBinding(_ moment: HomeScenes.Moment) -> Binding<DaylightCondition> {
-        Binding(get: { conditions[moment] ?? .always }, set: { conditions[moment] = $0; homes.setCondition($0, for: moment) })
-    }
-}
-
-/// When a scene runs: any time, only when it's dark, only when it's light; with an offset to sunset and sunrise
-/// and the times it comes to today.
-private struct TVSceneCondition: View {
-    @Binding var condition: DaylightCondition
-    @State private var homes = HomeScenes.shared
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            row(L("Mikor fusson?")) {
-                ForEach(DaylightCondition.Rule.allCases) { rule in
-                    Button { condition.rule = rule } label: { Label(label(rule), systemImage: icon(rule)) }
-                        .buttonStyle(TVPillStyle(selected: condition.rule == rule))
-                }
-            }
-            if condition.rule != .always {
-                row(L("Eltolás")) {
-                    ForEach(DaylightCondition.offsets, id: \.self) { m in
-                        Button(offsetLabel(m)) { condition.offset = m }
-                            .buttonStyle(TVPillStyle(selected: condition.offset == m))
+    /// A row of a single choice: a check mark on the chosen one, and a muted detail (the times) on the right.
+    private func choice(_ title: String, detail: String? = nil, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label {
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).lineLimit(1).minimumScaleFactor(0.8)
+                        if let detail { Text(detail).font(.callout).monospacedDigit().opacity(0.7).lineLimit(1) }
                     }
+                    Spacer(minLength: 16)
+                    Image(systemName: "checkmark").opacity(selected ? 1 : 0)
                 }
-                Label(summary, systemImage: condition.rule == .dark ? "moon.stars" : "sun.max")
-                    .font(.callout).foregroundStyle(Theme.muted)
-                    .padding(.leading, 6)
-            }
+            } icon: { Image(systemName: icon) }
         }
-        .padding(.leading, 30)
-        .overlay(alignment: .leading) { Capsule().fill(Theme.raised).frame(width: 4) }
-        .animation(.easeOut(duration: 0.2), value: condition.rule)
-    }
-
-    private func row<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 24) {
-            Text(title).font(.callout).foregroundStyle(Theme.muted).frame(width: 200, alignment: .leading)
-            ScrollView(.horizontal) {
-                HStack(spacing: 20) { content() }.padding(.vertical, 16)
-            }
-            .scrollClipDisabled()
-        }
-        .focusSection()
+        .buttonStyle(TVRowStyle())
     }
 
     private func label(_ rule: DaylightCondition.Rule) -> String {
@@ -130,25 +168,24 @@ private struct TVSceneCondition: View {
         }
     }
 
+    /// Dark counts from sunset + offset: "30 perccel napnyugta előtt". Light counts from sunrise − offset, so the
+    /// same offset reads the other way round there: −30 is "30 perccel napkelte után".
     private func offsetLabel(_ m: Int) -> String {
-        if m == 0 { return L("Pontosan") }
-        let sign = m > 0 ? "+" : "−"
-        return sign + (abs(m) % 60 == 0 ? L("{0} óra", abs(m) / 60) : L("{0} perc", abs(m)))
+        if condition.rule == .dark {
+            if m == 0 { return L("Napnyugtakor") }
+            return m < 0 ? L("{0} perccel napnyugta előtt", -m) : L("{0} perccel napnyugta után", m)
+        }
+        if m == 0 { return L("Napkeltekor") }
+        return m < 0 ? L("{0} perccel napkelte után", -m) : L("{0} perccel napkelte előtt", m)
     }
 
-    /// "Counts as dark: after 16:23 and before 06:56", today's times with the offset.
-    private var summary: String {
-        _ = homes.placeVersion
+    /// The part of today the scene may run in with this offset: "15:23 – 07:56".
+    private func window(_ m: Int) -> String? {
         let today = SunTimes.today(place: homes.place.place)
-        guard let rise = today.sunrise, let set = today.sunset else {
-            let dark = SunTimes.isDark(at: Date(), place: homes.place.place)
-            return dark ? L("Ma egész nap sötét van.") : L("Ma nem megy le a nap.")
-        }
-        let shift = Double(condition.offset) * 60
-        let after = clock(set.addingTimeInterval(shift)), before = clock(rise.addingTimeInterval(-shift))
-        return condition.rule == .dark
-            ? L("Sötétnek számít: {0} után és {1} előtt", after, before)
-            : L("Világosnak számít: {0} és {1} között", before, after)
+        guard let rise = today.sunrise, let set = today.sunset else { return nil }
+        let shift = Double(m) * 60
+        let dusk = clock(set.addingTimeInterval(shift)), dawn = clock(rise.addingTimeInterval(-shift))
+        return condition.rule == .dark ? "\(dusk) – \(dawn)" : "\(dawn) – \(dusk)"
     }
 }
 
@@ -158,7 +195,6 @@ private struct TVSunCard: View {
     @State private var now = Date()
 
     var body: some View {
-        let _ = homes.placeVersion
         let place = homes.place
         let today = SunTimes.today(now, place: place.place)
         let dark = SunTimes.isDark(at: now, place: place.place)
@@ -213,7 +249,6 @@ private struct TVSunPlaceView: View {
     @State private var device = TVDeviceLocation.shared
 
     var body: some View {
-        let _ = homes.placeVersion
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text(L("Hely a napnyugtához")).font(.title2).padding(.bottom, 10)
@@ -226,7 +261,10 @@ private struct TVSunPlaceView: View {
                 } label: {
                     Label {
                         HStack {
-                            Text(L("Automatikus: az Apple TV helye"))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(L("Automatikus"))
+                                Text(automaticSource).font(.callout).opacity(0.7).lineLimit(1)
+                            }
                             Spacer()
                             if device.state == .locating { ProgressView() }
                             else if homes.city == nil { Image(systemName: "checkmark") }
@@ -242,9 +280,7 @@ private struct TVSunPlaceView: View {
                     Text(L("Nem sikerült megtalálni a helyet. Válassz egy várost."))
                         .font(.callout).foregroundStyle(Theme.muted)
                 default:
-                    if homes.city == nil {
-                        Text(L("Hely: {0}", placeLabel(homes.place))).font(.callout).foregroundStyle(Theme.muted)
-                    }
+                    EmptyView()
                 }
 
                 TVHeading(text: L("Város")).padding(.top, 30)
@@ -267,6 +303,13 @@ private struct TVSunPlaceView: View {
             .padding(80)
         }
         .background(Theme.black)
+    }
+
+    /// What "automatic" uses: this Apple TV's location once found, else the time zone's city.
+    private var automaticSource: String {
+        if let d = homes.deviceLocation { let t = placeLabel((d, .device)); return t.prefix(1).uppercased() + t.dropFirst() }
+        let tz = SunPlace.forTimeZone(.current)
+        return placeLabel((tz.place, tz.estimated ? .estimated : .timeZone))
     }
 }
 
