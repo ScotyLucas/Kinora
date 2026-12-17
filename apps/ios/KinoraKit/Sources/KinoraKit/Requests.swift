@@ -23,6 +23,8 @@ public struct DiscoverItem: Codable, Sendable, Identifiable, Hashable {
     public var followed: Bool?
     /// The profile has seen it (kept by TMDB id, also after the file is gone).
     public var watched: Watched?
+    /// On a person's page: the character played or the job done ("Neo", "Director · Screenplay").
+    public var role: String?
 
     public init(id: Int, title: String, kind: String = "movie") {
         self.id = id; self.title = title; self.kind = kind
@@ -31,6 +33,12 @@ public struct DiscoverItem: Codable, Sendable, Identifiable, Hashable {
     public var isSeries: Bool { kind == "series" }
     /// Unique across films and series (the TMDB ids of the two overlap).
     public var key: String { "\(kind ?? "movie")/\(id)" }
+    /// Nothing to do with it: not in a library, not asked for, not seen ("hide what I have or have seen").
+    public var isNew: Bool {
+        if itemId != nil || watched != nil { return false }
+        if let r = request, r != "canceled", r != "denied" { return false }
+        return true
+    }
 }
 
 /// A profile's watch history of one TMDB title.
@@ -290,7 +298,47 @@ public enum BigProvider: CaseIterable, Sendable {
 
 /// The Felfedezés filters (GET /api/discover/browse), the same as on the web page.
 public struct DiscoverFilter: Hashable, Sendable {
-    public enum Sort: String, CaseIterable, Sendable { case popular = "", new, top }
+    public enum Sort: String, CaseIterable, Sendable {
+        case popular = "", new, old, top, votes, title, revenue
+        /// The orders a kind offers (series have no box office).
+        public static func all(series: Bool) -> [Sort] { series ? allCases.filter { $0 != .revenue } : allCases }
+    }
+
+    /// Length presets: films by running time, series by episode length (minutes, 0 open).
+    public enum Runtime: String, CaseIterable, Sendable {
+        case short = "s", medium = "m", long = "l", veryLong = "xl"
+        public static func all(series: Bool) -> [Runtime] { series ? [.short, .medium, .long] : allCases }
+        public func range(series: Bool) -> (min: Int, max: Int) {
+            switch (self, series) {
+            case (.short, true): (0, 30)
+            case (.medium, true): (30, 60)
+            case (.long, true), (.veryLong, true): (60, 0)
+            case (.short, false): (0, 90)
+            case (.medium, false): (90, 120)
+            case (.long, false): (120, 150)
+            case (.veryLong, false): (150, 0)
+            }
+        }
+    }
+
+    /// A series' state: still running, ended, canceled, or coming (planned or in production).
+    public enum Status: String, CaseIterable, Sendable {
+        case running = "0", ended = "3", canceled = "4", coming = "1,2"
+    }
+
+    /// A keyword, studio or network the listing is narrowed by (the name only for the chip).
+    public enum TagKind: String, Sendable { case keyword, noKeyword, studio, network }
+    public struct Tag: Hashable, Sendable {
+        public var kind: TagKind
+        public var id: Int
+        public var name: String
+        public init(kind: TagKind, id: Int, name: String) { self.kind = kind; self.id = id; self.name = name }
+        // the name is a label, not part of what the filter asks for
+        public static func == (a: Tag, b: Tag) -> Bool { a.kind == b.kind && a.id == b.id }
+        public func hash(into h: inout Hasher) { h.combine(kind); h.combine(id) }
+    }
+    /// The vote counts the "how well known" filter offers.
+    public static let voteSteps = [100, 1000, 10000]
 
     /// When a title came out; the ranges follow the current year.
     public enum Years: Hashable, Sendable {
@@ -325,12 +373,35 @@ public struct DiscoverFilter: Hashable, Sendable {
     public var language: String?
     /// Country of origin: "HU" keeps only Hungarian titles, "!HU" leaves them out.
     public var country: String?
+    public var runtime: Runtime?
+    /// At least this many TMDB votes.
+    public var minVotes: Int?
+    /// Series only.
+    public var status: Status?
+    /// Keywords (with or without), studios and networks, in the order they were added.
+    public var tags: [Tag] = []
 
     public init(providers: Set<Int> = []) { self.providers = providers }
+    public init(tag: Tag) { tags = [tag] }
+
+    /// Adds a keyword, studio or network; a keyword is either wanted or left out, never both.
+    public mutating func add(_ t: Tag) {
+        tags.removeAll { $0.id == t.id && ($0.kind == t.kind || ([TagKind.keyword, .noKeyword].contains($0.kind) && [TagKind.keyword, .noKeyword].contains(t.kind))) }
+        tags.append(t)
+    }
+
+    /// Switching between films and series drops what only one of them has.
+    public mutating func fit(series: Bool) {
+        genre = nil
+        if !series { status = nil; tags.removeAll { $0.kind == .network } }
+        if series && sort == .revenue { sort = .popular }
+        if let r = runtime, !Runtime.all(series: series).contains(r) { runtime = nil }
+    }
 
     /// How many filters are set (the sort counts, as on the web).
     public var count: Int {
-        providers.count + [genre != nil, sort != .popular, years != .any, minRating != nil, language != nil, country != nil].filter { $0 }.count
+        providers.count + tags.count + [genre != nil, sort != .popular, years != .any, minRating != nil, language != nil, country != nil,
+                                        runtime != nil, minVotes != nil, status != nil].filter { $0 }.count
     }
     public var isEmpty: Bool { count == 0 }
 
@@ -346,6 +417,18 @@ public struct DiscoverFilter: Hashable, Sendable {
         if let minRating { q.append("rating=\(minRating)") }
         if let language { q.append("lang=\(language)") }
         if let country { q.append("country=\(country.addingPercentEncoding(withAllowedCharacters: .urlQueryValueAllowed) ?? country)") }
+        if let runtime {
+            let r = runtime.range(series: series)
+            if r.min > 0 { q.append("runtime_min=\(r.min)") }
+            if r.max > 0 { q.append("runtime_max=\(r.max)") }
+        }
+        if let minVotes { q.append("votes=\(minVotes)") }
+        if series, let status { q.append("status=\(status.rawValue)") }
+        for (kind, key) in [(TagKind.keyword, "keywords"), (.noKeyword, "nokeywords"), (.studio, "studios"), (.network, "networks")] {
+            if kind == .network && !series { continue }
+            let ids = tags.filter { $0.kind == kind }.map { String($0.id) }
+            if !ids.isEmpty { q.append("\(key)=" + ids.joined(separator: ",")) }
+        }
         q.append("page=\(max(page, 1))")
         return q.joined(separator: "&")
     }

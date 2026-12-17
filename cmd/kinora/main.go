@@ -199,6 +199,9 @@ func run(ctx context.Context, cfg server.Config, log *slog.Logger) error {
 	if v := os.Getenv("KINORA_TMDB_API"); v != "" { // a TMDB proxy or mirror (also used by tests)
 		fetcher.BaseURL = strings.TrimRight(v, "/")
 	}
+	if v := os.Getenv("KINORA_TMDB_IMG"); v != "" { // its image server ("…/t/p/"), for a mirror or a test double
+		fetcher.ImageURL = strings.TrimRight(v, "/") + "/"
+	}
 	if v := os.Getenv("KINORA_OMDB_API"); v != "" { // an OMDb proxy or mirror (also used by tests)
 		fetcher.OmdbURL = v
 	}

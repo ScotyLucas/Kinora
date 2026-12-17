@@ -179,6 +179,7 @@ type movieDetails struct {
 	PosterPath   string  `json:"poster_path"`
 	BackdropPath string  `json:"backdrop_path"`
 	Collection   *struct {
+		ID   int64  `json:"id"`
 		Name string `json:"name"`
 	} `json:"belongs_to_collection"`
 	ReleaseDates struct {

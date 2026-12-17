@@ -14,6 +14,7 @@ type DiscoverItem struct {
 	ItemID   int64          `json:"item_id,omitempty"` // already in a library: open this item
 	Request  string         `json:"request,omitempty"` // state of the newest request for it
 	Followed bool           `json:"followed,omitempty"`
+	Role     string         `json:"role,omitempty"` // on a person's page: the character played or the job done
 	Watched  *store.Watched `json:"watched,omitempty"` // the profile has seen it (even if no longer in the library)
 }
 
@@ -256,4 +257,116 @@ func (m *Manager) LookupSeries(ctx context.Context, q string) ([]DiscoverItem, e
 		return nil, err
 	}
 	return m.markSeries(res), nil
+}
+
+// DiscoverExtras is the lower half of a title's Felfedezés page, its recommendations marked.
+type DiscoverExtras struct {
+	meta.TitleExtras
+	Recommended []DiscoverItem `json:"recommended"`
+}
+
+// Extras returns a title's credits, keywords, studios, collection and recommendations.
+func (m *Manager) Extras(ctx context.Context, kind string, id int64) (*DiscoverExtras, error) {
+	if !m.Enabled() {
+		return nil, ErrDisabled
+	}
+	x, err := m.movies.Extras(ctx, kind, id)
+	if err != nil {
+		return nil, err
+	}
+	d := &DiscoverExtras{TitleExtras: x}
+	if kind == "series" {
+		d.Recommended = m.markSeries(x.Recommended)
+	} else {
+		d.Recommended = m.mark(x.Recommended)
+	}
+	return d, nil
+}
+
+// DiscoverPerson is a person's page with every title marked like the other lists.
+type DiscoverPerson struct {
+	meta.PersonInfo
+	KnownFor []DiscoverItem `json:"known_for"`
+	Credits  []DiscoverItem `json:"credits"`
+}
+
+// markCredits marks a mixed list of films and series, keeping its order and the roles.
+func (m *Manager) markCredits(in []meta.PersonCredit) []DiscoverItem {
+	var mv, tv []meta.SearchResult
+	for _, c := range in {
+		if c.Kind == "series" {
+			tv = append(tv, c.SearchResult)
+		} else {
+			mv = append(mv, c.SearchResult)
+		}
+	}
+	mm, mt := m.mark(mv), m.markSeries(tv)
+	out := make([]DiscoverItem, 0, len(in))
+	i, j := 0, 0
+	for _, c := range in {
+		var it DiscoverItem
+		if c.Kind == "series" {
+			it, j = mt[j], j+1
+		} else {
+			it, i = mm[i], i+1
+		}
+		it.Role = c.Role
+		out = append(out, it)
+	}
+	return out
+}
+
+// Person returns a person with their filmography.
+func (m *Manager) Person(ctx context.Context, id int64) (*DiscoverPerson, error) {
+	if !m.Enabled() {
+		return nil, ErrDisabled
+	}
+	p, err := m.movies.Person(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &DiscoverPerson{PersonInfo: p, KnownFor: m.markCredits(p.KnownFor), Credits: m.markCredits(p.Credits)}, nil
+}
+
+// DiscoverCollection is a film collection with its parts marked.
+type DiscoverCollection struct {
+	meta.CollectionInfo
+	Parts []DiscoverItem `json:"parts"`
+}
+
+// Collection returns a film collection.
+func (m *Manager) Collection(ctx context.Context, id int64) (*DiscoverCollection, error) {
+	if !m.Enabled() {
+		return nil, ErrDisabled
+	}
+	c, err := m.movies.Collection(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &DiscoverCollection{CollectionInfo: c, Parts: m.mark(c.Parts)}, nil
+}
+
+// SearchTags finds keywords or studios for the filter bar.
+func (m *Manager) SearchTags(ctx context.Context, what, q string) ([]meta.Tag, error) {
+	if !m.Enabled() {
+		return nil, ErrDisabled
+	}
+	return m.movies.SearchTags(ctx, what, q)
+}
+
+// TagNames names the keyword, studio and network ids of a filter link; unknown ones are left out.
+func (m *Manager) TagNames(ctx context.Context, ids map[string][]int) map[string][]meta.Tag {
+	out := map[string][]meta.Tag{}
+	if !m.Enabled() {
+		return out
+	}
+	for what, list := range ids {
+		out[what] = []meta.Tag{}
+		for _, id := range list {
+			if t, err := m.movies.TagName(ctx, what, id); err == nil {
+				out[what] = append(out[what], t)
+			}
+		}
+	}
+	return out
 }

@@ -140,6 +140,15 @@ func (f *fakeTMDB) TitleProviders(context.Context, string, int64) (meta.WhereToW
 	return meta.WhereToWatch{}, nil
 }
 func (f *fakeTMDB) WatchRegion() string { return "HU" }
+func (f *fakeTMDB) Extras(context.Context, string, int64) (meta.TitleExtras, error) {
+	return meta.TitleExtras{}, nil
+}
+func (f *fakeTMDB) Person(context.Context, int64) (meta.PersonInfo, error) { return meta.PersonInfo{}, nil }
+func (f *fakeTMDB) Collection(context.Context, int64) (meta.CollectionInfo, error) {
+	return meta.CollectionInfo{}, nil
+}
+func (f *fakeTMDB) SearchTags(context.Context, string, string) ([]meta.Tag, error) { return nil, nil }
+func (f *fakeTMDB) TagName(context.Context, string, int) (meta.Tag, error)        { return meta.Tag{}, nil }
 
 func jsonInt(n int64) string { b, _ := json.Marshal(n); return string(b) }
 

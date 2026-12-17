@@ -51,7 +51,7 @@ struct DiscoverView: View {
     @State private var selected: DiscoverItem?
     /// The filters of the web page; with any set, a paged grid stands in for the shelves.
     @State private var filter = DiscoverFilter()
-    /// Leaves out what the library has or someone already asked for.
+    /// Leaves out what the library has, someone already asked for, or the profile has seen (kept per profile).
     @State private var onlyNew = false
     @State private var browse: Browse?
     @State private var browseError: String?
@@ -93,6 +93,8 @@ struct DiscoverView: View {
             ToolbarItem(placement: .topBarTrailing) { AccountMenu() }
         }
         .onAppear(perform: takeHandedQuery)
+        .onAppear { onlyNew = DiscoverHide.get(model) }
+        .onChange(of: onlyNew) { DiscoverHide.set(onlyNew, model) }
         .onChange(of: model.discoverQuery) { takeHandedQuery() }
         .task { if options == nil, let client = model.client { options = try? await client.discoverOptions() } }
         .task(id: kind) { if shelves[kind] == nil { await loadShelves() } }
@@ -110,7 +112,8 @@ struct DiscoverView: View {
         }
         .sheet(item: $selected) { item in
             DiscoverDetailSheet(item: item, open: { lib in selected = nil; open(lib) }, changed: refresh,
-                                filterBy: { p in show(p, series: item.isSeries) })
+                                filterBy: { p in show(p, series: item.isSeries) },
+                                filterTag: { t, series in show(t, series: series) })
                 // Passed on by hand: on the Mac (Catalyst) a sheet does not always inherit the environment.
                 .environment(model).environment(\.locale, Language.shared.locale)
         }
@@ -118,10 +121,7 @@ struct DiscoverView: View {
 
     /// Keeps a title unless "only what I don't have" leaves it out (the web page's rule).
     private func keep(_ it: DiscoverItem) -> Bool {
-        guard onlyNew else { return true }
-        if it.itemId != nil { return false }
-        if let r = it.request, r != "canceled", r != "denied" { return false }
-        return true
+        !onlyNew || it.isNew
     }
 
     /// A service of a title's "where to watch": everything it has, of the title's kind.
@@ -133,7 +133,14 @@ struct DiscoverView: View {
         }
         kind = series ? .series : .movies
         filter = DiscoverFilter(providers: [p.id])
-        onlyNew = false
+    }
+
+    /// A keyword, studio or network of a title: its titles, of the title's kind.
+    private func show(_ t: DiscoverFilter.Tag, series: Bool) {
+        selected = nil
+        query = ""
+        kind = series ? .series : .movies
+        filter = DiscoverFilter(tag: t)
     }
 
     // MARK: - browsing
@@ -148,7 +155,7 @@ struct DiscoverView: View {
             .frame(maxWidth: metrics.regular ? 360 : .infinity)
             .padding(.horizontal, metrics.gutter)
             .onChange(of: kind) {
-                filter.genre = nil  // the genres differ between films and series
+                filter.fit(series: kind == .series)  // genres, networks, the state and some orders differ
                 Haptic.select.play()
             }
 
@@ -281,7 +288,7 @@ struct DiscoverView: View {
                 } description: {
                     if !filter.providers.isEmpty { Text(L("A szolgáltatók kínálata országonként más. Próbáld kevesebb szűrővel.")) }
                 } actions: {
-                    Button(L("Szűrők törlése")) { filter = DiscoverFilter(); onlyNew = false }
+                    Button(L("Szűrők törlése")) { filter = DiscoverFilter() }
                 }
                 .padding(.top, 30)
             } else {
@@ -427,6 +434,8 @@ struct DiscoverView: View {
 /// A TMDB poster with the title and a badge for what the server knows about it.
 struct DiscoverCard: View {
     var item: DiscoverItem
+    /// Said in place of the server's badge, in amber (a collection shelf's "this one").
+    var mark: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -436,7 +445,8 @@ struct DiscoverCard: View {
                 .clipShape(.rect(cornerRadius: 8))
                 .pointerLift(cornerRadius: 8)
             Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-            Text(item.year.map(String.init) ?? " ")
+            // no release date yet: an announced title, not a blank line
+            Text(item.year.flatMap { $0 > 0 ? String($0) : nil } ?? L("Bejelentve"))
                 .font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
         }
         .accessibilityElement(children: .combine)
@@ -467,6 +477,7 @@ struct DiscoverCard: View {
     }
 
     private var badgeText: String? {
+        if let mark { return mark }
         if let s = AcqRequest.Status(state: item.request) { return s.label }
         if item.itemId != nil { return item.isSeries ? L("Van belőle") : L("Könyvtárban") }
         if item.followed == true { return L("Figyelve") }
@@ -477,12 +488,13 @@ struct DiscoverCard: View {
         if let t = badgeText {
             let st = AcqRequest.Status(state: item.request)
             let warn = st == .denied || st == .failed
+            let lit = mark != nil || (item.itemId != nil && item.request == nil)
             Text(t)
                 .font(.caption2.weight(.bold))
                 .lineLimit(1)
                 .padding(.horizontal, 7).padding(.vertical, 3)
-                .foregroundStyle(item.itemId != nil && item.request == nil ? Theme.amberInk : Theme.plasterBright)
-                .background(item.itemId != nil && item.request == nil ? Theme.amber : (warn ? Theme.danger.opacity(0.9) : Theme.black.opacity(0.78)),
+                .foregroundStyle(lit ? Theme.amberInk : Theme.plasterBright)
+                .background(lit ? Theme.amber : (warn ? Theme.danger.opacity(0.9) : Theme.black.opacity(0.78)),
                             in: .capsule)
         }
     }

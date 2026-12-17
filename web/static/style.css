@@ -1160,14 +1160,15 @@ p.bad, span.bad, div.bad { color: var(--danger); }
 .disc-bar > .search-field { min-height: calc(var(--hit) + var(--s3)); font-size: var(--f2, 1.0625rem); }
 /* films | series: one segmented control */
 .disc-view { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; }
-.disc-view-r { display: flex; align-items: center; gap: var(--s2); margin-left: auto; }
+.disc-view-r { display: flex; align-items: center; gap: var(--s2); margin-left: auto; min-width: 0; max-width: 100%; }
 .seg { display: inline-flex; padding: 3px; gap: 2px; border: var(--hair) solid var(--rule); border-radius: 999px; background: var(--g1); }
 .seg button { min-height: calc(var(--hit) - 6px - 2 * var(--hair)); padding: 0 var(--s4); border: 0; border-radius: 999px; background: transparent; color: var(--t1); font: inherit; font-weight: 700; cursor: pointer; transition: background var(--t-out) var(--ease), color var(--t-out) var(--ease); }
 .seg button:hover { color: var(--t0); }
 .seg button.on { background: var(--amber); color: var(--amber-ink); }
 /* sort: quiet inline select */
-.disc-sort { display: inline-flex; align-items: center; gap: var(--s1); color: var(--t2); font-size: var(--f0); cursor: pointer; }
-.disc-sort select { width: auto; min-height: var(--hit); border-color: transparent; background-color: transparent; color: var(--t0); font-weight: 700; padding-left: var(--s2); }
+.disc-sort { display: inline-flex; align-items: center; gap: var(--s1); color: var(--t2); font-size: var(--f0); cursor: pointer; min-width: 0; }
+.disc-sort > span { white-space: nowrap; }
+.disc-sort select { width: auto; min-height: var(--hit); border-color: transparent; background-color: transparent; color: var(--t0); font-weight: 700; padding-left: var(--s2); min-width: 0; text-overflow: ellipsis; }
 .disc-sort select:hover { border-color: var(--rule); background-color: var(--g2); }
 /* streaming services: a dropdown in the filter row */
 .disc-stream { display: inline-flex; }
@@ -1185,7 +1186,7 @@ p.bad, span.bad, div.bad { color: var(--danger); }
 /* the rest of the filters: pills that light up when set */
 .disc-filters { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .disc-filters select, .fchip { width: auto; min-height: calc(var(--hit) - var(--s2)); border-radius: 999px; font-size: var(--f0); background-color: var(--g1); color: var(--t1); }
-.disc-filters select { padding-left: var(--s4); }
+.disc-filters select { padding-left: var(--s4); field-sizing: content; } /* as wide as the chosen value, not the longest option */
 .disc-filters select:hover, .fchip:hover { border-color: var(--rule-hi); color: var(--t0); }
 .disc-filters select.on { border-color: var(--amber-dim); color: var(--amber); background-color: color-mix(in srgb, var(--amber) 14%, var(--g1)); font-weight: 700; }
 .fchip { display: inline-flex; align-items: center; gap: var(--s1); padding: 0 var(--s4); border: var(--hair) solid var(--rule); font-family: inherit; cursor: pointer; }
@@ -1220,6 +1221,96 @@ p.bad, span.bad, div.bad { color: var(--danger); }
 .req-list .entry { align-items: center; }
 .req-list .entry > div:first-of-type { flex: 1; }
 @media (max-width: 760px) { .disc-detail { flex-direction: column; } }
+
+/* ---- Felfedezés, deeper: a dialog's lower half (people, collection, tags, more like this) */
+.disc-modal .disc-extras { margin-top: var(--s5); padding-top: var(--s4); border-top: var(--hair) solid var(--rule); }
+.disc-xload { display: grid; gap: var(--s3); }
+.disc-xload i { display: block; height: var(--s4); border-radius: var(--r1); background: linear-gradient(90deg, var(--g1), var(--g3), var(--g1)); background-size: 200% 100%; animation: a-shine 1.4s linear infinite; }
+.disc-xload i:first-child { width: 40%; } .disc-xload i:last-child { width: 70%; }
+.disc-xsec { margin-top: var(--s5); }
+.disc-xsec:first-child { margin-top: 0; }
+.disc-xsec h3 { font-size: var(--f2); font-weight: 700; color: var(--t0); margin-bottom: var(--s2); }
+.disc-crew { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s1) var(--s4); margin: 0 0 var(--s4); font-size: var(--f1); }
+.disc-crew dt { color: var(--t2); }
+.disc-crew dd { margin: 0; color: var(--t1); }
+.disc-crew a, .disc-crew a:visited { color: var(--t0); text-decoration: none; display: inline-flex; align-items: center; min-height: calc(var(--hit) - var(--s3)); }
+.disc-crew a:hover { color: var(--amber); }
+/* people: a portrait case like a poster, the initials when TMDB has no photo */
+.shelf-track.disc-people { grid-auto-columns: clamp(96px, 11vw, 120px); }
+.disc-person { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; color: var(--t1); text-decoration: none; scroll-snap-align: start; border-radius: var(--r2); outline: none; }
+.disc-person b { font-size: var(--f1); color: var(--t0); line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.disc-person .small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
+.disc-face { position: relative; aspect-ratio: 2 / 3; border-radius: var(--r2); overflow: hidden; background: var(--g2); border: var(--frame) solid var(--rule); display: grid; place-items: center; transition: border-color var(--t-out) var(--ease); }
+.disc-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.disc-face span { font-family: var(--display); font-size: var(--f5); font-weight: 700; color: var(--t2); letter-spacing: .04em; }
+.disc-person:hover .disc-face, .disc-person:focus-visible .disc-face, html.tv .disc-person:focus .disc-face { border-color: var(--amber); }
+.disc-person:focus-visible { outline: none; }
+/* the collection a film belongs to: its backdrop behind the one scrim */
+.disc-colban { position: relative; display: flex; align-items: flex-end; min-height: 112px; margin-top: var(--s5); border: var(--hair) solid var(--rule-hi); border-radius: var(--r2); overflow: hidden; background: var(--g2); color: var(--t0); text-decoration: none; transition: border-color var(--t-out) var(--ease); }
+.disc-colban img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.disc-colban::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgb(var(--scrim) / .94) 0%, rgb(var(--scrim) / .7) 55%, rgb(var(--scrim) / .2) 100%); }
+.disc-colban-t { position: relative; z-index: 2; display: grid; gap: 2px; padding: var(--s4); }
+.disc-colban-t .small { color: var(--t2); }
+.disc-colban-t b { font-size: var(--f3); line-height: 1.2; }
+.disc-colban-t .disc-colban-go { color: var(--t1); margin-top: var(--s1); }
+.disc-colban:hover, .disc-colban:focus-visible, html.tv .disc-colban:focus { border-color: var(--amber); }
+.disc-colban:hover .disc-colban-go, .disc-colban:focus-visible .disc-colban-go { color: var(--amber); }
+/* studios, networks and keywords: each opens the Felfedezés filtered to it */
+.disc-tagrow { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-bottom: var(--s2); }
+.disc-tagrow > .muted { min-width: 7.5em; }
+.disc-tag, .disc-tag:visited { display: inline-flex; align-items: center; min-height: calc(var(--hit) - var(--s2)); padding: 0 var(--s3); border: var(--hair) solid var(--rule); border-radius: 999px; background: var(--g1); color: var(--t1); font-size: var(--f0); text-decoration: none; transition: border-color var(--t-out) var(--ease), color var(--t-out) var(--ease); }
+.disc-tag:hover, .disc-tag:focus-visible, html.tv .disc-tag:focus { border-color: var(--amber); color: var(--t0); }
+.acq-card .disc-role { color: var(--t2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
+.modal .foot .disc-back { margin-right: auto; }
+/* the dialog got long: Ask / Watch stay in reach at the bottom while the lower half scrolls */
+.disc-modal .foot { position: sticky; bottom: calc(-1 * var(--s5)); z-index: 3; margin: var(--s5) calc(-1 * var(--s5)) calc(-1 * var(--s5)); padding: var(--s3) var(--s5) var(--s5); background: var(--g2); border-top: var(--hair) solid var(--rule); }
+@media (max-width: 760px) {
+  .disc-tagrow > .muted { min-width: 0; flex-basis: 100%; }
+  .disc-crew { grid-template-columns: 1fr; gap: 0; }
+  .disc-crew dd { margin-bottom: var(--s2); }
+}
+
+/* ---- a person's and a collection's page */
+.detail.disc-head { margin: var(--s6) 0 var(--s4); align-items: start; }
+.detail .poster .disc-face.big { position: absolute; inset: 0; border: 0; border-radius: 0; }
+.detail .poster .disc-face.big span { font-size: var(--f6); }
+.disc-head .overview { margin-bottom: var(--s3); }
+.disc-view > .fchip { margin-left: auto; }
+@media (max-width: 760px) {
+  .detail.disc-head { grid-template-columns: 112px minmax(0, 1fr); gap: var(--s4); }
+  .detail.disc-head .poster { display: block; }
+  .detail.disc-head h1 { font-size: var(--f5); }
+}
+/* a library film's collection on its title page */
+.item-col .shelf-head h2 { display: flex; align-items: baseline; gap: var(--s3); flex-wrap: wrap; }
+.item-col-n { font-family: var(--text); font-size: var(--f1); font-weight: 400; font-variant-numeric: tabular-nums; }
+.item-col .acq-card { scroll-snap-align: start; text-decoration: none; }
+.item-col .acq-card.missing .acq-poster > * { opacity: .45; }
+.item-col div.acq-card.missing { cursor: default; }
+.item-col .acq-card.self .acq-poster { border: var(--frame) solid var(--amber-dim); }
+.disc-asklist { max-height: 40vh; overflow: auto; margin: var(--s3) 0; padding-left: var(--s5); color: var(--t1); }
+.disc-asklist li { padding: 2px 0; }
+
+/* ---- the filter bar: keyword and studio search, the chosen ones as chips */
+.disc-tagsearch { display: inline-flex; align-items: center; }
+.disc-tagsearch input { width: 15em; min-height: calc(var(--hit) - var(--s2)); padding: 0 var(--s3) 0 calc(var(--s3) + var(--i-s) + var(--s2)); border-radius: 999px; font-size: var(--f0); background: var(--g1); }
+.disc-tagico { position: absolute; left: var(--s3); top: 50%; translate: 0 -50%; color: var(--t2); display: grid; pointer-events: none; }
+.disc-tagico svg { width: var(--i-s); height: var(--i-s); }
+.disc-tpop { left: 0; right: auto; min-width: 18em; max-height: 60vh; overflow: auto; }
+.disc-tghead { padding: var(--s2) var(--s3) var(--s1); font-size: var(--f0); color: var(--t2); }
+.disc-titem { display: flex; align-items: center; gap: var(--s1); }
+.disc-titem > button:first-child { flex: 1; min-width: 0; }
+.disc-titem > button:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-pop .disc-titem .disc-tx { width: auto; flex: none; color: var(--t2); font-size: var(--f0); }
+.menu-pop .disc-titem .disc-tx:hover, .menu-pop .disc-titem .disc-tx:focus-visible { color: var(--t0); }
+.disc-tnone { padding: var(--s2) var(--s3); }
+.disc-active { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s3) 0 0; }
+.disc-active[hidden] { display: none; }
+.disc-tchip { gap: var(--s2); }
+.disc-tchip .disc-tkind { color: var(--amber-dim); font-weight: 400; }
+.disc-tchip svg { width: var(--i-xs); height: var(--i-xs); }
+@media (max-width: 860px) { .disc-tagsearch, .disc-tagsearch input { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .disc-xload i { animation: none; } .disc-face, .disc-colban, .disc-tag { transition: none; } }
 .req-list .entry > .row-gap { flex: none; min-width: 0; }
 
 /* ---- series */

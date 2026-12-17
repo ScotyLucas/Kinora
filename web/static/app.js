@@ -354,7 +354,7 @@ async function routeView(p0, p1, p2, q) {
     case 'search': return await viewSearch(q.get('q') || '');
     case 'collections': return p1 === 'new' ? await viewCollectionEdit(null, q) : p2 === 'edit' ? await viewCollectionEdit(+p1) : p1 ? await viewCollection(+p1) : await viewCollections();
     case 'downloads': return await viewDownloads();
-    case 'discover': return await viewDiscover(q);
+    case 'discover': return p1 === 'person' ? await viewDiscPerson(+p2) : p1 === 'collection' ? await viewDiscCollection(+p2) : await viewDiscover(q);
     case 'requests': return await viewRequests();
     case 'party': return await viewPartyJoin(p1);
     case 'admin': return await viewAdmin(p1 || 'dash');
@@ -1516,6 +1516,7 @@ async function viewItem(id) {
         playTarget && h('button.btn.primary.big', { onclick: () => go('#/play/' + playTarget.id) }, icon('play'), playLabel),
         itemTrailerBtn(it), langBtn, moreBtn,
         h('div.marks', null, playedBtn, favBtn, hideBtn, stars))))));
+  if (it.kind === 'movie' && it.tmdb_id) main.append(itemCollectionShelf(it));
   main.append(h('div.below', null,
     sideInfo.childElementCount > 0 && h('section', null, h('h2', null, T.data), sideInfo), // a series without metadata has nothing to list
     boxSlot,
@@ -5003,11 +5004,13 @@ const reqDrop = (r, done) => ['pending', 'approved', 'waiting', 'failed', 'denie
     await api('DELETE', '/api/requests/' + r.id); toast(closed ? T.reqRemovedToast : T.reqCanceledToast); done && done();
   } }, r.status === 'failed' || r.status === 'denied' ? T.reqRemove : T.reqCancel);
 
-function discoverTile(it, onChange) {
-  const open = () => it.kind === 'series' ? seriesDialog(it.id, onChange) : discoverDialog(it.id, onChange);
+// nav(it), when given, opens the title instead (a dialog's "more like this" replaces that dialog)
+function discoverTile(it, onChange, nav) {
+  const open = () => nav ? nav(it) : openDisc(it, onChange);
   return h('button.acq-card' + (it.item_id && it.kind !== 'series' ? '.have' : ''), { type: 'button', 'aria-label': it.title + (it.year ? ' (' + it.year + ')' : ''), onclick: open },
     h('div.acq-poster', null, it.poster ? h('img', { src: it.poster, alt: '', loading: 'lazy' }) : h('span', null, it.title), seenMark(it)),
-    h('b', null, it.title), h('span.muted.small', null, it.year || '–', it.rating > 0 ? ' · ★ ' + num(it.rating, 1) : ''),
+    h('b', null, it.title), h('span.muted.small', null, it.year || T.discTBA, it.rating > 0 ? ' · ★ ' + num(it.rating, 1) : ''),
+    it.role && h('span.small.disc-role', null, discRole(it.role)),
     it.request && it.request !== 'canceled' ? h('span.badge' + (it.request === 'denied' || it.request === 'failed' ? '.warn' : ''), null, reqLabel(it.request))
       : it.item_id ? h('span.badge.acq-have', null, it.kind === 'series' ? T.discHaveSeries : T.discHave)
       : it.followed ? h('span.badge', null, T.seriesFollowedShort) : null);
@@ -5097,7 +5100,192 @@ async function playTrailerOf(it) {
   if (t && t.key) trailerModal(it, t); else toast(T.noTrailer);
 }
 
-async function discoverDialog(id, onChange) {
+// "Hide what I have or have seen": kept per profile on this device, applied to every Felfedezés list
+const discHideKey = () => 'kinora-disc-hide-' + (state.me && state.me.profile ? state.me.profile.id : 0);
+function discHidePref() { try { return localStorage.getItem(discHideKey()) === '1'; } catch { return false; } }
+function setDiscHidePref(on) { try { localStorage.setItem(discHideKey(), on ? '1' : '0'); } catch { /* private mode: this visit only */ } }
+// nothing to do with it: it is in a library, it was asked for, or the profile has seen it
+const discNew = it => !it.item_id && !it.watched && !(it.request && it.request !== 'canceled' && it.request !== 'denied');
+
+// TMDB's English job and department names, as the people pages show them
+const DISC_JOBS = { Director: 'discJobDirector', Screenplay: 'discJobScreenplay', Writer: 'discJobWriter', Novel: 'discJobNovel', Creator: 'discJobCreator',
+  'Original Music Composer': 'discJobMusic', 'Director of Photography': 'discJobCamera' };
+const DISC_DEPTS = { Acting: 'discDeptActing', Directing: 'discJobDirector', Writing: 'discJobWriter', Production: 'discDeptProduction', Sound: 'discJobMusic',
+  Camera: 'discJobCamera', Editing: 'discDeptEditing', Creator: 'discJobCreator' };
+const discJob = j => (DISC_JOBS[j] && T[DISC_JOBS[j]]) || j;
+const discRole = r => (r || '').split(' · ').map(discJob).join(' · ');
+const discDept = d => (DISC_DEPTS[d] && T[DISC_DEPTS[d]]) || d || '';
+
+// a person's face, or their initials on the panel when TMDB has no photo
+const initials = n => (n || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const discFace = (p, big) => h('div.disc-face' + (big ? '.big' : ''), null, p.photo ? h('img', { src: p.photo, alt: '', loading: 'lazy' }) : h('span', { 'aria-hidden': 'true' }, initials(p.name)));
+const discPersonCard = p => h('a.disc-person', { href: '#/discover/person/' + p.id, 'aria-label': p.role ? p.name + ', ' + discRole(p.role) : p.name },
+  discFace(p), h('b', null, p.name), p.role && h('span.muted.small', null, discRole(p.role)));
+
+// opens a title's Felfedezés dialog; back() reopens the dialog it was reached from
+const openDisc = (it, onChange, back) => it.kind === 'series' ? seriesDialog(it.id, onChange, back) : discoverDialog(it.id, onChange, back);
+
+// The lower half of a title's dialog, loaded after the dialog is open: who made it and who is in it, its
+// studios and keywords (each opens the Felfedezés filtered to it), its collection and what to watch after it.
+function discExtras(kind, id, here) {
+  const slot = h('div.disc-extras', { 'aria-busy': 'true' }, h('div.disc-xload', { role: 'status', 'aria-label': T.loading }, h('i'), h('i'), h('i')));
+  const kq = kind === 'series' ? 'kind=series&' : '';
+  GET(`/api/discover/${kind === 'series' ? 'series' : 'movies'}/${id}/extras`, { quiet: true }).then(x => {
+    const byRole = new Map();
+    for (const c of x.crew) byRole.set(c.role, [...(byRole.get(c.role) || []), c]);
+    const crew = byRole.size > 0 && h('dl.disc-crew', null, [...byRole].map(([role, ps]) => [
+      h('dt', null, discJob(role)), h('dd', null, ps.map((p, i) => [i ? ', ' : '', h('a', { href: '#/discover/person/' + p.id }, p.name)]))]));
+    const cast = x.cast.length > 0 && h('section.disc-xsec', { 'aria-label': T.discCast },
+      h('h3', null, T.discCast), h('div.shelf-track.disc-people', null, x.cast.map(discPersonCard)));
+    const col = x.collection && h('a.disc-colban', { href: '#/discover/collection/' + x.collection.id },
+      x.collection.backdrop && h('img', { src: x.collection.backdrop, alt: '', loading: 'lazy' }),
+      h('span.disc-colban-t', null, h('span.small', null, T.discPartOf), h('b', null, x.collection.name), h('span.small.disc-colban-go', null, T.discOpenCollection)));
+    const tag = (href, name) => h('a.disc-tag', { href }, name);
+    const houses = kind === 'series' ? x.networks.map(n => tag('#/discover?kind=series&nw=' + n.id, n.name)) : [];
+    houses.push(...x.studios.map(s => tag('#/discover?' + kq + 'co=' + s.id, s.name)));
+    const tags = (houses.length > 0 || x.keywords.length > 0) && h('div.disc-xsec', null,
+      houses.length > 0 && h('div.disc-tagrow', null, h('span.muted.small', null, kind === 'series' ? T.discMadeBySeries : T.discMadeBy), houses),
+      x.keywords.length > 0 && h('div.disc-tagrow', null, h('span.muted.small', null, T.discKeywords), x.keywords.map(k => tag('#/discover?' + kq + 'kw=' + k.id, k.name))));
+    const hide = discHidePref();
+    const recs = x.recommended.filter(it => !hide || discNew(it));
+    const more = recs.length > 0 && h('section.disc-xsec', { 'aria-label': T.discMoreLike },
+      h('h3', null, T.discMoreLike), h('div.shelf-track.poster', null, recs.map(it => discoverTile(it, here.onChange, it2 => here.go(it2)))));
+    put(slot, crew, cast, col, tags, more);
+    slot.removeAttribute('aria-busy');
+    if (!slot.firstChild) slot.remove();
+  }).catch(() => slot.remove());
+  return slot;
+}
+
+// A library film's TMDB collection on its title page: every part in release order, the ones in the library to open,
+// the missing ones dimmed (and, for a profile that may ask, one tap from asking for them). Hidden when there is none.
+function itemCollectionShelf(it) {
+  const slot = h('section.shelf.item-col', { hidden: true });
+  GET(`/api/items/${it.id}/tmdb-collection`, { quiet: true }).then(c => {
+    if (!c || !c.parts || c.parts.length < 2) return;
+    const asked = p => p.request && p.request !== 'canceled' && p.request !== 'denied';
+    const missing = c.parts.filter(p => !p.item_id && !asked(p)).length;
+    const card = p => {
+      const self = p.item_id === it.id;
+      const body = [h('div.acq-poster', null, p.poster ? h('img', { src: p.poster, alt: '', loading: 'lazy' }) : h('span', null, p.title)),
+        h('b', null, p.title), h('span.muted.small', null, p.year || T.discTBA),
+        self ? h('span.badge.hot', null, T.colThisOne) : p.item_id ? h('span.badge.acq-have', null, T.discHave) : asked(p) ? h('span.badge', null, reqLabel(p.request)) : h('span.badge', null, T.colMissing)];
+      const label = p.title + (p.year ? ' (' + p.year + ')' : '');
+      if (p.item_id) return h('a.acq-card' + (self ? '.self' : ''), { href: '#/item/' + p.item_id, 'aria-label': label, 'aria-current': self ? 'page' : null }, body);
+      if (c.can_request) return h('button.acq-card.missing', { type: 'button', 'aria-label': label + ' – ' + T.colMissing, onclick: () => discoverDialog(p.id, () => route()) }, body);
+      return h('div.acq-card.missing', { 'aria-label': label + ' – ' + T.colMissing }, body);
+    };
+    put(slot,
+      h('div.shelf-head', null, h('h2', null, T.colPartOf(c.name), h('span.muted.item-col-n', null, T.colHaveOf(c.have, c.parts.length))),
+        c.can_request ? h('a', { href: '#/discover/collection/' + c.id }, missing > 0 ? T.colAskMissing(missing) : T.discOpenCollection) : null),
+      h('div.shelf-track.poster', null, c.parts.map(card)));
+    slot.hidden = false;
+  }).catch(() => {});
+  return slot;
+}
+
+// ===================================================================== Felfedezés: a person
+async function viewDiscPerson(id) {
+  if (!state.me.can_request) return go('#/home');
+  const p = await GET('/api/discover/person/' + id);
+  const main = shell('discover');
+  document.title = p.name;
+  const dt = s => s && new Date(s + 'T12:00:00').toLocaleDateString(T.locale, { year: 'numeric', month: 'long', day: 'numeric' });
+  const age = (from, to) => { const a = new Date(from), b = to ? new Date(to) : new Date(); let n = b.getFullYear() - a.getFullYear(); if (b < new Date(b.getFullYear(), a.getMonth(), a.getDate())) n--; return n; };
+  const facts = h('div.facts', null,
+    p.born && h('span', null, T.discBorn(dt(p.born)) + (p.died ? '' : ' · ' + T.discAge(age(p.born)))),
+    p.died && h('span', null, T.discDied(dt(p.died)) + (p.born ? ' · ' + T.discAgeAtDeath(age(p.born, p.died)) : '')),
+    p.place && h('span', null, p.place));
+  const bio = p.bio && h('p.overview', null, p.bio);
+  const bioMore = bio && h('button.overview-more.disc-biomore', { type: 'button', hidden: true, 'aria-expanded': 'false', onclick: () => {
+    const open = bio.classList.toggle('open');
+    bioMore.textContent = open ? T.readLess : T.readMore;
+    bioMore.setAttribute('aria-expanded', String(open));
+  } }, T.readMore);
+  main.append(h('section.detail.disc-head', null,
+    h('div.poster', null, discFace(p, true)),
+    h('div', null, p.department && h('div.sub', null, discDept(p.department)), h('h1', null, p.name), facts, bio, bioMore)));
+  if (bioMore) requestAnimationFrame(() => { bioMore.hidden = bio.scrollHeight <= bio.clientHeight + 1; });
+
+  const reload = () => route();
+  // the best known first – only worth a shelf of its own when the filmography is long
+  if (p.credits.length > 12 && p.known_for.length > 3) main.append(h('section.shelf.disc-shelf', { 'aria-label': T.discKnownFor },
+    h('div.shelf-head', null, h('h2', null, T.discKnownFor)),
+    h('div.shelf-track.poster', null, p.known_for.map(it => discoverTile(it, reload)))));
+
+  // the filmography: everything, or the films or the series only; "hide what I have" works here too
+  const nMovies = p.credits.filter(c => c.kind === 'movie').length, nSeries = p.credits.length - nMovies;
+  let tab = 'all', hide = discHidePref();
+  const tabs = h('div.seg.disc-kind', { role: 'tablist', 'aria-label': T.discFilmography });
+  const hideBtn = h('button.fchip', { type: 'button' });
+  const grid = h('div.acq-results');
+  const paint = () => {
+    put(tabs, [['all', T.discAllN(p.credits.length)], ['movie', T.discMoviesN(nMovies)], ['series', T.discSeriesN(nSeries)]]
+      .filter(([k]) => k === 'all' || (k === 'movie' ? nMovies : nSeries) > 0)
+      .map(([k, l]) => h('button' + (tab === k ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; paint(); } }, l)));
+    hideBtn.classList.toggle('on', hide); hideBtn.setAttribute('aria-pressed', String(hide));
+    const inTab = p.credits.filter(c => tab === 'all' || c.kind === tab);
+    const list = inTab.filter(c => !hide || discNew(c));
+    // how many the switch keeps out of sight, so a short list does not look like a gap in the data
+    put(hideBtn, hide ? icon('check') : null, T.discOnlyNew, hide && list.length < inTab.length ? h('span.n', null, ' · ' + (inTab.length - list.length)) : null);
+    put(grid, list.length ? list.map(it => discoverTile(it, reload)) : h('p.muted', null, T.discNothingNew));
+  };
+  hideBtn.onclick = () => { hide = !hide; setDiscHidePref(hide); paint(); };
+  main.append(h('section.disc-sec', null,
+    h('div.shelf-head', null, h('h2', null, T.discFilmography)),
+    h('div.disc-view', null, nMovies && nSeries ? tabs : h('span'), hideBtn), grid));
+  paint();
+}
+
+// ===================================================================== Felfedezés: a film collection
+async function viewDiscCollection(id) {
+  if (!state.me.can_request) return go('#/home');
+  const c = await GET('/api/discover/collection/' + id);
+  const main = shell('discover');
+  document.title = c.name;
+  const year = new Date().getFullYear();
+  const have = c.parts.filter(p => p.item_id).length;
+  const asked = c.parts.filter(p => !p.item_id && p.request && p.request !== 'canceled' && p.request !== 'denied').length;
+  // what can be asked for: not in a library, not asked for yet, and already out (a dateless announcement waits)
+  const missing = c.parts.filter(p => discNew({ ...p, watched: null }) && p.year > 0 && p.year <= year);
+  const facts = h('div.facts', null, h('span', null, T.discFilmsN(c.parts.length)),
+    have > 0 && h('span', null, T.discHaveN(have)), asked > 0 && h('span', null, T.discAskedN(asked)));
+  const askBtn = missing.length > 0 && h('button.btn.primary.big', { onclick: () => askMissing(c, missing) }, icon('plus'), T.discAskMissing(missing.length));
+  const head = [h('div.poster', null, c.poster ? h('img', { src: c.poster, alt: '' }) : h('div.ph', null, c.name)),
+    h('div', null, h('div.sub', null, T.discCollection), h('h1', null, c.name), facts, c.overview && h('p.overview', null, c.overview),
+      h('div.actions', null, askBtn || (have === c.parts.length ? h('p.ok', null, T.discHaveAll) : asked > 0 ? h('p.muted', null, T.discAllAsked) : null)))];
+  main.append(c.backdrop
+    ? h('section.detail-hero', null, h('div.hero-img', { style: { backgroundImage: `url("${c.backdrop}")` } }), h('div.detail', null, head))
+    : h('section.detail.disc-head', null, head));
+  main.append(h('section.disc-sec', null, h('div.shelf-head', null, h('h2', null, T.discParts)),
+    h('div.acq-results', null, c.parts.map(it => discoverTile({ ...it, kind: 'movie' }, () => route())))));
+}
+
+// asks for every missing film of a collection, one after the other, into one films library
+async function askMissing(c, missing) {
+  const lc = libChoice((await GET('/api/discover/libraries')).movies, T.discNoMovieLib);
+  const list = h('ul.disc-asklist', null, missing.map(p => h('li', null, p.title, p.year ? h('span.muted', null, ' (' + p.year + ')') : null)));
+  modal(T.discAskMissingTitle(c.name), h('div', null, h('p.muted', null, T.discAskMissingLede), list, lc.el), close => {
+    const go_ = h('button.btn.primary', { disabled: !lc.ok, onclick: async () => {
+      go_.disabled = true;
+      let done = 0, pending = 0;
+      for (const p of missing) {
+        put(go_, T.discAsking(done + 1, missing.length));
+        try {
+          const q = await POST('/api/requests', { tmdb_id: p.id, library_id: lc.value() });
+          done++;
+          if (q.status === 'pending') pending++;
+        } catch { break; } // the error (a weekly limit, say) is on screen already; what went through stays
+      }
+      close();
+      if (done) toast(pending ? T.discAskedPending(done) : T.discAskedApproved(done));
+      route();
+    } }, icon('plus'), T.discAskAll);
+    return [h('button.btn', { onclick: close }, T.cancel), go_];
+  });
+}
+
+async function discoverDialog(id, onChange, back) {
   const d = await GET('/api/discover/movies/' + id);
   const r = d.request;
   const lc = !r && !d.item_id ? libChoice((await GET('/api/discover/libraries')).movies, T.discNoMovieLib) : null;
@@ -5112,12 +5300,15 @@ async function discoverDialog(id, onChange) {
   const drop = mine && reqDrop(r, () => { shut(); onChange && onChange(); });
   const scores = h('div.scores-slot.compact', { hidden: true }), box = h('div.box-slot', { hidden: true });
   fillScores(`/api/discover/movies/${d.id}/scores`, scores, box, true);
-  modal(d.title + (d.year ? ' (' + d.year + ')' : ''), h('div.disc-detail', null,
+  const here = { onChange, go: it => { shut(); openDisc(it, onChange, () => discoverDialog(id, onChange, back)); } };
+  const m = modal(d.title + (d.year ? ' (' + d.year + ')' : ''), h('div', null, h('div.disc-detail', null,
     d.poster && h('img.acq-mposter', { src: d.poster, alt: '' }),
     h('div.acq-mbody', null, d.original_title && d.original_title !== d.title && h('p.muted.small', null, d.original_title),
       facts && h('p.muted', null, facts), scores, seenBlock(d.watched), trailerSlot('movies', d.id), d.overview && h('p.acq-overview', null, d.overview), box, state_, lc && lc.el,
       watchBlock(d.watch, 'movie', () => shut()))),
+    discExtras('movie', d.id, here)),
   close => (shut = close, [
+    back && h('button.btn.disc-back', { onclick: () => { close(); back(); } }, icon('back'), T.back),
     h('button.btn', { onclick: close }, T.close),
     d.item_id ? h('a.btn.primary', { href: '#/item/' + d.item_id, onclick: close }, icon('play'), T.discWatch)
       : drop ? drop
@@ -5129,6 +5320,7 @@ async function discoverDialog(id, onChange) {
           close(); toast(q.status === 'pending' ? T.reqSentPending(d.title) : T.reqSentApproved(d.title)); onChange && onChange();
         } finally { b.disabled = false; }
       } }, icon('plus'), T.discAsk) : null]));
+  m.box.classList.add('wide', 'disc-modal');
 }
 
 // Felfedezés: search, or browse TMDB by streaming service, genre, year, rating and language; with no
@@ -5144,22 +5336,39 @@ const BIG_PROVIDERS = [[/^netflix$/i, 'Netflix'], [/^(hbo )?max$/i, 'HBO Max'], 
 const isBigProvider = ([re, , id], p) => re.test(p.name) || (id != null && p.id === id);
 const DISC_LANGS = ['hu', 'en', 'fr', 'de', 'es', 'it', 'da', 'sv', 'ko', 'ja'];
 const DISC_COUNTRIES = ['HU', 'US', 'GB', 'FR', 'DE', 'ES', 'IT', 'DK', 'SE', 'NO', 'PL', 'TR', 'IN', 'KR', 'JP', 'CN', 'CA', 'AU', 'BR', 'MX'];
+// runtime presets (minutes, 0 = open): films by length, series by episode length
+const DISC_RUNTIMES = kind => kind === 'series'
+  ? [['s', 0, 30], ['m', 30, 60], ['l', 60, 0]]
+  : [['s', 0, 90], ['m', 90, 120], ['l', 120, 150], ['xl', 150, 0]];
+const runtimeLabel = ([, a, b]) => !a ? T.discRuntimeUpTo(b) : !b ? T.discRuntimeOver(a) : T.discRuntimeRange(a, b);
+// series status presets → TMDB's with_status values (0 returning, 1 planned, 2 in production, 3 ended, 4 canceled)
+const DISC_STATUS = [['run', '0'], ['end', '3'], ['cancel', '4'], ['soon', '1,2']];
+const DISC_SORTS = kind => [['', 'discSortPopular'], ['new', 'discSortNew'], ['old', 'discSortOld'], ['top', 'discSortTop'], ['votes', 'discSortVotes'], ['title', 'discSortTitle'],
+  ...(kind === 'series' ? [] : [['revenue', 'discSortRevenue']])];
+// the names of the keywords, studios and networks a filter link carries only the ids of
+const discTagNames = new Map();
 const isoName = (code, type) => { try { return new Intl.DisplayNames([T.locale], { type }).of(code); } catch { return code.toUpperCase(); } };
 
 async function viewDiscover(q) {
   if (!state.me.can_request) return go('#/home');
   const main = shell('discover');
   const f = { q: q.get('q') || '', kind: q.get('kind') === 'series' ? 'series' : 'movie', p: new Set((q.get('p') || '').split(',').filter(Boolean)),
-    g: q.get('g') || '', sort: q.get('sort') || '', y: q.get('y') || '', r: q.get('r') || '', lang: q.get('lang') || '', c: q.get('c') || '', fresh: q.get('new') === '1' };
-  const filtered = () => f.p.size > 0 || f.g || f.sort || f.y || f.r || f.lang || f.c;
-  const nFilters = () => f.p.size + ['g', 'sort', 'y', 'r', 'lang', 'c'].filter(k => f[k]).length;
+    g: q.get('g') || '', sort: q.get('sort') || '', y: q.get('y') || '', r: q.get('r') || '', lang: q.get('lang') || '', c: q.get('c') || '',
+    rt: q.get('rt') || '', v: q.get('v') || '', st: q.get('st') || '', fresh: q.get('new') === '1' || discHidePref() };
+  // keywords (with or without), studios and networks: ids in the link, names looked up once
+  const idList = k => (q.get(k) || '').split(',').filter(x => /^\d+$/.test(x));
+  const tags = { kw: idList('kw'), xkw: idList('xkw'), co: idList('co'), nw: idList('nw') };
+  const TAG_KIND = { kw: 'keyword', xkw: 'keyword', co: 'company', nw: 'network' };
+  const nTags = () => tags.kw.length + tags.xkw.length + tags.co.length + tags.nw.length;
+  const filtered = () => f.p.size > 0 || f.g || f.sort || f.y || f.r || f.lang || f.c || f.rt || f.v || f.st || nTags() > 0;
+  const nFilters = () => f.p.size + ['g', 'sort', 'y', 'r', 'lang', 'c', 'rt', 'v', 'st'].filter(k => f[k]).length + nTags();
   const url = () => {
     const p = new URLSearchParams();
     if (f.q) p.set('q', f.q);
     if (f.kind === 'series') p.set('kind', 'series');
     if (f.p.size) p.set('p', [...f.p].join(','));
-    ['g', 'sort', 'y', 'r', 'lang', 'c'].forEach(k => f[k] && p.set(k, f[k]));
-    if (f.fresh) p.set('new', '1');
+    ['g', 'sort', 'y', 'r', 'lang', 'c', 'rt', 'v', 'st'].forEach(k => f[k] && p.set(k, f[k]));
+    for (const k of Object.keys(tags)) if (tags[k].length) p.set(k, tags[k].join(','));
     const s = String(p);
     return '#/discover' + (s ? '?' + s : '');
   };
@@ -5182,6 +5391,16 @@ async function viewDiscover(q) {
   const countrySel = h('select', { 'aria-label': T.discCountry }, h('option', { value: '' }, T.discAnyCountry),
     h('optgroup', { label: T.discCountryOnly }, byName.map(([c, n]) => h('option', { value: c, selected: f.c === c }, n))),
     h('optgroup', { label: T.discCountryNot }, byName.map(([c, n]) => h('option', { value: '!' + c, selected: f.c === '!' + c }, T.discNotIn(n)))));
+  const rtSel = h('select', { 'aria-label': T.discRuntime });
+  const vSel = h('select', { 'aria-label': T.discFame }, [['', T.discAnyFame], ['100', T.discVotesN(num(100, 0))], ['1000', T.discVotesN(num(1000, 0))], ['10000', T.discVotesN(num(10000, 0))]]
+    .map(([v, l]) => h('option', { value: v, selected: f.v === v }, l)));
+  const stSel = h('select', { 'aria-label': T.discStatus }, h('option', { value: '' }, T.discAnyStatus),
+    DISC_STATUS.map(([k]) => h('option', { value: k, selected: f.st === k }, T['discSt_' + k])));
+  // keywords and studios by name: one field, the matches in a list under it
+  const tagInput = h('input', { type: 'search', placeholder: T.discTagPh, 'aria-label': T.discTagPh, autocomplete: 'off', 'aria-expanded': 'false', 'aria-controls': 'disc-tpop' });
+  const tagPop = h('div.menu-pop.disc-tpop', { id: 'disc-tpop', hidden: true });
+  const tagBox = h('div.menu.disc-tagsearch', null, h('span.disc-tagico', { 'aria-hidden': 'true' }, icon('tag')), tagInput, tagPop);
+  const activeRow = h('div.disc-active', { 'aria-label': T.discActiveTags });
   const fresh = h('button.fchip', { type: 'button', 'aria-pressed': String(f.fresh) });
   const clearBtn = h('button.disc-clear', { type: 'button' }, icon('x'), T.clear);
   const provBox = h('div.menu-pop.disc-spop', { role: 'group', 'aria-label': T.discServices, hidden: true });
@@ -5201,9 +5420,15 @@ async function viewDiscover(q) {
   const sentinel = h('div.disc-more');
 
   const paintKind = () => put(kindTabs, [['movie', T.discMovies], ['series', T.discSeries]].map(([k, l]) =>
-    h('button' + (f.kind === k ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(f.kind === k), onclick: () => { if (f.kind !== k) { f.kind = k; f.g = ''; changed(); } } }, l)));
+    h('button' + (f.kind === k ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(f.kind === k), onclick: () => { if (f.kind !== k) { f.kind = k; f.g = ''; if (k !== 'series') tags.nw = []; changed(); } } }, l))); // networks are a series thing
   const paintSelects = () => {
-    put(sortSel, [['', T.discSortPopular], ['new', T.discSortNew], ['top', T.discSortTop]].map(([v, l]) => h('option', { value: v, selected: f.sort === v }, l)));
+    if (!DISC_SORTS(f.kind).some(([v]) => v === f.sort)) f.sort = '';
+    put(sortSel, DISC_SORTS(f.kind).map(([v, l]) => h('option', { value: v, selected: f.sort === v }, T[l])));
+    if (!DISC_RUNTIMES(f.kind).some(([k]) => k === f.rt)) f.rt = '';
+    put(rtSel, h('option', { value: '' }, T.discAnyRuntime), DISC_RUNTIMES(f.kind).map(r => h('option', { value: r[0], selected: f.rt === r[0] }, (f.kind === 'series' ? T.discEpisodes + ': ' : '') + runtimeLabel(r))));
+    if (f.kind !== 'series') f.st = '';
+    stSel.style.display = f.kind === 'series' ? '' : 'none';
+    stSel.value = f.st;
     const gs = f.kind === 'series' ? opts.series_genres : opts.movie_genres;
     put(genreSel, h('option', { value: '' }, T.discAnyGenre), gs.map(g => h('option', { value: g.id, selected: f.g === String(g.id) }, g.name)));
     genreSel.style.display = gs.length ? '' : 'none';
@@ -5223,24 +5448,92 @@ async function viewDiscover(q) {
     }), opts.region && h('p.disc-region', null, T.discRegion(isoName(opts.region, 'region'))));
   };
   const paintBar = () => {
-    paintKind(); paintSelects(); paintProv(); clearBtn.style.display = filtered() || f.fresh ? '' : 'none';
-    [genreSel, yearSel, rateSel, langSel, countrySel].forEach(s => s.classList.toggle('on', !!s.value));
+    paintKind(); paintSelects(); paintProv(); paintTags(); clearBtn.style.display = filtered() ? '' : 'none'; // "hide what I have or saw" is a kept preference, not a filter to clear
+    [genreSel, yearSel, rateSel, langSel, countrySel, rtSel, vSel, stSel].forEach(s => s.classList.toggle('on', !!s.value));
     fresh.setAttribute('aria-pressed', String(f.fresh)); fresh.classList.toggle('on', f.fresh);
     put(fresh, f.fresh ? icon('check') : null, T.discOnlyNew);
     const n = nFilters() + (f.fresh ? 1 : 0);
     put(filtersBtn, icon('filter'), T.filters, n ? h('span.n', null, '· ' + n) : null);
   };
 
+  // the chosen keywords, studios and networks: always in view (also with the filters folded on a phone); a tap removes one
+  const tagName = (k, id) => discTagNames.get(TAG_KIND[k] + ':' + id)?.name;
+  function paintTags() {
+    const chips = [];
+    for (const k of ['kw', 'xkw', 'co', 'nw']) for (const id of tags[k]) {
+      const name = tagName(k, id) || '…';
+      const label = k === 'xkw' ? T.discWithout(name) : name;
+      chips.push(h('button.fchip.on.disc-tchip' + (k === 'xkw' ? '.not' : ''), { type: 'button', 'aria-label': T.discRemoveTag(label),
+        onclick: () => { tags[k] = tags[k].filter(x => x !== id); changed(); } },
+        h('span.disc-tkind', null, k === 'co' ? T.discStudio : k === 'nw' ? T.discNetwork : T.discKeyword), h('span', null, label), icon('x')));
+    }
+    put(activeRow, chips);
+    activeRow.hidden = chips.length === 0;
+  }
+  // names for ids that came in a link
+  const unnamed = () => Object.keys(tags).flatMap(k => tags[k].filter(id => !tagName(k, id)).map(id => [TAG_KIND[k], id]));
+  async function nameTags() {
+    const need = unnamed();
+    if (!need.length) return;
+    const p = new URLSearchParams();
+    for (const what of ['keyword', 'company', 'network']) { const ids = need.filter(([w]) => w === what).map(([, id]) => id); if (ids.length) p.set(what, ids.join(',')); }
+    const r = await GET('/api/discover/tagnames?' + p, { quiet: true }).catch(() => ({}));
+    for (const [what, list] of Object.entries(r || {})) for (const t of list) discTagNames.set(what + ':' + t.id, t);
+    paintTags();
+  }
+  const addTag = (k, t) => {
+    discTagNames.set(TAG_KIND[k] + ':' + t.id, t);
+    const id = String(t.id);
+    for (const o of ['kw', 'xkw']) if (k !== o && TAG_KIND[k] === 'keyword') tags[o] = tags[o].filter(x => x !== id); // with or without, not both
+    if (!tags[k].includes(id)) tags[k] = [...tags[k], id];
+    tagInput.value = ''; setTagOpen(false); changed();
+  };
+  const setTagOpen = open => { tagPop.hidden = !open; tagInput.setAttribute('aria-expanded', String(open)); };
+  const tagClose = e => { if (!tagBox.contains(e.target)) setTagOpen(false); };
+  document.addEventListener('mousedown', tagClose);
+  onCleanup(() => document.removeEventListener('mousedown', tagClose));
+  let tagGen = 0;
+  const searchTags = debounce(async () => {
+    const v = tagInput.value.trim(), my = ++tagGen;
+    if (v.length < 2) return setTagOpen(false);
+    const [kws, cos] = await Promise.all(['keyword', 'company'].map(w => GET('/api/discover/tags?what=' + w + '&q=' + encodeURIComponent(v), { quiet: true }).catch(() => [])));
+    if (my !== tagGen) return;
+    const row = (k, t, extra) => h('div.disc-titem', null,
+      h('button', { type: 'button', onclick: () => addTag(k, t) }, h('span', null, t.name)), extra);
+    put(tagPop,
+      kws.length > 0 && h('div.disc-tgroup', { role: 'group', 'aria-label': T.discKeywords }, h('p.disc-tghead', null, T.discKeywords),
+        kws.slice(0, 8).map(t => row('kw', t, h('button.disc-tx', { type: 'button', 'aria-label': T.discWithout(t.name), onclick: () => addTag('xkw', t) }, T.discExclude)))),
+      cos.length > 0 && h('div.disc-tgroup', { role: 'group', 'aria-label': T.discStudios }, h('p.disc-tghead', null, T.discStudios),
+        cos.slice(0, 6).map(t => row('co', t))),
+      !kws.length && !cos.length && h('p.muted.small.disc-tnone', null, T.searchEmpty));
+    setTagOpen(true);
+  }, 300);
+  tagInput.addEventListener('input', searchTags);
+  tagInput.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' && !tagPop.hidden) { e.preventDefault(); tagPop.querySelector('button')?.focus(); }
+    if (e.key === 'Escape') setTagOpen(false);
+  });
+  tagPop.addEventListener('keydown', e => {
+    const bs = [...tagPop.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' && i < bs.length - 1) { e.preventDefault(); bs[i + 1].focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? bs[i - 1] : tagInput).focus(); }
+    if (e.key === 'Escape') { setTagOpen(false); tagInput.focus(); }
+  });
+
   sortSel.addEventListener('change', () => { f.sort = sortSel.value; changed(); });
+  rtSel.addEventListener('change', () => { f.rt = rtSel.value; changed(); });
+  vSel.addEventListener('change', () => { f.v = vSel.value; changed(); });
+  stSel.addEventListener('change', () => { f.st = stSel.value; changed(); });
   genreSel.addEventListener('change', () => { f.g = genreSel.value; changed(); });
   yearSel.addEventListener('change', () => { f.y = yearSel.value; changed(); });
   rateSel.addEventListener('change', () => { f.r = rateSel.value; changed(); });
   langSel.addEventListener('change', () => { f.lang = langSel.value; changed(); });
   countrySel.addEventListener('change', () => { f.c = countrySel.value; changed(); });
-  fresh.addEventListener('click', () => { f.fresh = !f.fresh; changed(); });
+  fresh.addEventListener('click', () => { f.fresh = !f.fresh; setDiscHidePref(f.fresh); changed(); });
   clearBtn.addEventListener('click', () => {
-    f.p.clear(); f.g = f.sort = f.y = f.r = f.lang = f.c = ''; f.fresh = false;
-    yearSel.value = rateSel.value = langSel.value = countrySel.value = '';
+    f.p.clear(); f.g = f.sort = f.y = f.r = f.lang = f.c = f.rt = f.v = f.st = '';
+    for (const k of Object.keys(tags)) tags[k] = [];
+    yearSel.value = rateSel.value = langSel.value = countrySel.value = vSel.value = '';
     changed();
   });
   input.addEventListener('input', debounce(() => { f.q = input.value.trim(); changed(); }, 350));
@@ -5250,12 +5543,12 @@ async function viewDiscover(q) {
     h('div.disc-bar', null,
       searchField(input, 'disc-search'),
       h('div.disc-view', null, kindTabs, h('div.disc-view-r', null, filtersBtn, sortCtl)),
-      add(moreFilters, [provMenu, genreSel, yearSel, rateSel, langSel, countrySel, fresh, clearBtn])),
-    body, sentinel);
+      add(moreFilters, [provMenu, tagBox, genreSel, yearSel, rtSel, rateSel, vSel, stSel, langSel, countrySel, fresh, clearBtn])),
+    activeRow, body, sentinel);
 
   // ---- results
   let gen = 0, page = 0, pages = 0, loading = false;
-  const keep = it => !f.fresh || (!it.item_id && !(it.request && it.request !== 'canceled' && it.request !== 'denied'));
+  const keep = it => !f.fresh || discNew(it);
   const reload = () => changed(true);
   const tiles = items => items.filter(keep).map(it => discoverTile(it, reload));
   const grid = items => h('div.acq-results', null, tiles(items));
@@ -5272,6 +5565,16 @@ async function viewDiscover(q) {
     if (f.r) p.set('rating', f.r);
     if (f.lang) p.set('lang', f.lang);
     if (f.c) p.set('country', f.c);
+    const rt = DISC_RUNTIMES(f.kind).find(([k]) => k === f.rt);
+    if (rt && rt[1]) p.set('runtime_min', rt[1]);
+    if (rt && rt[2]) p.set('runtime_max', rt[2]);
+    if (f.v) p.set('votes', f.v);
+    const st = DISC_STATUS.find(([k]) => k === f.st);
+    if (st && f.kind === 'series') p.set('status', st[1]);
+    if (tags.kw.length) p.set('keywords', tags.kw.join(','));
+    if (tags.xkw.length) p.set('nokeywords', tags.xkw.join(','));
+    if (tags.co.length) p.set('studios', tags.co.join(','));
+    if (tags.nw.length && f.kind === 'series') p.set('networks', tags.nw.join(','));
     p.set('page', extra.page || 1);
     return '/api/discover/browse?' + p;
   };
@@ -5327,7 +5630,7 @@ async function viewDiscover(q) {
       const r = await GET(browseURL(), { quiet: true });
       if (my !== gen) return;
       page = r.page || 1; pages = r.total_pages;
-      put(body, h('p.muted.disc-count', null, T.titlesN(r.total)), grid(r.results));
+      put(body, h('p.muted.disc-count', null, T.titlesN(r.total), f.fresh ? ' · ' + T.discHiddenNote : ''), grid(r.results));
       if (!r.total) put(body, emptyNote(T.noResults, f.p.size ? T.discNoResultsHint : null, h('button.btn', { onclick: () => clearBtn.click() }, T.clear)));
       rearm();
     } catch (e) { if (my === gen) put(body, h('p.bad', null, e.message)); }
@@ -5345,6 +5648,7 @@ async function viewDiscover(q) {
   io.observe(sentinel);
   onCleanup(() => io.disconnect());
   paintBar();
+  nameTags();
   await load();
 }
 
@@ -5467,7 +5771,7 @@ function seasonPicker(seasons, initialMode = 'all', initialSet = []) {
   return { el: h('div', null, field(T.monWhat, mode), list), mode: () => mode.value, chosen: () => boxes.filter(([, b]) => b.checked).map(([n]) => n) };
 }
 
-async function seriesDialog(id, onChange) {
+async function seriesDialog(id, onChange, back) {
   const d = await GET('/api/discover/series/' + id);
   const r = d.request;
   const lc = !r ? libChoice((await GET('/api/discover/libraries')).shows, T.discNoShowLib) : null;
@@ -5480,13 +5784,16 @@ async function seriesDialog(id, onChange) {
   let shut = () => {};
   const scores = h('div.scores-slot.compact', { hidden: true });
   fillScores(`/api/discover/series/${d.id}/scores`, scores, null, true);
-  modal(d.title + (d.year ? ' (' + d.year + ')' : ''), h('div.disc-detail', null,
+  const here = { onChange, go: it => { shut(); openDisc(it, onChange, () => seriesDialog(id, onChange, back)); } };
+  const m = modal(d.title + (d.year ? ' (' + d.year + ')' : ''), h('div', null, h('div.disc-detail', null,
     d.poster && h('img.acq-mposter', { src: d.poster, alt: '' }),
     h('div.acq-mbody', null, d.original_title && d.original_title !== d.title && h('p.muted.small', null, d.original_title),
       h('p.muted', null, facts), scores, seenBlock(d.watched, d.seasons), trailerSlot('series', d.id), d.overview && h('p.acq-overview', null, d.overview), status,
       watchBlock(d.watch, 'series', () => shut()),
       !r && d.seasons.length > 0 && picker.el, lc && lc.el)),
+    discExtras('series', d.id, here)),
   close => (shut = close, [
+    back && h('button.btn.disc-back', { onclick: () => { close(); back(); } }, icon('back'), T.back),
     h('button.btn', { onclick: close }, T.close),
     d.item_id ? h('a.btn', { href: '#/item/' + d.item_id, onclick: close }, icon('play'), T.discWatch) : null,
     r && mine ? reqDrop(r, () => { close(); onChange && onChange(); }) || null : null,
@@ -5500,6 +5807,7 @@ async function seriesDialog(id, onChange) {
         close(); toast(q.status === 'pending' ? T.reqSentPending(d.title) : T.reqSentApproved(d.title)); onChange && onChange();
       } finally { b.disabled = false; }
     } }, icon('plus'), T.discAsk)]));
+  m.box.classList.add('wide', 'disc-modal');
 }
 
 

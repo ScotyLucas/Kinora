@@ -1,6 +1,7 @@
 package acquire
 
 import (
+	"strconv"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
@@ -560,6 +561,24 @@ func (fakeMovies) TitleProviders(ctx context.Context, kind string, id int64) (me
 	return meta.WhereToWatch{Region: "HU", Stream: []meta.WatchProvider{{ID: 8, Name: "Netflix"}}}, nil
 }
 func (fakeMovies) WatchRegion() string { return "HU" }
+func (fakeMovies) Extras(ctx context.Context, kind string, id int64) (meta.TitleExtras, error) {
+	return meta.TitleExtras{Cast: []meta.Credit{{ID: 6384, Name: "Keanu Reeves", Role: "Neo"}},
+		Recommended: []meta.SearchResult{{ID: 604, Title: "Mátrix – Újratöltve", Year: 2003}}}, nil
+}
+func (fakeMovies) Person(ctx context.Context, id int64) (meta.PersonInfo, error) {
+	cr := []meta.PersonCredit{{Kind: "series", Role: "Kai", SearchResult: meta.SearchResult{ID: 1399, Title: "Trónok harca"}},
+		{Kind: "movie", Role: "Neo", SearchResult: meta.SearchResult{ID: 603, Title: "Mátrix"}}}
+	return meta.PersonInfo{ID: id, Name: "Keanu Reeves", Credits: cr, KnownFor: cr[1:]}, nil
+}
+func (fakeMovies) Collection(ctx context.Context, id int64) (meta.CollectionInfo, error) {
+	return meta.CollectionInfo{ID: id, Name: "Mátrix-gyűjtemény", Parts: []meta.SearchResult{{ID: 603, Title: "Mátrix"}, {ID: 604, Title: "Mátrix – Újratöltve"}}}, nil
+}
+func (fakeMovies) SearchTags(ctx context.Context, what, q string) ([]meta.Tag, error) {
+	return []meta.Tag{{ID: 4565, Name: "dystopia"}}, nil
+}
+func (fakeMovies) TagName(ctx context.Context, what string, id int) (meta.Tag, error) {
+	return meta.Tag{ID: id, Name: what + " " + strconv.Itoa(id)}, nil
+}
 
 type memClient struct {
 	mu   sync.Mutex

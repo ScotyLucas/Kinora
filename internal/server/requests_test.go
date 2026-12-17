@@ -15,6 +15,21 @@ func fakeTMDB() *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.URL.Path == "/movie/604" && strings.Contains(r.URL.Query().Get("append_to_response"), "credits"):
+			fmt.Fprint(w, `{"credits":{"cast":[{"id":6384,"name":"Keanu Reeves","character":"Neo"}]},"belongs_to_collection":{"id":2344,"name":"Mátrix"},`+
+				`"recommendations":{"results":[{"id":603,"title":"Mátrix","release_date":"1999-03-31","poster_path":"/m.jpg"}]}}`)
+		case r.URL.Path == "/person/6384":
+			fmt.Fprint(w, `{"id":6384,"name":"Keanu Reeves","biography":"Színész.","combined_credits":{"cast":[{"id":603,"media_type":"movie","title":"Mátrix","release_date":"1999-03-31","character":"Neo","vote_count":9}]}}`)
+		case r.URL.Path == "/collection/2344":
+			fmt.Fprint(w, `{"id":2344,"name":"Mátrix","parts":[{"id":604,"title":"Újratöltve","release_date":"2003-05-15"},{"id":603,"title":"Mátrix","release_date":"1999-03-31"}]}`)
+		case r.URL.Path == "/movie/700":
+			fmt.Fprint(w, `{"id":700,"title":"Űrdráma","belongs_to_collection":{"id":3000,"name":"Űr-gyűjtemény"}}`)
+		case r.URL.Path == "/collection/3000":
+			fmt.Fprint(w, `{"id":3000,"name":"Űr-gyűjtemény","parts":[{"id":701,"title":"Űrdráma 2","release_date":"2020-01-01"},{"id":700,"title":"Űrdráma","release_date":"2010-01-01"}]}`)
+		case r.URL.Path == "/search/keyword":
+			fmt.Fprint(w, `{"results":[{"id":4565,"name":"dystopia"}]}`)
+		case r.URL.Path == "/keyword/4565":
+			fmt.Fprint(w, `{"id":4565,"name":"dystopia"}`)
 		case r.URL.Path == "/movie/603":
 			fmt.Fprint(w, `{"id":603,"imdb_id":"tt0133093","title":"Mátrix","original_title":"The Matrix","release_date":"1999-03-31","overview":"Neo.","runtime":136,"genres":[]}`)
 		case r.URL.Path == "/tv/1399":
@@ -144,6 +159,44 @@ func TestRequestsAPI(t *testing.T) {
 	}
 	if wt, _ := d["watch"].(map[string]any); wt == nil || len(wt["stream"].([]any)) != 1 {
 		t.Errorf("movie detail where to watch: %v", d["watch"])
+	}
+	// going deeper: a title's extras, a person, a collection – each title marked with the request just made
+	var ex struct {
+		Cast        []map[string]any `json:"cast"`
+		Collection  map[string]any   `json:"collection"`
+		Recommended []map[string]any `json:"recommended"`
+	}
+	if code := anna.do("GET", "/api/discover/movies/604/extras", nil, &ex); code != 200 || len(ex.Cast) != 1 || ex.Collection["id"] != float64(2344) ||
+		len(ex.Recommended) != 1 || ex.Recommended[0]["request"] != "pending" || ex.Recommended[0]["kind"] != "movie" {
+		t.Errorf("extras: %d %+v", code, ex)
+	}
+	var person struct {
+		Name    string           `json:"name"`
+		Credits []map[string]any `json:"credits"`
+	}
+	if code := anna.do("GET", "/api/discover/person/6384", nil, &person); code != 200 || person.Name != "Keanu Reeves" || len(person.Credits) != 1 ||
+		person.Credits[0]["role"] != "Neo" || person.Credits[0]["request"] != "pending" {
+		t.Errorf("person: %d %+v", code, person)
+	}
+	var col struct {
+		Parts []map[string]any `json:"parts"`
+	}
+	if code := anna.do("GET", "/api/discover/collection/2344", nil, &col); code != 200 || len(col.Parts) != 2 || col.Parts[0]["id"] != float64(603) || col.Parts[0]["request"] != "pending" {
+		t.Errorf("collection: %d %+v", code, col)
+	}
+	var tags []map[string]any
+	if code := anna.do("GET", "/api/discover/tags?what=keyword&q=dys", nil, &tags); code != 200 || len(tags) != 1 || tags[0]["name"] != "dystopia" {
+		t.Errorf("tags: %d %v", code, tags)
+	}
+	if code := anna.do("GET", "/api/discover/tags?what=person&q=dys", nil, nil); code != 400 {
+		t.Errorf("unknown tag search: %d", code)
+	}
+	var names map[string][]map[string]any
+	if code := anna.do("GET", "/api/discover/tagnames?keyword=4565,x", nil, &names); code != 200 || len(names["keyword"]) != 1 || names["keyword"][0]["name"] != "dystopia" {
+		t.Errorf("tag names: %d %v", code, names)
+	}
+	if code := anna.do("GET", "/api/discover/browse?kind=series&sort=revenue", nil, nil); code != 400 {
+		t.Errorf("revenue order for series: %d", code)
 	}
 	var mine []map[string]any
 	if anna.do("GET", "/api/requests", nil, &mine); len(mine) != 1 || mine[0]["user_name"] != "anna" {

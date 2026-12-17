@@ -36,6 +36,8 @@ struct ItemDetailView: View {
     /// The YouTube trailer (films and series), when TMDB knows one; `playingTrailer` opens it.
     @State private var trailer: Trailer?
     @State private var playingTrailer: Trailer?
+    /// A part of the film's collection the library has, opened from the Felfedezés sheet.
+    @State private var openedFromSheet: Item?
 
     private struct Notice {
         var title: String
@@ -75,6 +77,9 @@ struct ItemDetailView: View {
                     infoSection
                 }
                 if current.kind == .series || current.kind == .season { episodesSection }
+                if current.kind == .movie {
+                    ItemCollectionShelf(item: current) { openedFromSheet = $0 }
+                }
                 if let similar = detail?.similar, !similar.isEmpty { similarSection(similar) }
                 if let error, detail == nil {
                     LoadingState(error: error) { Task { await load() } }
@@ -83,6 +88,7 @@ struct ItemDetailView: View {
             .padding(.bottom, 32)
         }
         .refreshable { await load() }
+        .navigationDestination(item: $openedFromSheet) { ItemDetailView(item: $0) }
         // Runs again on returning from an episode, so watched marks stay current.
         .task { await load() }
         .onChange(of: model.playbackGeneration) { Task { await load() } }

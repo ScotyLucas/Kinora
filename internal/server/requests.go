@@ -95,6 +95,105 @@ func ints(v string, max int) []int {
 	return out
 }
 
+// statuses parses the series statuses of a browse link ("0,3"); unlike ids, 0 is a value.
+func statuses(v string) []int {
+	out := []int{}
+	for _, p := range strings.Split(v, ",") {
+		if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil && n >= 0 && n <= 5 && len(out) < 6 {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// handleDiscoverExtras: a title's cast and crew, keywords, studios, collection and recommendations.
+func (s *Server) handleDiscoverExtras(kind string) func(http.ResponseWriter, *http.Request, *reqCtx) {
+	return func(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+		m := s.acqUser(w, c)
+		if m == nil {
+			return
+		}
+		x, err := m.Extras(viewCtx(r, c), kind, pathID(r, "id"))
+		if err != nil {
+			writeErr(w, acqErrStatus(err), err.Error())
+			return
+		}
+		m.MarkWatched(profileID(c), x.Recommended)
+		writeJSON(w, http.StatusOK, x)
+	}
+}
+
+// handleDiscoverPerson: a person's page with their filmography.
+func (s *Server) handleDiscoverPerson(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+	m := s.acqUser(w, c)
+	if m == nil {
+		return
+	}
+	p, err := m.Person(viewCtx(r, c), pathID(r, "id"))
+	if err != nil {
+		writeErr(w, acqErrStatus(err), err.Error())
+		return
+	}
+	m.MarkWatched(profileID(c), p.KnownFor)
+	m.MarkWatched(profileID(c), p.Credits)
+	writeJSON(w, http.StatusOK, p)
+}
+
+// handleDiscoverCollection: a film collection with its parts.
+func (s *Server) handleDiscoverCollection(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+	m := s.acqUser(w, c)
+	if m == nil {
+		return
+	}
+	col, err := m.Collection(viewCtx(r, c), pathID(r, "id"))
+	if err != nil {
+		writeErr(w, acqErrStatus(err), err.Error())
+		return
+	}
+	m.MarkWatched(profileID(c), col.Parts)
+	writeJSON(w, http.StatusOK, col)
+}
+
+// handleDiscoverTags: keywords (what=keyword) or studios (what=company) by name, for the filters.
+func (s *Server) handleDiscoverTags(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+	m := s.acqUser(w, c)
+	if m == nil {
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	what := r.URL.Query().Get("what")
+	if what != "keyword" && what != "company" {
+		writeErr(w, http.StatusBadRequest, "ismeretlen keresés")
+		return
+	}
+	if len([]rune(q)) < 2 {
+		writeJSON(w, http.StatusOK, []any{})
+		return
+	}
+	res, err := m.SearchTags(viewCtx(r, c), what, q)
+	if err != nil {
+		writeErr(w, acqErrStatus(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// handleDiscoverTagNames names the keyword, studio and network ids of a shared filter link.
+func (s *Server) handleDiscoverTagNames(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+	m := s.acqUser(w, c)
+	if m == nil {
+		return
+	}
+	q := r.URL.Query()
+	ids := map[string][]int{}
+	for _, what := range []string{"keyword", "company", "network"} {
+		if l := ints(q.Get(what), 10); len(l) > 0 {
+			ids[what] = l
+		}
+	}
+	writeJSON(w, http.StatusOK, m.TagNames(viewCtx(r, c), ids))
+}
+
 // handleDiscoverBrowse: a filtered listing (streaming services, genres, years, rating).
 func (s *Server) handleDiscoverBrowse(w http.ResponseWriter, r *http.Request, c *reqCtx) {
 	m := s.acqUser(w, c)
@@ -112,9 +211,13 @@ func (s *Server) handleDiscoverBrowse(w http.ResponseWriter, r *http.Request, c 
 	b.MinRating, _ = strconv.ParseFloat(q.Get("rating"), 64)
 	b.Page, _ = strconv.Atoi(q.Get("page"))
 	b.Country, b.NoCountry = strings.CutPrefix(q.Get("country"), "!") // "!HU": everything but Hungarian titles
-	switch b.Sort {
-	case "", "popular", "new", "top":
-	default:
+	b.Keywords, b.NoKeywords = ints(q.Get("keywords"), 10), ints(q.Get("nokeywords"), 10)
+	b.Studios, b.Networks = ints(q.Get("studios"), 5), ints(q.Get("networks"), 5)
+	b.Status = statuses(q.Get("status"))
+	b.RuntimeMin, _ = strconv.Atoi(q.Get("runtime_min"))
+	b.RuntimeMax, _ = strconv.Atoi(q.Get("runtime_max"))
+	b.MinVotes, _ = strconv.Atoi(q.Get("votes"))
+	if !meta.BrowseSorts[b.Sort] || (b.Sort == "revenue" && b.Kind == "series") {
 		writeErr(w, http.StatusBadRequest, "ismeretlen rendezés")
 		return
 	}

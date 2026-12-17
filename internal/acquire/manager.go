@@ -30,6 +30,11 @@ type Movies interface {
 	Genres(ctx context.Context, kind string) ([]meta.Genre, error)
 	TitleProviders(ctx context.Context, kind string, id int64) (meta.WhereToWatch, error)
 	WatchRegion() string
+	Extras(ctx context.Context, kind string, id int64) (meta.TitleExtras, error)
+	Person(ctx context.Context, id int64) (meta.PersonInfo, error)
+	Collection(ctx context.Context, id int64) (meta.CollectionInfo, error)
+	SearchTags(ctx context.Context, what, query string) ([]meta.Tag, error)
+	TagName(ctx context.Context, what string, id int) (meta.Tag, error)
 }
 
 // Manager runs the acquisition: search, grab, follow, import.

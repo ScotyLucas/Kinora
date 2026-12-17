@@ -38,8 +38,19 @@ type BrowseFilter struct {
 	Lang      string  // original language, ISO 639-1 ("hu")
 	Country   string  // country of origin, ISO 3166-1 ("HU")
 	NoCountry bool    // leave Country out instead of keeping only it
-	Page      int
+	Keywords   []int // any of these TMDB keywords
+	NoKeywords []int // none of these
+	Studios    []int // any of these production companies (films and series)
+	Networks   []int // any of these networks (series only)
+	Status     []int // series status: 0 returning, 1 planned, 2 in production, 3 ended, 4 canceled, 5 pilot
+	RuntimeMin int   // minutes
+	RuntimeMax int
+	MinVotes   int // at least this many TMDB votes
+	Page       int
 }
+
+// BrowseSorts are the orders a listing can come in.
+var BrowseSorts = map[string]bool{"": true, "popular": true, "new": true, "top": true, "old": true, "votes": true, "title": true, "revenue": true}
 
 // BrowsePage is one page of a /discover listing.
 type BrowsePage struct {
@@ -77,6 +88,9 @@ type cached struct {
 
 const listTTL = 24 * time.Hour
 
+// cacheMax caps the in-memory TMDB cache (lists, title extras, people, collections).
+const cacheMax = 3000
+
 func (f *Fetcher) cacheGet(key string) (any, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -90,7 +104,7 @@ func (f *Fetcher) cacheGet(key string) (any, bool) {
 func (f *Fetcher) cachePut(key string, v any) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.cache == nil {
+	if f.cache == nil || len(f.cache) >= cacheMax { // titles and people add up: start over rather than grow without end
 		f.cache = map[string]cached{}
 	}
 	f.cache[key] = cached{time.Now(), v}
@@ -169,6 +183,15 @@ func (f *Fetcher) Genres(ctx context.Context, kind string) ([]Genre, error) {
 	return r.Genres, nil
 }
 
+// joinStatus joins series statuses with "|"; 0 (returning) is a real value here, unlike an id.
+func joinStatus(st []int) string {
+	p := make([]string, len(st))
+	for i, v := range st {
+		p[i] = strconv.Itoa(v)
+	}
+	return strings.Join(p, "|")
+}
+
 func joinInts(ids []int, sep string) string {
 	s := make([]string, 0, len(ids))
 	for _, id := range ids {
@@ -198,6 +221,24 @@ func (f *Fetcher) Browse(ctx context.Context, b BrowseFilter) (BrowsePage, error
 	case "top":
 		set("sort_by", "vote_average.desc")
 		set("vote_count.gte", "300")
+	case "old":
+		set("sort_by", date+".asc")
+		set("vote_count.gte", "10") // TMDB holds plenty of dateless stubs at the very start
+		set(date+".gte", "1870-01-01")
+	case "votes":
+		set("sort_by", "vote_count.desc")
+	case "title":
+		if k == "tv" {
+			set("sort_by", "name.asc")
+		} else {
+			set("sort_by", "title.asc")
+		}
+		set("vote_count.gte", "10")
+	case "revenue":
+		if k == "tv" {
+			return BrowsePage{}, errors.New("sorozatoknál nincs bevétel szerinti rendezés")
+		}
+		set("sort_by", "revenue.desc")
 	default:
 		return BrowsePage{}, errors.New("ismeretlen rendezés")
 	}
@@ -220,6 +261,38 @@ func (f *Fetcher) Browse(ctx context.Context, b BrowseFilter) (BrowsePage, error
 		if q["vote_count.gte"] == nil {
 			set("vote_count.gte", "50") // a single 10/10 vote is not a rating
 		}
+	}
+	if s := joinInts(b.Keywords, "|"); s != "" {
+		set("with_keywords", s)
+	}
+	if s := joinInts(b.NoKeywords, ","); s != "" {
+		set("without_keywords", s)
+	}
+	if s := joinInts(b.Studios, "|"); s != "" {
+		set("with_companies", s)
+	}
+	if s := joinInts(b.Networks, "|"); s != "" && k == "tv" {
+		set("with_networks", s)
+	}
+	if k == "tv" && len(b.Status) > 0 {
+		st := []int{}
+		for _, v := range b.Status {
+			if v >= 0 && v <= 5 {
+				st = append(st, v)
+			}
+		}
+		if len(st) > 0 {
+			set("with_status", joinStatus(st))
+		}
+	}
+	if b.RuntimeMin > 0 {
+		set("with_runtime.gte", strconv.Itoa(b.RuntimeMin))
+	}
+	if b.RuntimeMax > 0 {
+		set("with_runtime.lte", strconv.Itoa(b.RuntimeMax))
+	}
+	if b.MinVotes > 0 {
+		set("vote_count.gte", strconv.Itoa(b.MinVotes))
 	}
 	if len(b.Lang) == 2 {
 		set("with_original_language", strings.ToLower(b.Lang))

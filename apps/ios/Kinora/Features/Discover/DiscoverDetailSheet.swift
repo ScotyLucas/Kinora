@@ -1,19 +1,89 @@
 import SwiftUI
 import KinoraKit
 
-/// A film or series from TMDB: what it is, where it streams, and the request (or the way to ask for it).
-struct DiscoverDetailSheet: View {
-    enum SeasonMode: String, Hashable { case all, future, seasons }
+/// Where a Felfedezés sheet can go from a title: another title, a person, a collection.
+enum DiscoverDest: Hashable {
+    case title(DiscoverItem)
+    case person(id: Int, name: String)
+    case collection(id: Int, name: String)
+}
 
+/// What the pages of a Felfedezés sheet do outside themselves.
+struct DiscoverNav {
+    /// Opens a library item (closes the sheet first).
+    var open: (Item) -> Void
+    /// A request was sent or taken back.
+    var changed: () -> Void
+    /// Closes the whole sheet (also from a page pushed onto it).
+    var close: () -> Void
+    var push: (DiscoverDest) -> Void
+    /// A streaming service of "where to watch" was tapped: the Felfedezés shows what it has.
+    var filterBy: ((WatchProvider) -> Void)?
+    /// A keyword, studio or network was tapped: the Felfedezés lists its titles (`true`: series).
+    var filterTag: ((DiscoverFilter.Tag, Bool) -> Void)?
+}
+
+/// A film or series from TMDB in a sheet with its own stack: its people, collection and recommendations
+/// open in the sheet, with a back button, and close together with it.
+struct DiscoverDetailSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    var item: DiscoverItem
+    /// The first page: a title, or (from a library film's page) its collection.
+    var start: DiscoverDest
     /// The title is in the library: open it there.
     var open: (Item) -> Void
     /// A request was sent or taken back.
     var changed: () -> Void
-    /// A streaming service of "where to watch" was tapped: the Felfedezés shows what it has.
     var filterBy: ((WatchProvider) -> Void)? = nil
+    var filterTag: ((DiscoverFilter.Tag, Bool) -> Void)? = nil
+    @State private var path = NavigationPath()
+
+    init(start: DiscoverDest, open: @escaping (Item) -> Void, changed: @escaping () -> Void,
+         filterBy: ((WatchProvider) -> Void)? = nil, filterTag: ((DiscoverFilter.Tag, Bool) -> Void)? = nil) {
+        self.start = start; self.open = open; self.changed = changed; self.filterBy = filterBy; self.filterTag = filterTag
+    }
+
+    init(item: DiscoverItem, open: @escaping (Item) -> Void, changed: @escaping () -> Void,
+         filterBy: ((WatchProvider) -> Void)? = nil, filterTag: ((DiscoverFilter.Tag, Bool) -> Void)? = nil) {
+        self.init(start: .title(item), open: open, changed: changed, filterBy: filterBy, filterTag: filterTag)
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            page(start, root: true)
+                .navigationDestination(for: DiscoverDest.self) { page($0, root: false) }
+        }
+        .presentationDetents([.large])
+        .presentationBackground(Theme.black)
+        // On the Mac a sheet is a small window by default: give it room for the whole page.
+        .macSheet(width: 780, height: 760)
+    }
+
+    @ViewBuilder private func page(_ dest: DiscoverDest, root: Bool) -> some View {
+        switch dest {
+        case .title(let it): DiscoverDetailPage(item: it, nav: nav, root: root)
+        case .person(let id, let name): DiscoverPersonPage(id: id, name: name, nav: nav, root: root)
+        case .collection(let id, let name): DiscoverCollectionPage(id: id, name: name, nav: nav, root: root)
+        }
+    }
+
+    private var nav: DiscoverNav {
+        DiscoverNav(open: open, changed: changed, close: { dismiss() }, push: { path.append($0) },
+                    filterBy: filterBy.map { f in { p in dismiss(); f(p) } },
+                    filterTag: filterTag.map { f in { t, s in dismiss(); f(t, s) } })
+    }
+}
+
+/// A film or series from TMDB: what it is, where it streams, and the request (or the way to ask for it);
+/// under it the people, the collection, the tags and what to watch after it.
+struct DiscoverDetailPage: View {
+    enum SeasonMode: String, Hashable { case all, future, seasons }
+
+    @Environment(AppModel.self) private var model
+    var item: DiscoverItem
+    var nav: DiscoverNav
+    /// The sheet's first page: "Bezárás" on the left; a pushed page has the back button there.
+    var root: Bool
 
     @State private var detail: Detail?
     @State private var error: String?
@@ -52,7 +122,6 @@ struct DiscoverDetailSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
             ScrollView {
                 if let detail {
                     VStack(spacing: 0) {
@@ -73,18 +142,19 @@ struct DiscoverDetailSheet: View {
             .navigationTitle(Platform.isMac ? "" : item.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(L("Bezárás")) { dismiss() } }
+                if root {
+                    ToolbarItem(placement: .cancellationAction) { Button(L("Bezárás")) { nav.close() } }
+                } else {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button { nav.close() } label: { Image(systemName: "xmark") }.accessibilityLabel(L("Bezárás"))
+                    }
+                }
             }
             // On the Mac the actions sit in the hero, under the title.
             .safeAreaInset(edge: .bottom) { if let detail, !Platform.isMac { actions(detail) } }
             .confirmationDialog(L("Visszavonod a kérést?"), isPresented: $confirmCancel, titleVisibility: .visible) {
                 Button(L("Visszavonás"), role: .destructive) { Task { await cancel() } }
             }
-        }
-        .presentationDetents([.large])
-        .presentationBackground(Theme.black)
-        // On the Mac a sheet is a small window by default: give it room for the whole page.
-        .macSheet(width: 780, height: 760)
         .task { if detail == nil { await load() } }
         .task { await loadScores() }
         .task { trailer = try? await model.api { [id = item.id, series = item.isSeries] in try await $0.discoverTrailer(id, series: series) } }
@@ -131,8 +201,10 @@ struct DiscoverDetailSheet: View {
             }
 
             if let w = d.watch {
-                WatchBlock(watch: w, filterBy: filterBy.map { f in { p in dismiss(); f(p) } })
+                WatchBlock(watch: w, filterBy: nav.filterBy)
             }
+
+            DiscoverExtrasView(item: item, nav: nav)
         }
     }
 
@@ -344,7 +416,7 @@ struct DiscoverDetailSheet: View {
                 Button {
                     var it = Item(id: id, kind: item.isSeries ? .series : .movie, title: d.title)
                     it.year = item.year
-                    open(it)
+                    nav.open(it)
                 } label: { Label(L("Megnézem"), systemImage: "play.fill") }
                 .buttonStyle(PrimaryButtonStyle())
             } else if let r = d.request {
@@ -428,7 +500,7 @@ struct DiscoverDetailSheet: View {
             sent = r.status == .pending ? L("Elküldve: {0}. Az admin jóváhagyása után indul a letöltés.", d.title)
                                         : L("Kérve: {0}. A szerver már keresi.", d.title)
             detail?.request = r
-            changed()
+            nav.changed()
         } catch {
             Haptic.error.play()
             actionError = error.localizedDescription
@@ -444,8 +516,8 @@ struct DiscoverDetailSheet: View {
             try await model.api { try await $0.cancelRequest(r.id) }
             Haptic.warning.play()
             sent = nil
-            changed()
-            dismiss()
+            nav.changed()
+            nav.close()
         } catch {
             actionError = error.localizedDescription
         }
