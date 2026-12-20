@@ -605,6 +605,12 @@ final class PlayerModel: NSObject {
                 Task { await start(at: position) }
                 return
             }
+            // The file itself or its remux does not play here: ask the server for a transcode at once,
+            // as the "Play with transcoding" button would, instead of stopping at the error.
+            if !isOffline, !closed, !triedTranscode, info?.mode != .transcode {
+                retry(transcode: true)
+                return
+            }
             error = message ?? L("A videó nem játszható le.")
         default:
             break
