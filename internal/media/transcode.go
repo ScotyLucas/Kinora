@@ -84,24 +84,32 @@ func (s *Session) Finished() bool {
 	}
 }
 
-// AppleWait caps how long a copy session's playlist request waits for ffmpeg to finish.
-const AppleWait = 30 * time.Second
+// AppleTVWait caps how long a copy session's playlist request waits for ffmpeg to finish.
+const AppleTVWait = 30 * time.Second
 
-// AwaitForApple holds a playlist request from Apple's HLS stack (AVPlayer, Safari) until a
-// copy (remux) session's ffmpeg is done, at most AppleWait. Given a still-growing EVENT playlist
-// first, AVPlayer on Apple TV treats the stream as live and some minutes later stops loading
-// segments without an error, though the playlist has long been complete. A remux takes seconds,
-// so these players get the finished (VOD) playlist instead. Other players and transcodes are not held.
-func (s *Session) AwaitForApple(ctx context.Context, userAgent string) {
-	if s.Encoder != "copy" || s.Finished() || !strings.Contains(userAgent, "AppleCoreMedia") {
+// AwaitForAppleTV holds a playlist request from AVPlayer on Apple TV until a copy (remux)
+// session's ffmpeg is done, at most AppleTVWait. Given a still-growing EVENT playlist first,
+// AVPlayer on Apple TV treats the stream as live and some minutes later stops loading segments
+// without an error, though the playlist has long been complete; it gets the finished (VOD)
+// playlist instead. The hold is only for Apple TV: remuxing a whole film from network storage
+// takes 10–30 s, and the player shows nothing until the playlist comes. AVPlayer on the Mac,
+// iPhone and iPad, Safari, other players and transcodes get the growing playlist at once.
+func (s *Session) AwaitForAppleTV(ctx context.Context, userAgent string) {
+	if s.Encoder != "copy" || s.Finished() || !isAppleTV(userAgent) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, AppleWait)
+	ctx, cancel := context.WithTimeout(ctx, AppleTVWait)
 	defer cancel()
 	select {
 	case <-s.done:
 	case <-ctx.Done():
 	}
+}
+
+// isAppleTV: AVPlayer on tvOS, "AppleCoreMedia/1.0.0.23K54 (Apple TV; U; CPU OS 27_2 like Mac OS X; …)".
+// The Mac sends "(Macintosh; …)", an iPhone "(iPhone; …)".
+func isAppleTV(userAgent string) bool {
+	return strings.Contains(userAgent, "AppleCoreMedia") && strings.Contains(userAgent, "Apple TV")
 }
 
 func (s *Session) touch() { s.lastSeen.Store(time.Now().UnixNano()) }
