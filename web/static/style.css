@@ -1327,6 +1327,8 @@ p.bad, span.bad, div.bad { color: var(--danger); }
 /* "suggest something": the film / series switch and the reason above the title's details */
 .disc-acts { display: flex; gap: var(--s2); flex-wrap: wrap; }
 .sugg-head { display: flex; align-items: center; gap: var(--s2) var(--s4); flex-wrap: wrap; margin-bottom: var(--s4); }
+.sugg-genre { width: auto; max-width: 100%; min-height: calc(var(--hit) + 2 * var(--hair)); padding-left: var(--s4); border-radius: 999px; background-color: var(--g1); field-sizing: content; }
+.sugg-genre.on { border-color: var(--amber-dim); color: var(--amber); font-weight: 700; }
 .disc-modal[aria-busy] :is(.sugg-head, .disc-back) { opacity: .5; cursor: progress; } /* the next one is loading */
 .sugg-why { margin: 0; color: var(--amber); font-weight: 600; min-width: 0; }
 @media (max-width: 480px) { /* three buttons side by side on a phone */

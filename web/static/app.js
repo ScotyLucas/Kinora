@@ -5341,35 +5341,49 @@ const suggKey = what => 'kinora-sugg-' + what + '-' + (state.me && state.me.prof
 const suggLoad = (what, none) => { try { return JSON.parse(localStorage.getItem(suggKey(what))) ?? none; } catch { return none; } };
 const suggSave = (what, v) => { try { localStorage.setItem(suggKey(what), JSON.stringify(v)); } catch { /* private mode: this visit only */ } };
 const SUGG_SHOWN_MAX = 200;
-async function suggestTitle(onChange) {
+const SUGG_TV_GENRES = { 10759: [28, 12], 10765: [878, 14], 10768: [10752] }; // TMDB's series genres that stand for film ones
+async function suggestTitle(onChange, opts) {
   const page = state.gen, id = it => it.kind + ':' + it.id;
-  let shown = suggLoad('shown', []), cur = null, dlg = null; // cur: { kind, list, at } of the dialog last shown
+  let shown = suggLoad('shown', []), cur = null, dlg = null; // cur: { kind, genre, picked, list, at } of the dialog last shown; picked: the genre as chosen, before it was matched to the kind
   // run is the load under way, 0 when there is none: closing the dialog (or going on from it to a similar title)
   // calls it off, and so do leaving the page and opening another dialog before the first one is here
   let run = 1, runs = 1;
   const wanted = my => page === state.gen && run === my && (cur || !document.querySelector('.modal-back'));
   // new ones first, then those shown longest ago
-  const load = async k => {
-    const all = await GET('/api/discover/suggest' + (k ? '?kind=' + k : ''), { quiet: true });
+  const load = async (k, g) => {
+    const all = await GET('/api/discover/suggest?' + new URLSearchParams({ ...(k && { kind: k }), ...(g && { genre: g }) }), { quiet: true });
     const age = it => shown.indexOf(id(it)); // -1: never shown
     return all.filter(it => !discHidePref() || discNew(it)).sort((a, b) => age(a) - age(b));
   };
-  const why = it => it.popular ? T.discSuggestPopular : it.because.length > 1 ? T.discSuggestBecause2(it.because[0], it.because[1])
-    : it.because.length ? T.discSuggestBecause(it.because[0]) : T.discSuggestHistory;
+  const why = (it, g) => it.popular ? (g ? T.discSuggestPopularGenre : T.discSuggestPopular)
+    : it.because.length > 1 ? (it.liked ? T.discSuggestLiked2 : T.discSuggestBecause2)(it.because[0], it.because[1])
+    : it.because.length ? (it.liked ? T.discSuggestLiked : T.discSuggestBecause)(it.because[0]) : T.discSuggestHistory;
+  // the genres of the chosen kind; for both, the film ones and those only series have
+  const genres = k => k === 'series' ? opts.series_genres : k === 'movie' ? opts.movie_genres
+    : [...opts.movie_genres, ...opts.series_genres.filter(g => !SUGG_TV_GENRES[g.id] && !opts.movie_genres.some(m => m.id === g.id))].sort((a, b) => a.name.localeCompare(b.name, T.locale));
+  // the same genre for another kind (TMDB joins some of them for series), '' when it has none
+  const genreFor = (k, g) => {
+    const has = id => genres(k).some(x => x.id === id);
+    return !g ? '' : has(g) ? g : [SUGG_TV_GENRES[g], ...Object.keys(SUGG_TV_GENRES).filter(t => SUGG_TV_GENRES[t].includes(g))].flat().map(Number).find(has) || '';
+  };
   const show = async (to, my, focus) => {
     const it = to.list[to.at % to.list.length], before = dlg;
     let opened = false; // from then on it may be reopened, coming back from a similar title
     const head = h('div.sugg-head', null,
       h('div.seg', { role: 'group', 'aria-label': T.discSuggestKind }, [['', T.discSuggestAny], ['movie', T.discMovieOne], ['series', T.discSeriesOne]].map(([k, l]) =>
-        h('button' + (k === to.kind ? '.on' : ''), { type: 'button', 'aria-pressed': String(k === to.kind), 'data-focus': focus === 'kind' && k === to.kind ? '' : null, onclick: () => k !== to.kind && turn(k) }, l))),
-      h('p.sugg-why', null, why(it)));
-    const next = to.list.length > 1 && h('button.btn.disc-back', { type: 'button', 'data-focus': focus === 'kind' ? null : '', onclick: () => turn() }, icon('next'), T.discSuggestNext);
+        h('button' + (k === to.kind ? '.on' : ''), { type: 'button', 'aria-pressed': String(k === to.kind), 'data-focus': focus === 'kind' && k === to.kind ? '' : null, onclick: () => k !== to.kind && turn({ kind: k, genre: genreFor(k, to.picked), picked: to.picked }, 'kind') }, l))),
+      genres(to.kind).length > 0 && h('select.sugg-genre' + (to.genre ? '.on' : ''), { 'aria-label': T.genres, 'data-focus': focus === 'genre' ? '' : null, onchange: e => { const g = +e.target.value || ''; turn({ kind: to.kind, genre: g, picked: g }, 'genre'); },
+        // the arrows open the list instead of loading every genre on the way
+        onkeydown: e => { if (/^Arrow(Up|Down)$/.test(e.key) && e.target.showPicker) { e.preventDefault(); try { e.target.showPicker(); } catch { /* open already */ } } } },
+        h('option', { value: '' }, T.discAnyGenre), genres(to.kind).map(g => h('option', { value: g.id, selected: g.id === to.genre }, g.name))),
+      h('p.sugg-why', null, why(it, to.genre)));
+    const next = to.list.length > 1 && h('button.btn.disc-back', { type: 'button', 'data-focus': focus ? null : '', onclick: () => turn() }, icon('next'), T.discSuggestNext);
     await openDisc(it, onChange, null, { head, next, alive: () => opened ? page === state.gen : wanted(my),
       opened: m => { if (!opened) before?.close(); opened = true; cur = to; dlg = m; }, closed: () => { run = 0; } });
     if (!opened) return;
     shown = [...shown.filter(x => x !== id(it)), id(it)].slice(-SUGG_SHOWN_MAX);
     suggSave('shown', shown);
-    if (focus === 'kind') suggSave('kind', to.kind);
+    if (focus) suggSave('kind', to.kind); // the genre is for this time only
   };
   // a title TMDB can't open is passed over; when several fail in a row, something else is wrong
   const showFrom = async (to, my, focus) => {
@@ -5377,22 +5391,24 @@ async function suggestTitle(onChange) {
       try { return await show(to, my, focus); } catch (e) { if (--tries === 0) throw e; }
     }
   };
-  // turn() goes on to the next one, turn(kind) starts over with films, series or both
-  const turn = async k => {
-    if (run) return;
+  // turn() goes on to the next one, turn({ kind, genre }) starts over with that choice
+  const turn = async (want, focus) => {
+    const sel = dlg.box.querySelector('.sugg-genre'), unpick = () => { if (sel) sel.value = cur.genre; };
+    if (run && !want) return; // a new choice takes over from the one still loading
     const my = run = ++runs, box = dlg.box;
     box.setAttribute('aria-busy', 'true');
     try {
-      const to = k === undefined ? { ...cur, at: cur.at + 1 } : { kind: k, list: await load(k), at: 0 };
-      if (to.list.length) await showFrom(to, my, k === undefined ? '' : 'kind');
-      else if (wanted(my)) toast(T.discSuggestNone);
+      const to = want ? { ...want, list: await load(want.kind, want.genre), at: 0 } : { ...cur, at: cur.at + 1 };
+      if (!to.list.length && focus === 'kind' && to.genre) { to.genre = to.picked = ''; to.list = await load(to.kind); } // the genre gives way to the kind asked for
+      if (to.list.length) await showFrom(to, my, focus);
+      else if (wanted(my)) toast(want && want.genre ? T.discSuggestNoneGenre : T.discSuggestNone);
     } catch (e) { if (wanted(my)) toast(e.message, true); } finally {
       if (run === my) run = 0;
-      box.removeAttribute('aria-busy');
+      if (!run) { unpick(); box.removeAttribute('aria-busy'); } // unpick: a choice that led nowhere
     }
   };
   try {
-    const to = { kind: suggLoad('kind', ''), at: 0 };
+    const to = { kind: suggLoad('kind', ''), genre: '', picked: '', at: 0 };
     to.list = await load(to.kind);
     if (!to.list.length && to.kind) { to.kind = ''; to.list = await load(''); }
     if (to.list.length) await showFrom(to, 1);
@@ -5868,7 +5884,7 @@ async function viewDiscover(q) {
   input.addEventListener('input', debounce(() => { f.q = input.value.trim(); changed(); }, 350));
   const suggBtn = h('button.btn.primary', { type: 'button', onclick: async () => {
     suggBtn.disabled = true; suggBtn.setAttribute('aria-busy', 'true');
-    try { await suggestTitle(() => reload()); } finally { suggBtn.disabled = false; suggBtn.removeAttribute('aria-busy'); }
+    try { await suggestTitle(() => reload(), opts); } finally { suggBtn.disabled = false; suggBtn.removeAttribute('aria-busy'); }
   } }, icon('star'), T.discSuggest);
 
   main.append(h('div.page-head', null, h('h1', null, T.discover), h('div.disc-acts', null, suggBtn, h('a.btn', { href: '#/requests' }, T.myRequests))),

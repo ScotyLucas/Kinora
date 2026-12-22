@@ -1,6 +1,8 @@
 package store
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -26,22 +28,87 @@ func TestSuggestSeeds(t *testing.T) {
 	// seen a year ago, its file long gone
 	s.DB.Exec(`INSERT INTO watch_history(profile_id,kind,tmdb_id,watched_at) VALUES(?,'movie',777,?)`, f.p.ID, time.Now().Unix()-365*86400)
 
-	seeds, err := s.SuggestSeeds(f.p, "movie", 10)
-	if err != nil {
-		t.Fatal(err)
+	list := func(p *Profile, kind string, n int) (string, string) {
+		t.Helper()
+		like, dis, err := s.SuggestSeeds(p, kind, n, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		str := func(l []SuggestSeed) string {
+			out := []string{}
+			for _, sd := range l {
+				out = append(out, fmt.Sprintf("%d:%s:%v", sd.TmdbID, sd.Title, sd.Liked))
+			}
+			return strings.Join(out, " ")
+		}
+		return str(like), str(dis)
 	}
-	// five stars first, then the recent one, then the old one without a title; the one-star film counts against itself
-	if len(seeds) != 3 || seeds[0].TmdbID != 603 || seeds[0].Title != "The Matrix" || seeds[1].TmdbID != 329865 || seeds[2].TmdbID != 777 || seeds[2].Title != "" {
-		t.Fatalf("film seeds: %+v", seeds)
+	// five stars first, then the unrated one, then the old one without a title; the one-star film is one to keep away from
+	like, dis := list(f.p, "movie", 10)
+	if like != "603:The Matrix:true 329865:Arrival:false 777::false" || dis != "12:Finding Nemo:false" {
+		t.Fatalf("film seeds: %q %q", like, dis)
 	}
-	if seeds, _ = s.SuggestSeeds(f.p, "movie", 1); len(seeds) != 1 {
-		t.Fatalf("limit: %+v", seeds)
+	if like, _ = list(f.p, "movie", 1); like != "603:The Matrix:true" {
+		t.Fatalf("limit: %q", like)
 	}
-	if seeds, _ = s.SuggestSeeds(f.p, "series", 10); len(seeds) != 1 || seeds[0].TmdbID != 1399 {
-		t.Fatalf("series seeds: %+v", seeds)
+	if like, _ = list(f.p, "series", 10); like != "1399:Test Show:false" {
+		t.Fatalf("series seeds: %q", like)
 	}
-	if seeds, _ = s.SuggestSeeds(f.kid, "movie", 10); len(seeds) != 0 {
-		t.Fatalf("another profile's history: %+v", seeds)
+	if like, dis = list(f.kid, "movie", 10); like+dis != "" {
+		t.Fatalf("another profile's: %q %q", like, dis)
+	}
+
+	// the Napló: films added by hand, liked and not; a rated episode speaks for its series
+	at := time.Now().Unix() - 30*86400
+	s.AddManualEvent(f.p.ID, ManualEvent{TmdbID: 900, Title: "Moziban", At: at, Rating: 4})
+	s.AddManualEvent(f.p.ID, ManualEvent{TmdbID: 901, Title: "Rossz film", At: at, Rating: 1})
+	two := 2
+	s.SetStars(f.p.ID, f.ids["ep1"], &two)
+	like, dis = list(f.p, "movie", 10)
+	if like != "603:The Matrix:true 900:Moziban:true 329865:Arrival:false 777::false" || dis != "12:Finding Nemo:false 901:Rossz film:false" {
+		t.Fatalf("with the Napló: %q %q", like, dis)
+	}
+	if like, dis = list(f.p, "series", 10); like != "" || dis != "1399:Test Show:false" {
+		t.Fatalf("a badly rated episode: %q %q", like, dis)
+	}
+	// among several watched ones, one bad episode is not the series
+	play("ep2")
+	play("ep3")
+	if like, dis = list(f.p, "series", 10); like != "1399:Test Show:false" || dis != "" {
+		t.Fatalf("one bad episode of three: %q %q", like, dis)
+	}
+	// stars given in the Napló and taken back on the title's page are gone
+	ev, _ := s.Journal(f.p.ID, 0, at+99*86400)
+	for _, e := range ev {
+		if e.TmdbID == 329865 {
+			s.SetEventRating(f.p.ID, e.ID, 1)
+		}
+	}
+	if _, dis = list(f.p, "movie", 10); !strings.Contains(dis, "329865") {
+		t.Fatalf("Napló stars: %q", dis)
+	}
+	s.SetStars(f.p.ID, f.ids["arrival"], nil)
+	if _, dis = list(f.p, "movie", 10); strings.Contains(dis, "329865") {
+		t.Fatalf("taken back: %q", dis)
+	}
+	s.SetStars(f.p.ID, f.ids["dune"], &two) // rated but never played here
+	if got, _ := s.NotToSuggest(f.p, "movie", []int64{438631}); !got[438631] {
+		t.Fatal("a rated title suggested")
+	}
+	s.SetStars(f.p.ID, f.ids["dune"], nil)
+	if got, _ := s.NotToSuggest(f.p, "movie", []int64{900, 902}); len(got) != 1 || !got[900] {
+		t.Fatalf("seen elsewhere: %v", got)
+	}
+	// the library goes: the Napló still knows what was rated there
+	matrix, _ := s.Journal(f.p.ID, 0, at+99*86400)
+	for _, e := range matrix {
+		if e.TmdbID == 603 {
+			s.SetEventRating(f.p.ID, e.ID, 5)
+		}
+	}
+	s.DB.Exec(`DELETE FROM libraries WHERE id=?`, f.libID)
+	if like, _ = list(f.p, "movie", 2); like != "603:The Matrix:true 900:Moziban:true" {
+		t.Fatalf("after the library: %q", like)
 	}
 }
 

@@ -234,7 +234,8 @@ type SearchResult struct {
 	Poster   string  `json:"poster,omitempty"`
 	Rating   float64 `json:"rating"`
 	Votes    int     `json:"-"` // how many votes the rating rests on (title extras only)
-	Date     string  `json:"-"` // release or first air date, YYYY-MM-DD (lists and title extras only)
+	Genres   []int   `json:"-"` // TMDB genre ids (title extras only)
+	Date     string  `json:"-"` // release or first air date, YYYY-MM-DD (lists, listings and title extras only)
 }
 
 type searchResp struct {
@@ -248,6 +249,7 @@ type searchResp struct {
 		PosterPath   string  `json:"poster_path"`
 		VoteAverage  float64 `json:"vote_average"`
 		VoteCount    int     `json:"vote_count"`
+		GenreIDs     []int   `json:"genre_ids"`
 	} `json:"results"`
 }
 

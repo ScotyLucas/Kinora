@@ -18,6 +18,7 @@ type suggestion struct {
 	ItemID  int64    `json:"item_id"`
 	Because []string `json:"because"`
 	Popular bool     `json:"popular"`
+	Liked   bool     `json:"liked"`
 }
 
 func suggested(l []suggestion) string {
@@ -31,7 +32,7 @@ func suggested(l []suggestion) string {
 func TestDiscoverSuggest(t *testing.T) {
 	admin, st, srv := newTestServerFull(t)
 	film := func(id int, rating float64, date string) string {
-		return fmt.Sprintf(`{"id":%d,"title":"F%d","name":"S%d","release_date":%q,"first_air_date":%q,"poster_path":"/p.jpg","vote_average":%g,"vote_count":5000}`, id, id, id, date, date, rating)
+		return fmt.Sprintf(`{"id":%d,"title":"F%d","name":"S%d","release_date":%q,"first_air_date":%q,"poster_path":"/p.jpg","vote_average":%g,"vote_count":5000,"genre_ids":[%d]}`, id, id, id, date, date, rating, 10+id%2)
 	}
 	recs := func(l ...string) string { return `{"recommendations":{"results":[` + strings.Join(l, ",") + `]}}` }
 	tm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +43,16 @@ func TestDiscoverSuggest(t *testing.T) {
 			fmt.Fprint(w, recs(film(1, 8, "2002-01-01"), film(5, 7.5, "2005-01-01")))
 		case "/movie/popular":
 			fmt.Fprint(w, `{"results":[`+film(1, 8, "2002-01-01")+`,`+film(50, 7, "2020-01-01")+`]}`)
+		case "/movie/9003": // the disliked one
+			fmt.Fprint(w, recs(film(5, 7.5, "2005-01-01"), film(6, 9, "2006-01-01")))
+		case "/discover/movie":
+			if r.URL.Query().Get("with_genres") == "11" {
+				fmt.Fprint(w, `{"page":1,"results":[`+film(71, 8, "2020-01-01")+`]}`)
+			}
+		case "/discover/tv":
+			if r.URL.Query().Get("with_genres") == "10759" {
+				fmt.Fprint(w, `{"page":1,"results":[`+film(81, 8, "2020-01-01")+`]}`)
+			}
 		case "/tv/popular":
 			fmt.Fprint(w, `{"results":[`+film(60, 7, "2020-01-01")+`]}`)
 		default:
@@ -99,11 +110,28 @@ func TestDiscoverSuggest(t *testing.T) {
 	if get("/api/discover/suggest"); suggested(l) != "m1 m5 m4 m2 s60 m50" {
 		t.Errorf("mixed: %s", suggested(l))
 	}
+	// a genre: from the history first, then what is popular in it; a film genre finds its series counterpart
+	if get("/api/discover/suggest?kind=movie&genre=11"); suggested(l) != "m1 m5 m71" || l[0].Popular || !l[2].Popular {
+		t.Errorf("genre: %s", suggested(l))
+	}
+	if get("/api/discover/suggest?kind=series&genre=28"); suggested(l) != "s81" {
+		t.Errorf("series genre: %s", suggested(l))
+	}
+	if code := get("/api/discover/suggest?genre=x"); code != 400 {
+		t.Errorf("bad genre: %d", code)
+	}
+	// ratings: one seed liked, and a third film disliked, which takes away what only just led to 5
+	five, one := 5, 1
+	st.SetStars(pid, films[0], &five)
+	st.AddManualEvent(pid, store.ManualEvent{TmdbID: 9003, Title: "Rossz", At: time.Now().Unix(), Rating: one})
+	if get("/api/discover/suggest?kind=movie"); suggested(l) != "m1 m4 m2 m50" || !l[0].Liked || len(l[0].Because) != 1 {
+		t.Errorf("rated: %s %+v", suggested(l), l)
+	}
 	// asked for already: not suggested again
 	if _, err := st.DB.Exec(`INSERT INTO acq_requests(kind,tmdb_id,title,status,created_at,updated_at) VALUES('movie',4,'F4',?,0,0)`, store.ReqPending); err != nil {
 		t.Fatal(err)
 	}
-	if get("/api/discover/suggest?kind=movie"); suggested(l) != "m1 m5 m2 m50" {
+	if get("/api/discover/suggest?kind=movie"); suggested(l) != "m1 m2 m50" {
 		t.Errorf("after a request: %s", suggested(l))
 	}
 	if code := admin.do("GET", "/api/discover/suggest?kind=book", nil, nil); code != 400 {

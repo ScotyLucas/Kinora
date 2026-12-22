@@ -84,8 +84,8 @@ func (s *Server) handleDiscover(w http.ResponseWriter, r *http.Request, c *reqCt
 	writeJSON(w, http.StatusOK, res)
 }
 
-// handleDiscoverSuggest: GET /api/discover/suggest?kind=movie|series – what the profile could watch next,
-// from what it has watched; without a kind, films and series mixed.
+// handleDiscoverSuggest: GET /api/discover/suggest?kind=movie|series&genre=<TMDB id> – what the profile could watch
+// next, from what it liked and watched; without a kind, films and series mixed.
 func (s *Server) handleDiscoverSuggest(w http.ResponseWriter, r *http.Request, c *reqCtx) {
 	m := s.acqUser(w, c)
 	if m == nil {
@@ -96,7 +96,15 @@ func (s *Server) handleDiscoverSuggest(w http.ResponseWriter, r *http.Request, c
 		writeErr(w, http.StatusBadRequest, "ismeretlen típus")
 		return
 	}
-	res, err := m.Suggest(viewCtx(r, c), c.Profile, kind)
+	genre := 0
+	if v := r.URL.Query().Get("genre"); v != "" {
+		var err error
+		if genre, err = strconv.Atoi(v); err != nil || genre <= 0 {
+			writeErr(w, http.StatusBadRequest, "ismeretlen műfaj")
+			return
+		}
+	}
+	res, err := m.Suggest(viewCtx(r, c), c.Profile, kind, genre)
 	if err != nil {
 		writeErr(w, acqErrStatus(err), err.Error())
 		return

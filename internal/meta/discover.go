@@ -334,9 +334,9 @@ func (f *Fetcher) Browse(ctx context.Context, b BrowseFilter) (BrowsePage, error
 	}
 	out := BrowsePage{Results: []SearchResult{}, Page: r.Page, TotalPages: min(r.TotalPages, 500), Total: r.TotalResults}
 	for _, x := range r.Results {
-		sr := SearchResult{ID: x.ID, Title: x.Title, Year: yearOf(x.ReleaseDate), Overview: x.Overview, Rating: x.VoteAverage}
+		sr := SearchResult{ID: x.ID, Title: x.Title, Year: yearOf(x.ReleaseDate), Overview: x.Overview, Rating: x.VoteAverage, Date: x.ReleaseDate}
 		if k == "tv" {
-			sr.Title, sr.Year = x.Name, yearOf(x.FirstAirDate)
+			sr.Title, sr.Year, sr.Date = x.Name, yearOf(x.FirstAirDate), x.FirstAirDate
 		}
 		if x.PosterPath != "" {
 			sr.Poster = f.ImageURL + "w342" + x.PosterPath

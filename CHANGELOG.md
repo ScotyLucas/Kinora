@@ -16,9 +16,11 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
   biography is shortened on desktop too, with a "More" button.
 - **Web, profil:** a felirat- és hangsávnyelvek listából választhatók és rendezhetők. / Subtitle and audio languages are
   picked from a list and ordered.
-- **Web, Felfedezés:** az „Ajánlj valamit” gomb egy filmet vagy sorozatot ajánl a megnézett címek alapján, megmondja,
-  miért, és a „Másikat” gombbal továbblép. / "Suggest something" on Discover offers a film or series based on what the
-  profile has watched, says why, and moves on with "Another one".
+- **Web, Felfedezés:** az „Ajánlj valamit” gomb egy filmet vagy sorozatot ajánl a jól értékelt, a kedvenc és a megnézett
+  címek alapján, műfaj szerint is, megmondja, miért, és a „Másikat” gombbal továbblép. A rosszul értékelt címekhez
+  hasonlók hátrébb kerülnek. / "Suggest something" on Discover offers a film or series based on what the profile rated
+  well, marked favorite and watched, by genre too, says why, and moves on with "Another one". Titles like the badly rated
+  ones are pushed back.
 - **Web, lejátszó:** profilonként állítható feliratméret és -háttér; három magától induló rész után „Még nézed?” kérdés. /
   Subtitle size and background per profile; "Still watching?" after three episodes that started by themselves.
 - **iPhone, iPad, Mac és Apple TV:** „Évad megnézve” gomb, szereplők a könyvtár címeinél, a feliratméret és -háttér a
