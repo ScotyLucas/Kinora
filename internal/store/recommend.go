@@ -99,6 +99,26 @@ func (s *Store) candidates(p *Profile) (map[int64]*candidate, error) {
 	return out, nil
 }
 
+// recency fades what was watched long ago; an unknown time counts as fresh.
+func recency(now, last int64) float64 {
+	if last <= 0 {
+		return 1
+	}
+	return math.Exp(-float64(now-last) / 86400 / 180)
+}
+
+// likeWeight is what a favorite mark and the stars say about a title (few stars count against it).
+func likeWeight(fav bool, stars *int) float64 {
+	v := 0.0
+	if fav {
+		v += 1.5
+	}
+	if stars != nil {
+		v += float64(*stars-3) * 0.8
+	}
+	return v
+}
+
 // activity returns movie/series ids with their taste weight, rolled up from episodes.
 func (s *Store) activity(p *Profile) (map[int64]float64, []int64, error) {
 	rows, err := s.DB.Query(`SELECT CASE WHEN i.kind IN ('episode','season') THEN i.series_id ELSE i.id END AS tid,
@@ -125,20 +145,9 @@ func (s *Store) activity(p *Profile) (map[int64]float64, []int64, error) {
 		if tid == nil {
 			continue
 		}
-		decay := 1.0
-		if last > 0 {
-			days := float64(nowT-last) / 86400
-			decay = math.Exp(-days / 180)
-		}
-		v := 0.0
+		v := likeWeight(fav, stars)
 		if played || prog {
-			v += 1.0 * decay
-		}
-		if fav {
-			v += 1.5
-		}
-		if stars != nil {
-			v += float64(*stars-3) * 0.8
+			v += recency(nowT, last)
 		}
 		// episodes of the same series add up, but cap the series' influence
 		w[*tid] = math.Max(-3, math.Min(4, w[*tid]+v))

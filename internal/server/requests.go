@@ -84,6 +84,26 @@ func (s *Server) handleDiscover(w http.ResponseWriter, r *http.Request, c *reqCt
 	writeJSON(w, http.StatusOK, res)
 }
 
+// handleDiscoverSuggest: GET /api/discover/suggest?kind=movie|series – what the profile could watch next,
+// from what it has watched; without a kind, films and series mixed.
+func (s *Server) handleDiscoverSuggest(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+	m := s.acqUser(w, c)
+	if m == nil {
+		return
+	}
+	kind := r.URL.Query().Get("kind")
+	if kind != "" && kind != "movie" && kind != "series" {
+		writeErr(w, http.StatusBadRequest, "ismeretlen típus")
+		return
+	}
+	res, err := m.Suggest(viewCtx(r, c), c.Profile, kind)
+	if err != nil {
+		writeErr(w, acqErrStatus(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 // ints parses a comma list of positive ids ("8,337"), at most max of them.
 func ints(v string, max int) []int {
 	out := []int{}

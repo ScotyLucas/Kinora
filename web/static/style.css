@@ -1324,6 +1324,16 @@ p.bad, span.bad, div.bad { color: var(--danger); }
 .disc-tag:hover, .disc-tag:focus-visible, html.tv .disc-tag:focus { border-color: var(--amber); color: var(--t0); }
 .acq-card .disc-role { color: var(--t2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
 .modal .foot .disc-back { margin-right: auto; }
+/* "suggest something": the film / series switch and the reason above the title's details */
+.disc-acts { display: flex; gap: var(--s2); flex-wrap: wrap; }
+.sugg-head { display: flex; align-items: center; gap: var(--s2) var(--s4); flex-wrap: wrap; margin-bottom: var(--s4); }
+.disc-modal[aria-busy] :is(.sugg-head, .disc-back) { opacity: .5; cursor: progress; } /* the next one is loading */
+.sugg-why { margin: 0; color: var(--amber); font-weight: 600; min-width: 0; }
+@media (max-width: 480px) { /* three buttons side by side on a phone */
+  .disc-modal:has(.sugg-head) .foot { gap: var(--s2); }
+  .disc-modal:has(.sugg-head) .foot .btn { padding: 0 var(--s3); }
+  .disc-modal:has(.sugg-head) .foot .btn svg { display: none; }
+}
 /* the dialog got long: Ask / Watch stay in reach at the bottom while the lower half scrolls */
 .disc-modal .foot { position: sticky; bottom: calc(-1 * var(--s5)); z-index: 3; margin: var(--s5) calc(-1 * var(--s5)) calc(-1 * var(--s5)); padding: var(--s3) var(--s5) var(--s5); background: var(--g2); border-top: var(--hair) solid var(--rule); }
 @media (max-width: 760px) {

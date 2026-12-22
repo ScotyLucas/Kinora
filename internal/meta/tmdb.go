@@ -233,6 +233,8 @@ type SearchResult struct {
 	Overview string  `json:"overview"`
 	Poster   string  `json:"poster,omitempty"`
 	Rating   float64 `json:"rating"`
+	Votes    int     `json:"-"` // how many votes the rating rests on (title extras only)
+	Date     string  `json:"-"` // release or first air date, YYYY-MM-DD (lists and title extras only)
 }
 
 type searchResp struct {
@@ -245,6 +247,7 @@ type searchResp struct {
 		Overview     string  `json:"overview"`
 		PosterPath   string  `json:"poster_path"`
 		VoteAverage  float64 `json:"vote_average"`
+		VoteCount    int     `json:"vote_count"`
 	} `json:"results"`
 }
 
@@ -812,7 +815,7 @@ func (f *Fetcher) MovieList(ctx context.Context, list string, page int) ([]Searc
 	}
 	out := []SearchResult{}
 	for _, x := range r.Results {
-		sr := SearchResult{ID: x.ID, Title: x.Title, Year: yearOf(x.ReleaseDate), Overview: x.Overview, Rating: x.VoteAverage}
+		sr := SearchResult{ID: x.ID, Title: x.Title, Year: yearOf(x.ReleaseDate), Overview: x.Overview, Rating: x.VoteAverage, Date: x.ReleaseDate}
 		if x.PosterPath != "" {
 			sr.Poster = f.ImageURL + "w342" + x.PosterPath
 		}
@@ -947,7 +950,7 @@ func (f *Fetcher) TVList(ctx context.Context, list string, page int) ([]SearchRe
 	}
 	out := []SearchResult{}
 	for _, x := range r.Results {
-		sr := SearchResult{ID: x.ID, Title: x.Name, Year: yearOf(x.FirstAirDate), Overview: x.Overview, Rating: x.VoteAverage}
+		sr := SearchResult{ID: x.ID, Title: x.Name, Year: yearOf(x.FirstAirDate), Overview: x.Overview, Rating: x.VoteAverage, Date: x.FirstAirDate}
 		if x.PosterPath != "" {
 			sr.Poster = f.ImageURL + "w342" + x.PosterPath
 		}

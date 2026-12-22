@@ -592,6 +592,7 @@ function revealActiveNav(top) {
   if (r.left < nr.left || r.right > nr.right) nav.scrollLeft += r.left - nr.left - (nr.width - r.width) / 2;
 }
 
+// focus goes to the element marked data-focus, else to the first control
 function modal(title, body, actions, onClose) {
   const back = h('div.modal-back', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
   let closed = false;
@@ -603,7 +604,7 @@ function modal(title, body, actions, onClose) {
   const box = h('div.modal', null, h('h2', null, title), body, actions && h('div.foot', null, actions(close)));
   back.append(box);
   document.body.append(back);
-  setTimeout(() => (box.querySelector('input,select,button') || box).focus(), 30);
+  setTimeout(() => (box.querySelector('[data-focus]') || box.querySelector('input,select,button') || box).focus(), 30);
   return { close, box };
 }
 function confirmBox(text, yesLabel = T.delete, body = null) {
@@ -5330,7 +5331,74 @@ const discPersonCard = (p, base = '#/discover/person/') => h('a.disc-person', { 
   discFace(p), h('b', null, p.name), p.role && h('span.muted.small', null, discRole(p.role)));
 
 // opens a title's Felfedezés dialog; back() reopens the dialog it was reached from
-const openDisc = (it, onChange, back) => it.kind === 'series' ? seriesDialog(it.id, onChange, back) : discoverDialog(it.id, onChange, back);
+// pick, when given, is the suggestion the dialog shows (see suggestTitle)
+const openDisc = (it, onChange, back, pick) => it.kind === 'series' ? seriesDialog(it.id, onChange, back, pick) : discoverDialog(it.id, onChange, back, pick);
+
+// "Suggest something": one title at a time from what the profile has watched, in the usual dialog, with why it is
+// there, a film / series switch and a button for another one. Which kind was asked for and what was already shown
+// are kept per profile on this device, so the next visit starts with something new.
+const suggKey = what => 'kinora-sugg-' + what + '-' + (state.me && state.me.profile ? state.me.profile.id : 0);
+const suggLoad = (what, none) => { try { return JSON.parse(localStorage.getItem(suggKey(what))) ?? none; } catch { return none; } };
+const suggSave = (what, v) => { try { localStorage.setItem(suggKey(what), JSON.stringify(v)); } catch { /* private mode: this visit only */ } };
+const SUGG_SHOWN_MAX = 200;
+async function suggestTitle(onChange) {
+  const page = state.gen, id = it => it.kind + ':' + it.id;
+  let shown = suggLoad('shown', []), cur = null, dlg = null; // cur: { kind, list, at } of the dialog last shown
+  // run is the load under way, 0 when there is none: closing the dialog (or going on from it to a similar title)
+  // calls it off, and so do leaving the page and opening another dialog before the first one is here
+  let run = 1, runs = 1;
+  const wanted = my => page === state.gen && run === my && (cur || !document.querySelector('.modal-back'));
+  // new ones first, then those shown longest ago
+  const load = async k => {
+    const all = await GET('/api/discover/suggest' + (k ? '?kind=' + k : ''), { quiet: true });
+    const age = it => shown.indexOf(id(it)); // -1: never shown
+    return all.filter(it => !discHidePref() || discNew(it)).sort((a, b) => age(a) - age(b));
+  };
+  const why = it => it.popular ? T.discSuggestPopular : it.because.length > 1 ? T.discSuggestBecause2(it.because[0], it.because[1])
+    : it.because.length ? T.discSuggestBecause(it.because[0]) : T.discSuggestHistory;
+  const show = async (to, my, focus) => {
+    const it = to.list[to.at % to.list.length], before = dlg;
+    let opened = false; // from then on it may be reopened, coming back from a similar title
+    const head = h('div.sugg-head', null,
+      h('div.seg', { role: 'group', 'aria-label': T.discSuggestKind }, [['', T.discSuggestAny], ['movie', T.discMovieOne], ['series', T.discSeriesOne]].map(([k, l]) =>
+        h('button' + (k === to.kind ? '.on' : ''), { type: 'button', 'aria-pressed': String(k === to.kind), 'data-focus': focus === 'kind' && k === to.kind ? '' : null, onclick: () => k !== to.kind && turn(k) }, l))),
+      h('p.sugg-why', null, why(it)));
+    const next = to.list.length > 1 && h('button.btn.disc-back', { type: 'button', 'data-focus': focus === 'kind' ? null : '', onclick: () => turn() }, icon('next'), T.discSuggestNext);
+    await openDisc(it, onChange, null, { head, next, alive: () => opened ? page === state.gen : wanted(my),
+      opened: m => { if (!opened) before?.close(); opened = true; cur = to; dlg = m; }, closed: () => { run = 0; } });
+    if (!opened) return;
+    shown = [...shown.filter(x => x !== id(it)), id(it)].slice(-SUGG_SHOWN_MAX);
+    suggSave('shown', shown);
+    if (focus === 'kind') suggSave('kind', to.kind);
+  };
+  // a title TMDB can't open is passed over; when several fail in a row, something else is wrong
+  const showFrom = async (to, my, focus) => {
+    for (let tries = 3; wanted(my); to = { ...to, at: to.at + 1 }) {
+      try { return await show(to, my, focus); } catch (e) { if (--tries === 0) throw e; }
+    }
+  };
+  // turn() goes on to the next one, turn(kind) starts over with films, series or both
+  const turn = async k => {
+    if (run) return;
+    const my = run = ++runs, box = dlg.box;
+    box.setAttribute('aria-busy', 'true');
+    try {
+      const to = k === undefined ? { ...cur, at: cur.at + 1 } : { kind: k, list: await load(k), at: 0 };
+      if (to.list.length) await showFrom(to, my, k === undefined ? '' : 'kind');
+      else if (wanted(my)) toast(T.discSuggestNone);
+    } catch (e) { if (wanted(my)) toast(e.message, true); } finally {
+      if (run === my) run = 0;
+      box.removeAttribute('aria-busy');
+    }
+  };
+  try {
+    const to = { kind: suggLoad('kind', ''), at: 0 };
+    to.list = await load(to.kind);
+    if (!to.list.length && to.kind) { to.kind = ''; to.list = await load(''); }
+    if (to.list.length) await showFrom(to, 1);
+    else if (wanted(1)) toast(T.discSuggestNone);
+  } catch (e) { if (wanted(1)) toast(e.message, true); } finally { if (run === 1) run = 0; }
+}
 
 // The lower half of a title's dialog, loaded after the dialog is open: who made it and who is in it, its
 // studios and keywords (each opens the Felfedezés filtered to it), its collection and what to watch after it.
@@ -5523,10 +5591,11 @@ async function askMissing(c, missing) {
   });
 }
 
-async function discoverDialog(id, onChange, back) {
-  const d = await GET('/api/discover/movies/' + id);
+async function discoverDialog(id, onChange, back, pick) {
+  const d = await GET('/api/discover/movies/' + id, { quiet: !!pick });
   const r = d.request;
   const lc = !r && !d.item_id ? libChoice((await GET('/api/discover/libraries')).movies, T.discNoMovieLib) : null;
+  if (pick && !pick.alive()) return;
   const mine = r && r.user_id === state.me.user.id;
   const facts = [d.year, d.runtime > 0 && fmtRuntime(d.runtime * 60), (d.genres || []).slice(0, 3).join(', ')].filter(Boolean).join(' · ');
   const state_ = d.item_id ? h('p.ok', null, T.discHaveLong)
@@ -5538,8 +5607,8 @@ async function discoverDialog(id, onChange, back) {
   const drop = mine && reqDrop(r, () => { shut(); onChange && onChange(); });
   const scores = h('div.scores-slot.compact', { hidden: true }), box = h('div.box-slot', { hidden: true });
   fillScores(`/api/discover/movies/${d.id}/scores`, scores, box, true);
-  const here = { onChange, go: it => { shut(); openDisc(it, onChange, () => discoverDialog(id, onChange, back)); } };
-  const m = modal(d.title + (d.year ? ' (' + d.year + ')' : ''), h('div', null, h('div.disc-detail', null,
+  const here = { onChange, go: it => { shut(); openDisc(it, onChange, () => discoverDialog(id, onChange, back, pick)); } };
+  const m = modal(d.title + (d.year ? ' (' + d.year + ')' : ''), h('div', null, pick && pick.head, h('div.disc-detail', null,
     d.poster && h('img.acq-mposter', { src: d.poster, alt: '' }),
     h('div.acq-mbody', null, d.original_title && d.original_title !== d.title && h('p.muted.small', null, d.original_title),
       facts && h('p.muted', null, facts), scores, seenBlock(d.watched), trailerSlot('movies', d.id), d.overview && h('p.acq-overview', null, d.overview), box, state_, lc && lc.el,
@@ -5547,6 +5616,7 @@ async function discoverDialog(id, onChange, back) {
     discExtras('movie', d.id, here)),
   close => (shut = close, [
     back && h('button.btn.disc-back', { onclick: () => { close(); back(); } }, icon('back'), T.back),
+    pick && pick.next,
     h('button.btn', { onclick: close }, T.close),
     d.item_id ? h('a.btn.primary', { href: '#/item/' + d.item_id, onclick: close }, icon('play'), T.discWatch)
       : drop ? drop
@@ -5557,7 +5627,8 @@ async function discoverDialog(id, onChange, back) {
           const q = await POST('/api/requests', { tmdb_id: d.id, library_id: lc.value() });
           close(); toast(q.status === 'pending' ? T.reqSentPending(d.title) : T.reqSentApproved(d.title)); onChange && onChange();
         } finally { b.disabled = false; }
-      } }, icon('plus'), T.discAsk) : null]));
+      } }, icon('plus'), T.discAsk) : null]), pick && pick.closed);
+  pick && pick.opened(m);
   m.box.classList.add('wide', 'disc-modal');
 }
 
@@ -5795,8 +5866,12 @@ async function viewDiscover(q) {
     changed();
   });
   input.addEventListener('input', debounce(() => { f.q = input.value.trim(); changed(); }, 350));
+  const suggBtn = h('button.btn.primary', { type: 'button', onclick: async () => {
+    suggBtn.disabled = true; suggBtn.setAttribute('aria-busy', 'true');
+    try { await suggestTitle(() => reload()); } finally { suggBtn.disabled = false; suggBtn.removeAttribute('aria-busy'); }
+  } }, icon('star'), T.discSuggest);
 
-  main.append(h('div.page-head', null, h('h1', null, T.discover), h('a.btn', { href: '#/requests' }, T.myRequests)),
+  main.append(h('div.page-head', null, h('h1', null, T.discover), h('div.disc-acts', null, suggBtn, h('a.btn', { href: '#/requests' }, T.myRequests))),
     h('p.muted.disc-lede', null, T.discLede),
     h('div.disc-bar', null,
       searchField(input, 'disc-search'),
@@ -6037,10 +6112,11 @@ function seasonPicker(seasons, initialMode = 'all', initialSet = []) {
   return { el: h('div', null, field(T.monWhat, mode), list), mode: () => mode.value, chosen: () => boxes.filter(([, b]) => b.checked).map(([n]) => n) };
 }
 
-async function seriesDialog(id, onChange, back) {
-  const d = await GET('/api/discover/series/' + id);
+async function seriesDialog(id, onChange, back, pick) {
+  const d = await GET('/api/discover/series/' + id, { quiet: !!pick });
   const r = d.request;
   const lc = !r ? libChoice((await GET('/api/discover/libraries')).shows, T.discNoShowLib) : null;
+  if (pick && !pick.alive()) return;
   const mine = r && r.user_id === state.me.user.id;
   const facts = [d.year, T.seasonsCount(d.seasons.length), (d.genres || []).slice(0, 3).join(', '), d.ended ? T.seriesEnded : null].filter(Boolean).join(' · ');
   const picker = seasonPicker(d.seasons);
@@ -6050,8 +6126,8 @@ async function seriesDialog(id, onChange, back) {
   let shut = () => {};
   const scores = h('div.scores-slot.compact', { hidden: true });
   fillScores(`/api/discover/series/${d.id}/scores`, scores, null, true);
-  const here = { onChange, go: it => { shut(); openDisc(it, onChange, () => seriesDialog(id, onChange, back)); } };
-  const m = modal(d.title + (d.year ? ' (' + d.year + ')' : ''), h('div', null, h('div.disc-detail', null,
+  const here = { onChange, go: it => { shut(); openDisc(it, onChange, () => seriesDialog(id, onChange, back, pick)); } };
+  const m = modal(d.title + (d.year ? ' (' + d.year + ')' : ''), h('div', null, pick && pick.head, h('div.disc-detail', null,
     d.poster && h('img.acq-mposter', { src: d.poster, alt: '' }),
     h('div.acq-mbody', null, d.original_title && d.original_title !== d.title && h('p.muted.small', null, d.original_title),
       h('p.muted', null, facts), scores, seenBlock(d.watched, d.seasons), trailerSlot('series', d.id), d.overview && h('p.acq-overview', null, d.overview), status,
@@ -6060,6 +6136,7 @@ async function seriesDialog(id, onChange, back) {
     discExtras('series', d.id, here)),
   close => (shut = close, [
     back && h('button.btn.disc-back', { onclick: () => { close(); back(); } }, icon('back'), T.back),
+    pick && pick.next,
     h('button.btn', { onclick: close }, T.close),
     d.item_id ? h('a.btn', { href: '#/item/' + d.item_id, onclick: close }, icon('play'), T.discWatch) : null,
     r && mine ? reqDrop(r, () => { close(); onChange && onChange(); }) || null : null,
@@ -6072,7 +6149,8 @@ async function seriesDialog(id, onChange, back) {
         const q = await POST('/api/requests', { kind: 'series', tmdb_id: d.id, seasons: m === 'seasons' ? chosen.join(',') : m, library_id: lc.value() });
         close(); toast(q.status === 'pending' ? T.reqSentPending(d.title) : T.reqSentApproved(d.title)); onChange && onChange();
       } finally { b.disabled = false; }
-    } }, icon('plus'), T.discAsk)]));
+    } }, icon('plus'), T.discAsk)]), pick && pick.closed);
+  pick && pick.opened(m);
   m.box.classList.add('wide', 'disc-modal');
 }
 

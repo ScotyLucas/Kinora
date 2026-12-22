@@ -211,6 +211,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/journal/challenges/{id}/items", s.withProfile(notKids(s.handleJournalChallengeItems)))
 	m.HandleFunc("DELETE /api/journal/challenges/{id}/items/{kind}/{tmdb}", s.withProfile(notKids(s.handleJournalChallengeItemDelete)))
 	m.HandleFunc("GET /api/discover", s.withProfile(s.handleDiscover))
+	m.HandleFunc("GET /api/discover/suggest", s.withProfile(s.handleDiscoverSuggest))
 	m.HandleFunc("GET /api/discover/search", s.withProfile(s.handleDiscoverSearch))
 	m.HandleFunc("GET /api/discover/browse", s.withProfile(s.handleDiscoverBrowse))
 	m.HandleFunc("GET /api/discover/options", s.withProfile(s.handleDiscoverOptions))

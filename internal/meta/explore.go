@@ -102,9 +102,9 @@ func (f *Fetcher) tags(in []tagJSON, max int) []Tag {
 func (f *Fetcher) results(r searchResp, tv bool) []SearchResult {
 	out := []SearchResult{}
 	for _, x := range r.Results {
-		sr := SearchResult{ID: x.ID, Title: x.Title, Year: yearOf(x.ReleaseDate), Overview: x.Overview, Rating: x.VoteAverage}
+		sr := SearchResult{ID: x.ID, Title: x.Title, Year: yearOf(x.ReleaseDate), Overview: x.Overview, Rating: x.VoteAverage, Votes: x.VoteCount, Date: x.ReleaseDate}
 		if tv {
-			sr.Title, sr.Year = x.Name, yearOf(x.FirstAirDate)
+			sr.Title, sr.Year, sr.Date = x.Name, yearOf(x.FirstAirDate), x.FirstAirDate
 		}
 		if x.PosterPath != "" {
 			sr.Poster = f.ImageURL + "w342" + x.PosterPath
