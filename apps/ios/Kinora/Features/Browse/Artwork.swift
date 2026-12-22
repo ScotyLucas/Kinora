@@ -170,6 +170,9 @@ struct PosterCard: View {
     var item: Item
     /// In a grid the column sets the width; in a row the card has its own.
     var fillsColumn = false
+    /// Why it is recommended ("mert szereted: Dráma"), already translated. Not nil in a row that gives reasons: an
+    /// empty one keeps the space, so every card in the row is equally tall.
+    var reason: String?
     @Environment(\.metrics) private var metrics
 
     var body: some View {
@@ -184,10 +187,14 @@ struct PosterCard: View {
                 Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Text(Format.subtitle(item)).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
             }
+            if let reason {
+                Text(reason).font(.caption2).foregroundStyle(Theme.amber.opacity(0.85))
+                    .multilineTextAlignment(.leading).lineLimit(3, reservesSpace: true)
+            }
         }
         .frame(width: fillsColumn ? nil : metrics.poster)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel([item.title, Format.subtitle(item)].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityLabel([item.title, Format.subtitle(item), reason ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 }
 

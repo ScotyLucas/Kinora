@@ -237,6 +237,12 @@ private struct Shelf: View {
     @Environment(\.metrics) private var metrics
     var row: HomeRow
 
+    /// Nil when the row gives no reasons at all, empty when only this title has none.
+    private func reason(_ item: Item) -> String? {
+        guard let all = row.reasons, !all.isEmpty else { return nil }
+        return all[String(item.id)].map(Language.shared.server) ?? ""
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(Language.shared.server(row.title))
@@ -247,7 +253,7 @@ private struct Shelf: View {
                 LazyHStack(alignment: .top, spacing: metrics.spacing) {
                     ForEach(row.items) { item in
                         NavigationLink(value: item) {
-                            if row.style == .landscape { WideCard(item: item) } else { PosterCard(item: item) }
+                            if row.style == .landscape { WideCard(item: item) } else { PosterCard(item: item, reason: reason(item)) }
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
