@@ -2153,6 +2153,8 @@
    "Árnyék": "Shadow",
    "Átkódolással": "Transcoded",
    "Értékelés": "Rating",
+   "Értékelés törlése": "Remove rating",
+   "Saját értékelés": "My rating",
    "Év": "Year",
    "Évad": "Season",
    "Évad letöltése": "Download the season",

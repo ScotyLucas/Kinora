@@ -27,6 +27,11 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
   profilt követi (Apple TV-n a méret állítható), és három magától induló rész után „Még nézed?” kérdés. / Mark a season
   watched, cast on library titles, subtitle size and background follow the profile (size can be set on Apple TV), and
   "Still watching?" after three episodes that started by themselves.
+- **iPhone, iPad, Mac és Apple TV, csillagok:** a filmek, sorozatok, évadok és epizódok oldalán 1–5 csillag adható,
+  módosítható és törölhető; ugyanaz az értékelés, mint a weben. / Give, change or clear 1–5 stars on the page of a film,
+  series, season or episode; the same rating as on the web.
+- **iPhone, iPad és Mac, ajánlók:** a kártya alatt látszik, miért ajánlott a cím („mert szereted: …”). / The reason a
+  title is recommended is shown under its card.
 - **Adatbázis:** két új oszlop a profiloknál. Régebbi Kinora a frissített adatbázist csak
   `KINORA_ALLOW_NEWER_DB=1` mellett nyitja meg. / Two new profile columns; an older Kinora opens the upgraded database
   only with `KINORA_ALLOW_NEWER_DB=1`.

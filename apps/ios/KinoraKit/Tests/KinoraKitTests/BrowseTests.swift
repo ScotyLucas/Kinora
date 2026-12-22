@@ -44,6 +44,15 @@ import Testing
         #expect(u.played == false && u.position == 0)
     }
 
+    @Test func ownStars() throws {
+        #expect(try decode(#"{"stars":4}"#, as: UserData.self).stars == 4)
+        #expect(try decode(#"{"stars":null}"#, as: UserData.self).stars == nil)
+        // taking a rating back sends null, as the web client does: the server refuses a 0
+        let body = { String(decoding: try JSONEncoder.kinora.encode(KinoraClient.starsBody($0)), as: UTF8.self) }
+        #expect(try body(4) == #"{"stars":4}"#)
+        #expect(try body(0) == #"{"stars":null}"#)
+    }
+
     @Test func queryValuesEscapeGoSeparators() {
         // Go's url.ParseQuery drops a pair with ";" in it, and reads "+" as a space.
         #expect("Star Wars; Ep. 1+2 & más=?".addingPercentEncoding(withAllowedCharacters: .urlQueryValueAllowed)

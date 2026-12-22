@@ -6,10 +6,12 @@ import KinoraKit
 
 // MARK: - stars
 
-/// Five stars; a tap on the current value clears it. Read-only when `set` is nil.
+/// Five stars; a tap on the current value clears it. Read-only when `set` is nil. Also the rating on a title's page.
 struct JournalStars: View {
     var rating: Int
     var size: CGFloat = 13
+    /// The least side of a star's touch area, where there is room for a full-sized one.
+    var hit: CGFloat = 0
     var set: ((Int) -> Void)?
 
     var body: some View {
@@ -34,7 +36,7 @@ struct JournalStars: View {
         Image(systemName: on ? "star.fill" : "star")
             .font(.system(size: size))
             .foregroundStyle(on ? Theme.amber : Theme.muted.opacity(0.6))
-            .frame(minWidth: size + 6, minHeight: size + 10)
+            .frame(minWidth: max(size + 6, hit), minHeight: max(size + 10, hit))
             .contentShape(Rectangle())
     }
 }

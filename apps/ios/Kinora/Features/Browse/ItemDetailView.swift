@@ -220,6 +220,7 @@ struct ItemDetailView: View {
                     await setPlayed(!userData.played)
                 }
             }
+            ownRating
             if let chosen = chosenVersion {
                 versionPicker(chosen)
             }
@@ -265,6 +266,16 @@ struct ItemDetailView: View {
         // On an iPad the play button and the toggles stay together, not stretched across the screen.
         .frame(maxWidth: metrics.regular ? 600 : nil, alignment: .leading)
         .padding(.horizontal, metrics.gutter)
+    }
+
+    /// The profile's own stars, the same as on the web page; they count in what Kinora recommends.
+    private var ownRating: some View {
+        HStack(spacing: 8) {
+            Text(L("Saját értékelés")).font(.subheadline).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+            JournalStars(rating: userData.stars ?? 0, size: 22, hit: 44) { v in Task { await setStars(v) } }
+        }
+        .sensoryFeedback(.selection, trigger: userData.stars)
     }
 
     /// Which version Play starts; each row names the cut, the picture and the sound.
@@ -575,6 +586,17 @@ struct ItemDetailView: View {
         do { userData = try await model.api { [id = current.id] in try await $0.setFavorite(id, on) } }
         catch is CancellationError {}
         catch { notice = Notice(title: L("Nem sikerült menteni"), message: error.localizedDescription) }
+    }
+
+    /// The stars show at once and go back if the server refuses them.
+    private func setStars(_ stars: Int) async {
+        let before = userData.stars
+        userData.stars = stars > 0 ? stars : nil
+        do { userData = try await model.api { [id = current.id] in try await $0.setStars(id, stars) } }
+        catch {
+            userData.stars = before
+            if !(error is CancellationError) { notice = Notice(title: L("Nem sikerült menteni"), message: error.localizedDescription) }
+        }
     }
 
     private func setPlayed(_ on: Bool) async {

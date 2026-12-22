@@ -2147,6 +2147,8 @@
    "Árnyék": "Schatten",
    "Átkódolással": "Transkodiert",
    "Értékelés": "Bewertung",
+   "Értékelés törlése": "Bewertung entfernen",
+   "Saját értékelés": "Meine Bewertung",
    "Év": "Jahr",
    "Évad": "Staffel",
    "Évad letöltése": "Staffel laden",

@@ -305,6 +305,7 @@ struct TVDetailView: View {
     /// The version of a film picked here; nil = the one played last.
     @State private var selectedVersion: Int?
     @State private var askVersion = false
+    @State private var askStars = false
     @State private var subSearch: Item?
     /// Other sites' ratings and the box office (films and series), loaded after the page.
     @State private var scores: Scores?
@@ -375,6 +376,18 @@ struct TVDetailView: View {
             Button(L("Mégse"), role: .cancel) {}
         } message: {
             Text(L("{0} változat közül választhatsz", versions.count))
+        }
+        .confirmationDialog(L("Saját értékelés"), isPresented: $askStars, titleVisibility: .visible) {
+            ForEach((1...5).reversed(), id: \.self) { n in
+                Button(String(repeating: "★", count: n) + String(repeating: "☆", count: 5 - n)) { Task { await setStars(n) } }
+                    .accessibilityLabel(L("{0} csillag", n))
+            }
+            if userData.stars != nil {
+                Button(L("Értékelés törlése"), role: .destructive) { Task { await setStars(0) } }
+            }
+            Button(L("Mégse"), role: .cancel) {}
+        } message: {
+            Text(userData.stars.map { L("{0} csillag", $0) } ?? L("Nincs értékelve"))
         }
         .sheet(item: $subSearch) { TVSubtitleSearchView(item: $0) }
         .fullScreenCover(isPresented: $showAbout) { TVAboutView(item: current) }
@@ -451,6 +464,13 @@ struct TVDetailView: View {
                     Label(userData.favorite ? L("Kedvenc") : L("Kedvencekhez"), systemImage: userData.favorite ? "heart.fill" : "heart")
                 }
                 .buttonStyle(TVPillStyle(selected: userData.favorite, iconOnly: true))
+                // The profile's own stars, the same as on the web page.
+                Button { askStars = true } label: {
+                    Label(userData.stars.map { "\($0)/5" } ?? L("Értékelés"), systemImage: userData.stars == nil ? "star" : "star.fill")
+                }
+                .buttonStyle(TVPillStyle(selected: userData.stars != nil))
+                .accessibilityLabel(L("Saját értékelés"))
+                .accessibilityValue(userData.stars.map { L("{0} csillag", $0) } ?? L("Nincs értékelve"))
             }
             .padding(.top, 16)
             .focusSection()
@@ -637,6 +657,13 @@ struct TVDetailView: View {
     private func setFavorite(_ on: Bool) async {
         actionError = nil
         do { userData = try await model.api { [id = current.id] in try await $0.setFavorite(id, on) } }
+        catch is CancellationError {}
+        catch { actionError = L("Nem sikerült menteni: ") + error.localizedDescription }
+    }
+
+    private func setStars(_ stars: Int) async {
+        actionError = nil
+        do { userData = try await model.api { [id = current.id] in try await $0.setStars(id, stars) } }
         catch is CancellationError {}
         catch { actionError = L("Nem sikerült menteni: ") + error.localizedDescription }
     }

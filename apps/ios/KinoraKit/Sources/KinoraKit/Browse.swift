@@ -251,6 +251,14 @@ extension KinoraClient {
         try await post("/api/items/\(id)/played", ["played": on])
     }
 
+    /// The profile's own stars for a title, 1…5; 0 takes the rating back.
+    public func setStars(_ id: Int, _ stars: Int) async throws -> UserData {
+        try await post("/api/items/\(id)/stars", Self.starsBody(stars))
+    }
+
+    /// The server clears a rating on null; a 0 would be refused.
+    static func starsBody(_ stars: Int) -> [String: Int?] { ["stars": stars > 0 ? stars : nil] }
+
     /// Artwork bytes; the server falls back season → series → episode when one is missing.
     public func image(_ id: Int, _ kind: ImageKind) async throws -> Data {
         try await data("/api/images/\(id)/\(kind.rawValue)")
