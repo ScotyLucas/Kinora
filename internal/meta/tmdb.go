@@ -82,7 +82,7 @@ func (f *Fetcher) Enabled() bool { return strings.TrimSpace(f.st.Setting("tmdb_k
 var ErrRunning = errors.New("a metaadat-frissítés már fut")
 
 // ErrNoKey is returned when no TMDB key is configured.
-var ErrNoKey = errors.New("nincs megadva TMDB API kulcs (Admin → Metaadat)")
+var ErrNoKey = errors.New("nincs megadva TMDB API kulcs (Admin → Metaadatok)")
 
 type langCtxKey struct{}
 

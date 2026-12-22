@@ -2399,6 +2399,8 @@
    "a letöltött felirat nem olvasható": "the downloaded subtitle can't be read",
    "letöltött feliratot csak admin törölhet": "only an admin can delete a downloaded subtitle",
    "nincs ilyen letöltött felirat": "no such downloaded subtitle",
+   "ehhez TMDB-kulcs kell (Admin → Metaadatok)": "a TMDB key is needed for this (Admin → Metadata)",
+   "nincs megadva TMDB API kulcs (Admin → Metaadatok)": "no TMDB API key is set (Admin → Metadata)",
    "a feliratkeresés nincs beállítva: adj meg egy OpenSubtitles API-kulcsot az Admin → Metaadatok oldalon": "subtitle search is not set up: add an OpenSubtitles API key under Admin → Metadata",
    "az OpenSubtitles nem érhető el": "OpenSubtitles can't be reached",
    "az OpenSubtitles elutasította a hozzáférést (API-kulcs vagy belépés)": "OpenSubtitles refused access (API key or login)",

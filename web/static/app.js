@@ -234,7 +234,7 @@ async function api(method, path, body, opts = {}) {
     const msg = srv(data && data.error) || `HTTP ${res.status}`;
     if (res.status === 401 && !opts.noRedirect) { state.me = null; go('#/login'); }
     else if (res.status === 428 && !opts.noRedirect) { go('#/profiles'); }
-    else if (!opts.quiet) toast(msg, true);
+    else if (!opts.quiet && !(opts.page && res.status === 404)) toast(msg, true); // page: the not-found page says it already
     throw new HTTPError(res.status, msg, data);
   }
   return data;
@@ -1094,6 +1094,9 @@ function popMenu(anchor, entries) {
   const pop = h('div.menu-pop.floating', { role: 'menu', style: { position: 'fixed', top: (r.bottom + tok('--s2')) + 'px', left: Math.min(r.left, innerWidth - tok('--col-side')) + 'px', right: 'auto' } },
     entries.filter(Boolean).map(([label, fn]) => h('button', { role: 'menuitem', onclick: () => { close(); fn(); } }, label)));
   document.body.append(pop);
+  // no room below the button: open above it
+  if (pop.getBoundingClientRect().bottom > innerHeight) pop.style.top = Math.max(tok('--s2'), r.top - pop.offsetHeight - tok('--s2')) + 'px';
+  pop.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); anchor.focus(); } });
   const off = e => { if (!pop.contains(e.target)) close(); };
   setTimeout(() => document.addEventListener('mousedown', off), 0);
   pop.querySelector('button')?.focus();
@@ -1443,7 +1446,7 @@ async function fillScores(url, ratingsSlot, boxSlot, compact, onRatings) {
 
 async function viewItem(id) {
   const main = shell('item');
-  const d = await GET('/api/items/' + id);
+  const d = await GET('/api/items/' + id, { page: true });
   const it = d.item, ud = it.user_data || {};
   if (d.versions && versionKey(it)) {
     // open on the picked / last played version unless the URL already points at it
@@ -1830,7 +1833,7 @@ async function viewCollections() {
 
 async function viewCollection(id) {
   const main = shell('collections');
-  const r = await GET(`/api/collections/${id}?limit=500`);
+  const r = await GET(`/api/collections/${id}?limit=500`, { page: true });
   const c = r.collection, kids = state.me.profile.is_kids;
   const pinBtn = !kids && h('button.btn' + (c.pinned ? '.on' : ''), { onclick: async () => { await api('PATCH', '/api/collections/' + id, { pinned: !c.pinned }); viewCollection(id); } }, c.pinned ? T.pinnedOn : T.pinned);
   main.append(h('div.page-head', null, h('div', null, h('h1', null, c.name), h('span.muted', null, `${T.titlesN(r.total)} · ${c.kind === 'smart' ? T.smart : T.manual}${c.shared ? ' · ' + T.sharedShort : ''}`)),
@@ -3053,7 +3056,7 @@ async function viewPlayer(id, q) {
     const visS = showAllLangs || !langs.length ? subs : subs.filter(s => langs.includes(s.lang) || s.type_index === subIdx || s.type_index === burnIdx);
     const hiddenCount = (audios.length - visA.length) + (subs.length - visS.length);
     return [
-      h('h3', null, T.audioTrack),
+      visA.length > 0 && h('h3', null, T.audioTrack), // a silent film has none
       ...visA.map(a => opt(`${langName(a.lang)} – ${a.codec}${a.channels ? ' ' + a.channels + 'ch' : ''}${a.title ? ' (' + a.title + ')' : ''}`, a.type_index === audioIdx, () => { audioIdx = a.type_index; keepLangs({ audio_lang: a.lang }); start(pos()); })),
       h('h3', null, T.subtitle),
       opt(T.subOff, subIdx < 0 && burnIdx == null, () => { subIdx = -1; keepLangs({ sub_lang: 'off' }); if (burnIdx != null) { burnIdx = null; start(pos()); } else applySubtitle(); }),
@@ -5252,7 +5255,7 @@ function itemCollectionShelf(it) {
 // ===================================================================== Felfedezés: a person
 async function viewDiscPerson(id) {
   if (!state.me.can_request) return acqOff('discover', T.discover);
-  const p = await GET('/api/discover/person/' + id);
+  const p = await GET('/api/discover/person/' + id, { page: true });
   const main = shell('discover');
   document.title = p.name;
   const dt = s => s && new Date(s + 'T12:00:00').toLocaleDateString(T.locale, { year: 'numeric', month: 'long', day: 'numeric' });
@@ -5305,7 +5308,7 @@ async function viewDiscPerson(id) {
 // ===================================================================== Felfedezés: a film collection
 async function viewDiscCollection(id) {
   if (!state.me.can_request) return acqOff('discover', T.discover);
-  const c = await GET('/api/discover/collection/' + id);
+  const c = await GET('/api/discover/collection/' + id, { page: true });
   const main = shell('discover');
   document.title = c.name;
   const year = new Date().getFullYear();

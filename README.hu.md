@@ -250,7 +250,7 @@ Shows/
 - Kimarad: rejtett mappák, `@eaDir`, `#recycle`, `trailers`, `featurettes`, `behind the scenes`, valamint a 300 MB alatti `sample`/`-trailer` fájlok.
 - Helyi metaadat: Kodi/Jellyfin-kompatibilis NFO (`movie.nfo`, `<videó>.nfo`, `tvshow.nfo`). Képek: `poster`/`folder`/`cover`,
   `fanart`/`backdrop`/`background`, `<videó>-poster`, `<videó>-thumb`, `season01-poster.jpg`. Ha nincs kép, a Kinora a videó kb. 20%-ánál készít egy képkockát.
-- Online metaadat (opcionális): **Admin → Metaadat**, TMDB kulccsal. A helyi NFO-t és a kézzel javított elemeket soha nem írja felül.
+- Online metaadat (opcionális): **Admin → Metaadatok**, TMDB kulccsal. A helyi NFO-t és a kézzel javított elemeket soha nem írja felül.
   Rossz találat esetén a részletes oldalon a „Találat javítása” gombbal választhatsz másikat.
 
 ## Távoli elérés

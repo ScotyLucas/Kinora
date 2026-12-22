@@ -2393,6 +2393,8 @@
    "a letöltött felirat nem olvasható": "der geladene Untertitel ist nicht lesbar",
    "letöltött feliratot csak admin törölhet": "nur ein Admin kann geladene Untertitel löschen",
    "nincs ilyen letöltött felirat": "kein solcher geladener Untertitel",
+   "ehhez TMDB-kulcs kell (Admin → Metaadatok)": "dafür ist ein TMDB-Schlüssel nötig (Admin → Metadaten)",
+   "nincs megadva TMDB API kulcs (Admin → Metaadatok)": "kein TMDB-API-Schlüssel eingetragen (Admin → Metadaten)",
    "a feliratkeresés nincs beállítva: adj meg egy OpenSubtitles API-kulcsot az Admin → Metaadatok oldalon": "die Untertitelsuche ist nicht eingerichtet: einen OpenSubtitles-API-Schlüssel unter Admin → Metadaten eintragen",
    "az OpenSubtitles nem érhető el": "OpenSubtitles ist nicht erreichbar",
    "az OpenSubtitles elutasította a hozzáférést (API-kulcs vagy belépés)": "OpenSubtitles hat den Zugriff abgelehnt (API-Schlüssel oder Anmeldung)",

@@ -469,9 +469,12 @@ main { padding: 0 var(--gutter) var(--s8); }
   html:not(.tv) .card:has(.more) .cap { min-height: var(--hit); padding-right: var(--hit); } /* the TV hides the button */
   .card .more { opacity: 1; top: auto; left: auto; right: calc(-1 * var(--s2)); bottom: 0; background: none; color: var(--t2); }
   .card .more:active { color: var(--t0); }
+  /* the reason gets the full width in three lines of its own, the ⋮ stays beside the title above it */
+  html:not(.tv) .card:has(.more) .why { margin-right: calc(-1 * var(--hit)); height: calc(var(--f0) * 3.9); line-height: 1.3; }
+  .card:has(.why) .more { bottom: calc(var(--f0) * 3.9); }
 }
 .card .more svg { width: var(--i-m); height: var(--i-m); }
-.card .why { color: var(--amber-dim); font-size: var(--f0); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.card .why { color: var(--amber-dim); font-size: var(--f0); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--poster-w), 1fr)); gap: var(--s5) var(--s3); padding: var(--s2); margin: 0 calc(-1 * var(--s2)); }
 .empty { padding: var(--s7) 0; color: var(--t2); max-width: var(--measure-s); }
@@ -1838,7 +1841,8 @@ a.j-poster-link:hover .art, a.j-poster-link:focus-visible .art { border-color: v
 /* compact controls are for the mouse; on touch they get the full 44 px target */
 @media (pointer: coarse) {
   .tbl td.acts .btn, .tbl td.a-tbl-acts .btn, .btn.small, .url-row .btn,
-  .seg button, .chips .chip, .disc-filters select, .fchip, .disc-tagsearch input, .disc-tag { min-height: var(--hit); }
+  .seg button, .chips .chip, .disc-filters select, .fchip, .disc-tagsearch input, .disc-tag,
+  .disc-crew a, .disc-crew a:visited { min-height: var(--hit); }
   .search-field .sf-clear { width: var(--hit); height: var(--hit); }
   /* five in a row share a poster's width: full height, and as wide as fits */
   .j-stars button { flex: 0 1 var(--hit); min-height: var(--hit); line-height: var(--hit); }
