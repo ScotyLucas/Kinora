@@ -518,10 +518,13 @@ main { padding: 0 var(--gutter) var(--s8); }
 .facts .badge { font-size: var(--f2); border: 0; padding: 0; color: var(--t1); }
 .facts .badge.hot { color: var(--amber); }
 .overview { max-width: var(--measure); font-size: var(--f2); line-height: 1.6; margin-bottom: var(--s5); color: var(--t1); }
-.overview-more { display: none; }
+.overview-more { display: none; align-items: center; min-height: var(--hit); margin: calc(-1 * var(--s4)) 0 var(--s3); padding: 0; background: none; border: 0; color: var(--amber); font: inherit; font-size: var(--f1); font-weight: 700; }
+/* a biography is long on every screen: it would push the person's titles out of view */
+.disc-head .overview:not(.open) { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.disc-biomore:not([hidden]) { display: inline-flex; }
 @media (max-width: 760px) {
   .overview:not(.open) { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-  .overview-more:not([hidden]) { display: inline-flex; align-items: center; min-height: var(--hit); margin: calc(-1 * var(--s4)) 0 var(--s3); padding: 0; background: none; border: 0; color: var(--amber); font: inherit; font-size: var(--f1); font-weight: 700; }
+  .overview-more:not([hidden]) { display: inline-flex; }
 }
 .actions { display: flex; gap: var(--s3); flex-wrap: wrap; align-items: center; margin-bottom: var(--s4); }
 .stars { display: inline-flex; gap: 0; }

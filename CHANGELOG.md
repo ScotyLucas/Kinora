@@ -12,6 +12,8 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
   right after the title, and a season is marked watched with one button.
 - **Web, szereplők:** a könyvtár filmjeinél és sorozatainál is látszanak; egy név a könyvtárban lévő többi címét mutatja
   (TMDB-kulccsal). / Cast on library titles; a name lists their other titles in the library (needs a TMDB key).
+- **Web, színész oldala:** a hosszú életrajz asztali méretben is rövidítve jelenik meg, „Bővebben” gombbal. / The long
+  biography is shortened on desktop too, with a "More" button.
 - **Web, profil:** a felirat- és hangsávnyelvek listából választhatók és rendezhetők. / Subtitle and audio languages are
   picked from a list and ordered.
 - **Web, lejátszó:** profilonként állítható feliratméret és -háttér; három magától induló rész után „Még nézed?” kérdés. /
