@@ -38,14 +38,14 @@ type BrowseFilter struct {
 	Lang      string  // original language, ISO 639-1 ("hu")
 	Country   string  // country of origin, ISO 3166-1 ("HU")
 	NoCountry bool    // leave Country out instead of keeping only it
-	Keywords   []int // any of these TMDB keywords
+	Keywords   []int // all of these TMDB keywords
 	NoKeywords []int // none of these
 	Studios    []int // any of these production companies (films and series)
 	Networks   []int // any of these networks (series only)
 	Status     []int // series status: 0 returning, 1 planned, 2 in production, 3 ended, 4 canceled, 5 pilot
 	RuntimeMin int   // minutes
 	RuntimeMax int
-	MinVotes   int // at least this many TMDB votes
+	MinVotes   int // at least this many TMDB votes (never below what the sort or the rating asks for)
 	Page       int
 }
 
@@ -211,19 +211,21 @@ func (f *Fetcher) Browse(ctx context.Context, b BrowseFilter) (BrowsePage, error
 	}
 	q := map[string][]string{"include_adult": {"false"}}
 	set := func(k, v string) { q[k] = []string{v} }
+	today := time.Now().Format("2006-01-02")
+	votes := b.MinVotes // each rule below may raise the floor, none lowers it
 	switch b.Sort {
 	case "", "popular":
 		set("sort_by", "popularity.desc")
 	case "new":
 		set("sort_by", date+".desc")
-		set(date+".lte", time.Now().Format("2006-01-02")) // not the announced-for-2031 ones
-		set("vote_count.gte", "10")                       // nor the empty stubs
+		set(date+".lte", today) // not the announced-for-2031 ones
+		votes = max(votes, 10)  // nor the empty stubs
 	case "top":
 		set("sort_by", "vote_average.desc")
-		set("vote_count.gte", "300")
+		votes = max(votes, 300)
 	case "old":
 		set("sort_by", date+".asc")
-		set("vote_count.gte", "10") // TMDB holds plenty of dateless stubs at the very start
+		votes = max(votes, 10) // TMDB holds plenty of dateless stubs at the very start
 		set(date+".gte", "1870-01-01")
 	case "votes":
 		set("sort_by", "vote_count.desc")
@@ -233,7 +235,7 @@ func (f *Fetcher) Browse(ctx context.Context, b BrowseFilter) (BrowsePage, error
 		} else {
 			set("sort_by", "title.asc")
 		}
-		set("vote_count.gte", "10")
+		votes = max(votes, 10)
 	case "revenue":
 		if k == "tv" {
 			return BrowsePage{}, errors.New("sorozatoknál nincs bevétel szerinti rendezés")
@@ -254,15 +256,17 @@ func (f *Fetcher) Browse(ctx context.Context, b BrowseFilter) (BrowsePage, error
 		set(date+".gte", strconv.Itoa(b.YearFrom)+"-01-01")
 	}
 	if b.YearTo > 0 {
-		set(date+".lte", strconv.Itoa(b.YearTo)+"-12-31")
+		to := strconv.Itoa(b.YearTo) + "-12-31"
+		if b.Sort == "new" && to > today {
+			to = today // "newest" of this year: what is out, not what is still to come
+		}
+		set(date+".lte", to)
 	}
 	if b.MinRating > 0 {
 		set("vote_average.gte", strconv.FormatFloat(b.MinRating, 'f', 1, 64))
-		if q["vote_count.gte"] == nil {
-			set("vote_count.gte", "50") // a single 10/10 vote is not a rating
-		}
+		votes = max(votes, 50) // a single 10/10 vote is not a rating
 	}
-	if s := joinInts(b.Keywords, "|"); s != "" {
+	if s := joinInts(b.Keywords, ","); s != "" {
 		set("with_keywords", s)
 	}
 	if s := joinInts(b.NoKeywords, ","); s != "" {
@@ -291,8 +295,8 @@ func (f *Fetcher) Browse(ctx context.Context, b BrowseFilter) (BrowsePage, error
 	if b.RuntimeMax > 0 {
 		set("with_runtime.lte", strconv.Itoa(b.RuntimeMax))
 	}
-	if b.MinVotes > 0 {
-		set("vote_count.gte", strconv.Itoa(b.MinVotes))
+	if votes > 0 {
+		set("vote_count.gte", strconv.Itoa(votes))
 	}
 	if len(b.Lang) == 2 {
 		set("with_original_language", strings.ToLower(b.Lang))

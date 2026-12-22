@@ -9,9 +9,11 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ScotyLucas/kinora/internal/store"
 )
@@ -90,6 +92,30 @@ func TestBrowseProvidersWhereToWatch(t *testing.T) {
 	}
 	if oc := "|" + last.Get("with_origin_country") + "|"; strings.Contains(oc, "|HU|") || !strings.Contains(oc, "|US|") || !strings.Contains(oc, "|SU|") {
 		t.Errorf("excluding a country: %q", oc)
+	}
+
+	// the vote floor of a sort or a rating is raised by the viewer's choice, never lowered; "newest" ends today
+	today, year := time.Now().Format("2006-01-02"), time.Now().Year()
+	for _, c := range []struct {
+		b         BrowseFilter
+		votes, to string
+	}{
+		{BrowseFilter{Sort: "top", MinVotes: 100}, "300", ""},
+		{BrowseFilter{Sort: "top", MinVotes: 1000}, "1000", ""},
+		{BrowseFilter{Sort: "old", MinRating: 8}, "50", ""},
+		{BrowseFilter{MinVotes: 100}, "100", ""},
+		{BrowseFilter{}, "", ""},
+		{BrowseFilter{Sort: "new", YearFrom: year, YearTo: year}, "10", today},
+		{BrowseFilter{Sort: "new", YearTo: 1989}, "10", "1989-12-31"},
+		{BrowseFilter{YearTo: year}, "", strconv.Itoa(year) + "-12-31"},
+	} {
+		c.b.Kind = "series"
+		if _, err := f.Browse(ctx, c.b); err != nil {
+			t.Fatal(err)
+		}
+		if v, to := last.Get("vote_count.gte"), last.Get("first_air_date.lte"); v != c.votes || to != c.to {
+			t.Errorf("%+v: votes %q until %q, want %q until %q", c.b, v, to, c.votes, c.to)
+		}
 	}
 
 	mux.HandleFunc("/3/tv/1399/videos", func(w http.ResponseWriter, r *http.Request) {

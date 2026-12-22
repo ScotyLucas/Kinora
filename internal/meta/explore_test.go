@@ -198,7 +198,7 @@ func TestCollectionOrderAndTags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"sort_by": "name.asc", "with_keywords": "4565|818", "without_keywords": "210024", "with_networks": "49",
+	want := map[string]string{"sort_by": "name.asc", "with_keywords": "4565,818", "without_keywords": "210024", "with_networks": "49",
 		"with_companies": "3268", "with_status": "0|3", "with_runtime.gte": "20", "with_runtime.lte": "60", "vote_count.gte": "100"}
 	for k, v := range want {
 		if last.Get(k) != v {

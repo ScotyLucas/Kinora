@@ -5440,6 +5440,7 @@ async function viewDiscover(q) {
   const TAG_KIND = { kw: 'keyword', xkw: 'keyword', co: 'company', nw: 'network' };
   const nTags = () => tags.kw.length + tags.xkw.length + tags.co.length + tags.nw.length;
   const filtered = () => f.p.size > 0 || f.g || f.sort || f.y || f.r || f.lang || f.c || f.rt || f.v || f.st || nTags() > 0;
+  const searching = () => f.q.length >= 2; // a title search: TMDB can't combine it with the filters or a sort
   const nFilters = () => f.p.size + ['g', 'sort', 'y', 'r', 'lang', 'c', 'rt', 'v', 'st'].filter(k => f[k]).length + nTags();
   const url = () => {
     const p = new URLSearchParams();
@@ -5498,8 +5499,14 @@ async function viewDiscover(q) {
   const body = h('div', { 'aria-live': 'polite' });
   const sentinel = h('div.disc-more');
 
+  const setKind = k => {
+    if (f.kind === k) return;
+    f.kind = k; f.g = '';
+    if (k !== 'series') tags.nw = []; // networks are a series thing
+    changed();
+  };
   const paintKind = () => put(kindTabs, [['movie', T.discMovies], ['series', T.discSeries]].map(([k, l]) =>
-    h('button' + (f.kind === k ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(f.kind === k), onclick: () => { if (f.kind !== k) { f.kind = k; f.g = ''; if (k !== 'series') tags.nw = []; changed(); } } }, l))); // networks are a series thing
+    h('button' + (f.kind === k ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(f.kind === k), onclick: () => setKind(k) }, l)));
   const paintSelects = () => {
     if (!DISC_SORTS(f.kind).some(([v]) => v === f.sort)) f.sort = '';
     put(sortSel, DISC_SORTS(f.kind).map(([v, l]) => h('option', { value: v, selected: f.sort === v }, T[l])));
@@ -5527,6 +5534,8 @@ async function viewDiscover(q) {
     }), opts.region && h('p.disc-region', null, T.discRegion(isoName(opts.region, 'region'))));
   };
   const paintBar = () => {
+    // what a title search ignores is out of sight while it lasts, and back as it was once the search is cleared
+    filtersBtn.hidden = sortCtl.hidden = moreFilters.hidden = searching();
     paintKind(); paintSelects(); paintProv(); paintTags(); clearBtn.style.display = filtered() ? '' : 'none'; // "hide what I have or saw" is a kept preference, not a filter to clear
     [genreSel, yearSel, rateSel, langSel, countrySel, rtSel, vSel, stSel].forEach(s => s.classList.toggle('on', !!s.value));
     fresh.setAttribute('aria-pressed', String(f.fresh)); fresh.classList.toggle('on', f.fresh);
@@ -5547,7 +5556,7 @@ async function viewDiscover(q) {
         h('span.disc-tkind', null, k === 'co' ? T.discStudio : k === 'nw' ? T.discNetwork : T.discKeyword), h('span', null, label), icon('x')));
     }
     put(activeRow, chips);
-    activeRow.hidden = chips.length === 0;
+    activeRow.hidden = chips.length === 0 || searching();
   }
   // names for ids that came in a link
   const unnamed = () => Object.keys(tags).flatMap(k => tags[k].filter(id => !tagName(k, id)).map(id => [TAG_KIND[k], id]));
@@ -5584,7 +5593,7 @@ async function viewDiscover(q) {
         kws.slice(0, 8).map(t => row('kw', t, h('button.disc-tx', { type: 'button', 'aria-label': T.discWithout(t.name), onclick: () => addTag('xkw', t) }, T.discExclude)))),
       cos.length > 0 && h('div.disc-tgroup', { role: 'group', 'aria-label': T.discStudios }, h('p.disc-tghead', null, T.discStudios),
         cos.slice(0, 6).map(t => row('co', t))),
-      !kws.length && !cos.length && h('p.muted.small.disc-tnone', null, T.searchEmpty));
+      !kws.length && !cos.length && h('p.muted.small.disc-tnone', null, T.discTagNone));
     setTagOpen(true);
   }, 300);
   tagInput.addEventListener('input', searchTags);
@@ -5696,13 +5705,16 @@ async function viewDiscover(q) {
     page = pages = 0;
     put(body, aSkeleton());
     try {
-      if (f.q.length >= 2) {
-        const [mv, tv] = await Promise.all(['movie', 'series'].map(k => GET('/api/discover/search?kind=' + k + '&q=' + encodeURIComponent(f.q), { quiet: true }).catch(() => [])));
+      if (searching()) {
+        const find = k => GET('/api/discover/search?kind=' + k + '&q=' + encodeURIComponent(f.q), { quiet: true });
+        const other = f.kind === 'series' ? 'movie' : 'series';
+        // the chosen kind's failure is shown as one; the other kind only adds a way over to its matches
+        const [list, rest] = await Promise.all([find(f.kind), find(other).catch(() => [])]);
         if (my !== gen) return;
-        const secs = (f.kind === 'series' ? [[T.discSeries, tv], [T.discMovies, mv]] : [[T.discMovies, mv], [T.discSeries, tv]])
-          .map(([t, l]) => [t, l.filter(keep)]).filter(([, l]) => l.length);
-        put(body, secs.map(([t, l]) => h('section.disc-sec', null, h('h2', null, t), grid(l.slice(0, 24)))));
-        if (!body.firstChild) put(body, h('p.empty', null, T.searchEmpty));
+        const over = rest.length > 0 && h('button.btn', { type: 'button', onclick: () => setKind(other) }, other === 'series' ? T.discAlsoSeries : T.discAlsoMovies);
+        // every match, also what is in the library or seen: whoever types a title wants to know that it's there
+        if (list.length) put(body, h('div.acq-results', null, list.map(it => discoverTile(it, reload))), over && h('p.search-more', null, over));
+        else put(body, emptyNote(T.searchEmpty, null, over));
         return;
       }
       if (!filtered()) return await showcase(my);
