@@ -377,6 +377,7 @@
   "jRecap": "Éves összefoglaló",
   "jrIntro": "Ilyen éved volt a Kinorán.",
   "jrTap": "Kattints, vagy lapozz a → billentyűvel.",
+  "jrTapTouch": "Koppints a továbblépéshez.",
   "jrTotal": "Összesen",
   "jrFilms": {"one": "{0} filmet", "other": "{0} filmet"},
   "jrEps": {"one": "és {0} epizódot láttál.", "other": "és {0} epizódot láttál."},

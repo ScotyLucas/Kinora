@@ -79,9 +79,9 @@ func New(st *store.Store, movies Movies, scan func(libID int64), log *slog.Logge
 
 // Errors shown to the admin.
 var (
-	ErrDisabled = errors.New("a beszerzés ki van kapcsolva (Admin → Beszerzés → Beállítások)")
-	ErrNoClient = errors.New("nincs bekapcsolt letöltőkliens (Admin → Beszerzés → Beállítások)")
-	ErrNoIndex  = errors.New("nincs bekapcsolt indexer (Admin → Beszerzés → Beállítások)")
+	ErrDisabled = errors.New("a beszerzés ki van kapcsolva (Admin → Beszerzés → Források és kliens)")
+	ErrNoClient = errors.New("nincs bekapcsolt letöltőkliens (Admin → Beszerzés → Források és kliens)")
+	ErrNoIndex  = errors.New("nincs bekapcsolt indexer (Admin → Beszerzés → Források és kliens)")
 	// ErrNoUsenetClient: a Usenet release needs SABnzbd or NZBGet.
 	//lint:ignore ST1005 "Usenet" is a proper noun
 	ErrNoUsenetClient = errors.New("Usenet-kiadáshoz SABnzbd vagy NZBGet kell (Admin → Beszerzés → Források és kliens)")

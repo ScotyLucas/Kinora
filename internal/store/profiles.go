@@ -133,7 +133,7 @@ func (s *Store) SeriesProfileID(seriesID int64) int64 {
 type AcqCount struct {
 	Name  string `json:"name"`
 	Count int    `json:"count"`
-	Done  int    `json:"done,omitempty"`
+	Done  int    `json:"done"`
 }
 
 // AcqStats is the numbers of the acquisition dashboard.

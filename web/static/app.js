@@ -1013,7 +1013,7 @@ async function selectProfile(p) {
     e.preventDefault();
     try { await POST(`/api/profiles/${p.id}/select`, { pin: pin.value }); m.close(); done(); }
     catch { pin.value = ''; pin.focus(); }
-  } }, pin, h('div.foot', null, h('button.btn.primary', { type: 'submit' }, T.enter))));
+  } }, pin, h('div.foot', null, h('button.btn', { type: 'button', onclick: () => m.close() }, T.cancel), h('button.btn.primary', { type: 'submit' }, T.enter))));
 }
 
 function profileEditor(p) {
@@ -2095,7 +2095,7 @@ async function viewJournal(q) {
     sel = k;
     for (const b of bars.children) b.setAttribute('aria-pressed', String(b._k === k));
     const list = buckets.get(k);
-    put(detail, h('h3', null, longLabel(k), h('span.muted', null, ' · ', T.jViewings(list.length))),
+    put(detail, h('h3', null, longLabel(k), h('span.muted', null, T.jViewings(list.length))),
       list.length ? h('div.j-posters', null, [...list].reverse().map(posterOf)) : h('p.muted', null, T.jNone));
   };
   const posterOf = e => {
@@ -2214,7 +2214,7 @@ async function viewJournal(q) {
     const owl = late * 100 >= evs.length * 15;
     const hoursText = secs < 3600 ? T.jMinutes(Math.round(secs / 60)) : T.jHours(Math.round(secs / 3600));
     const pages = [
-      () => [h('p.jr-year', null, year), big(T.jrIntro), h('p.jr-small', null, T.jrTap)],
+      () => [h('p.jr-year', null, year), big(T.jrIntro), h('p.jr-small', null, matchMedia('(pointer: coarse)').matches ? T.jrTapTouch : T.jrTap)],
       () => [kick(T.jrTotal), h('p.jr-big', null, h('em', null, T.jrFilms(films.length)), ' ' + T.jrEps(eps.length)),
         h('p.jr-small', null, T.jrScreen(hoursText)), secs >= 86400 && h('p.jr-small', null, T.jDays(num(secs / 86400, 1))),
         per === 'year' && state.me.profile?.journal_goal > 0 && h('p.jr-small', null, T.jGoalOf(num(films.length), num(state.me.profile.journal_goal)))],
@@ -3711,7 +3711,10 @@ function adminPhoneNav(groups, cur, link) {
     items.scrollLeft = 0;
   }
   put(items, groups.find(g => g[0] === cur)[2].map(link));
-  return h('nav.admin-mnav', { 'aria-label': T.admin }, h('div.admin-mgrp', null, btns), items);
+  const strip = h('div.admin-mgrp', null, btns);
+  // the current group may sit past the right edge: bring it into view
+  requestAnimationFrame(() => { const on = btns[groups.findIndex(g => g[0] === cur)]; if (on) strip.scrollLeft = on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2; });
+  return h('nav.admin-mnav', { 'aria-label': T.admin }, strip, items);
 }
 
 // shared admin building blocks: page head, sections, tables, states
@@ -3847,7 +3850,7 @@ async function adminLibs(body) {
             h('button.btn.ghost.icon-only', { 'aria-label': T.moreActions, title: T.moreActions, 'aria-haspopup': 'menu', onclick: e => popMenu(e.currentTarget, [
               [T.permCheck, async () => permDialog(await GET('/api/admin/permcheck?library=' + l.id))],
               [T.delete, async () => { if (await confirmBox(T.confirmDelete(l.name))) { await api('DELETE', '/api/libraries/' + l.id); state.libs = null; render(); } }]]) }, icon('more', true)))));
-      }), '.a-stack') : emptyNote(T.homeEmptyAdmin, null, h('button.btn.primary', { onclick: addLib }, icon('plus'), T.addLibrary)));
+      }), '.a-stack.a-acts-below.a-libs') : emptyNote(T.homeEmptyAdmin, null, h('button.btn.primary', { onclick: addLib }, icon('plus'), T.addLibrary)));
     clearTimeout(t);
     if (scans.some(s => s.running)) t = setTimeout(render, 1500);
   };
@@ -3858,7 +3861,7 @@ async function adminLibs(body) {
   function folderRows(initial, onPick) {
     const rows = h('div');
     const add = (v = '') => {
-      const input = h('input', { type: 'text', value: v, placeholder: rows.children.length ? '' : '/media/movies' });
+      const input = h('input', { type: 'text', value: v, 'aria-label': T.libPath, placeholder: rows.children.length ? '' : '/media/movies' });
       const row = h('div.row-gap', { class: 'nowrap mt1' }, input,
         h('button.btn', { type: 'button', onclick: () => folderPicker(input.value, p => { input.value = p; if (onPick) onPick(p); }) }, T.choose),
         h('button.btn.ghost.icon-only', { type: 'button', 'aria-label': T.removeFolder, title: T.removeFolder, onclick: () => { if (rows.children.length > 1) row.remove(); else input.value = ''; } }, icon('x')));
@@ -3953,7 +3956,7 @@ async function adminUsers(body) {
         u.id !== me && h('button.btn', { onclick: () => pwLink(u) }, T.pwLink),
         !u.is_admin && h('button.btn', { onclick: () => editLibs(u) }, T.aColLibs),
         u.id !== me && h('button.btn', { onclick: async () => { await api('PATCH', '/api/admin/users/' + u.id, { is_admin: !u.is_admin }); adminUsers(body); } }, u.is_admin ? T.revokeAdmin : T.grantAdmin),
-        u.id !== me && h('button.btn.danger', { onclick: async () => { if (await confirmBox(T.confirmDelete(u.username))) { await api('DELETE', '/api/admin/users/' + u.id); adminUsers(body); } } }, T.delete))))), '.a-stack'));
+        u.id !== me && h('button.btn.danger', { onclick: async () => { if (await confirmBox(T.confirmDelete(u.username))) { await api('DELETE', '/api/admin/users/' + u.id); adminUsers(body); } } }, T.delete))))), '.a-stack.a-acts-below.a-users'));
   function newUser() {
     const un = h('input', { type: 'text' }), pw = h('input', { type: 'password' }), adm = h('input', { type: 'checkbox' });
     modal(T.newUser, h('div', null, field(T.username, un), field(T.password, pw), h('label.check', null, adm, T.isAdmin)), close => [h('button.btn', { onclick: close }, T.cancel),
@@ -5248,7 +5251,7 @@ function itemCollectionShelf(it) {
 
 // ===================================================================== Felfedezés: a person
 async function viewDiscPerson(id) {
-  if (!state.me.can_request) return go('#/home');
+  if (!state.me.can_request) return acqOff('discover', T.discover);
   const p = await GET('/api/discover/person/' + id);
   const main = shell('discover');
   document.title = p.name;
@@ -5301,7 +5304,7 @@ async function viewDiscPerson(id) {
 
 // ===================================================================== Felfedezés: a film collection
 async function viewDiscCollection(id) {
-  if (!state.me.can_request) return go('#/home');
+  if (!state.me.can_request) return acqOff('discover', T.discover);
   const c = await GET('/api/discover/collection/' + id);
   const main = shell('discover');
   document.title = c.name;
@@ -5963,6 +5966,6 @@ function acqStatsPanel(st) {
     h('div.acq-stat-row', null, tile(num(d.done, 0), T.statDone), tile(fmtBytes(d.bytes), T.statBytes), tile(rate, T.statSuccess),
       tile(num(d.active, 0), T.statActive), tile(num(r.open, 0), T.statOpenReq), tile(num(st.series, 0), T.statFollowed)),
     (st.requesters.length > 0 || st.indexers.length > 0) && h('div.acq-stat-lists', null,
-      st.requesters.length > 0 && h('div', null, h('h3.small.muted', null, T.statRequesters), h('ol.small', null, st.requesters.map(x => h('li', null, x.name + ' · ' + T.statReqCount(x.count, x.done))))),
-      st.indexers.length > 0 && h('div', null, h('h3.small.muted', null, T.statIndexers), h('ol.small', null, st.indexers.map(x => h('li', null, x.name + ' · ' + T.statIdxCount(x.count, x.done)))))));
+      st.requesters.length > 0 && h('div', null, h('h3.small.muted', null, T.statRequesters), h('ol.small', null, st.requesters.map(x => h('li', null, x.name + ' · ' + T.statReqCount(x.count, x.done || 0))))),
+      st.indexers.length > 0 && h('div', null, h('h3.small.muted', null, T.statIndexers), h('ol.small', null, st.indexers.map(x => h('li', null, x.name + ' · ' + T.statIdxCount(x.count, x.done || 0)))))));
 }
