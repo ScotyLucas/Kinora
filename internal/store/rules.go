@@ -110,11 +110,6 @@ func valueBool(v any) bool {
 	return false
 }
 
-func likeEscape(s string) string {
-	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-	return r.Replace(s)
-}
-
 // sqlPlayed / sqlInProgress work for movies, episodes and series (rolled up from episodes).
 const sqlPlayed = `(CASE WHEN i.kind IN ('series','season') THEN
   EXISTS(SELECT 1 FROM items e WHERE (e.series_id=i.id OR e.parent_id=i.id) AND e.kind='episode' AND e.missing=0)
@@ -180,11 +175,11 @@ func compileRule(r Rule, pid int64) (string, []any, error) {
 		}
 		switch r.Op {
 		case "contains":
-			return `i.title LIKE ? ESCAPE '\'`, []any{"%" + likeEscape(v) + "%"}, nil
+			return `kfind(?, i.title)>0`, []any{foldText(v)}, nil
 		case "not_contains":
-			return `i.title NOT LIKE ? ESCAPE '\'`, []any{"%" + likeEscape(v) + "%"}, nil
+			return `kfind(?, i.title)=0`, []any{foldText(v)}, nil
 		default:
-			return `i.title LIKE ? ESCAPE '\'`, []any{likeEscape(v) + "%"}, nil
+			return `kfind(?, i.title)=1`, []any{foldText(v)}, nil
 		}
 	case "year":
 		return num("i.year")

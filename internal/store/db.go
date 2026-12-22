@@ -17,8 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	_ "github.com/mattn/go-sqlite3"
 )
 
 // ErrNotFound is returned when a row does not exist (or is hidden by the rating filter).
@@ -42,7 +40,7 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("az adatbázis útvonalában nem lehet ? vagy # karakter: %s", path)
 	}
 	dsn := path + "?_journal_mode=WAL&_synchronous=NORMAL&_busy_timeout=10000&_foreign_keys=on&_txlock=immediate"
-	db, err := sql.Open("sqlite3", dsn)
+	db, err := sql.Open(driverName, dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -691,6 +689,9 @@ CREATE INDEX push_inbox_device ON push_inbox(device_id, id);`,
 	// the request Live Activity is gone (it could not be updated once the app was not woken for its token);
 	// push_ios.live stays as an unused column
 	`DROP TABLE IF EXISTS push_live;`,
+	// how the player draws text subtitles, per profile: their size, and what is behind them
+	`ALTER TABLE profiles ADD COLUMN sub_size TEXT NOT NULL DEFAULT 'normal';
+ALTER TABLE profiles ADD COLUMN sub_back TEXT NOT NULL DEFAULT 'box';`,
 }
 
 // ErrNewerSchema: the database was written by a newer Kinora (after rolling back an update, for example).

@@ -415,7 +415,7 @@ func (s *Server) itemsQuery(r *http.Request, c *reqCtx) (where string, args []an
 		add(" AND COALESCE(ud.played,0)=0")
 	}
 	if term := strings.TrimSpace(qv(r, "SearchTerm")); term != "" {
-		add(` AND (i.title LIKE ? ESCAPE '\' OR i.sort_title LIKE ? ESCAPE '\')`, "%"+likeEscape(term)+"%", "%"+likeEscape(term)+"%")
+		add(` AND kwords(?, i.title, i.sort_title)`, store.FoldText(term))
 	}
 	if pre := qv(r, "NameStartsWith"); pre != "" {
 		add(` AND i.sort_title LIKE ? ESCAPE '\'`, likeEscape(pre)+"%")

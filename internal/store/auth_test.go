@@ -63,6 +63,19 @@ func TestUsersSessionsProfiles(t *testing.T) {
 	if ps[0].Snow || kp.Snow {
 		t.Fatal("snowfall should be off by default")
 	}
+	if kp.SubSize != "normal" || kp.SubBack != "box" {
+		t.Fatalf("default subtitle look: %q %q", kp.SubSize, kp.SubBack)
+	}
+	size, back, bad := "large", "shadow", "huge"
+	if (&ProfileInput{SubSize: &bad}).Validate() == nil || (&ProfileInput{SubBack: &bad}).Validate() == nil {
+		t.Fatal("unknown subtitle look accepted")
+	}
+	if err := s.UpdateProfile(kp.ID, ProfileInput{SubSize: &size, SubBack: &back}); err != nil {
+		t.Fatal(err)
+	}
+	if kp, _ = s.Profile(kp.ID); kp.SubSize != "large" || kp.SubBack != "shadow" {
+		t.Fatalf("subtitle look not saved: %q %q", kp.SubSize, kp.SubBack)
+	}
 	on, off := true, false
 	if err := s.UpdateProfile(kp.ID, ProfileInput{Snow: &on}); err != nil {
 		t.Fatal(err)

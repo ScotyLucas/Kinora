@@ -331,6 +331,8 @@ type Profile struct {
 	SubLangs         string `json:"sub_langs"`
 	AudioLangs       string `json:"audio_langs"`
 	SubMode          string `json:"sub_mode"`
+	SubSize          string `json:"sub_size"` // small | normal | large | xlarge
+	SubBack          string `json:"sub_back"` // box | shadow: what is behind the text
 	AutoplayNext     bool   `json:"autoplay_next"`
 	MaxBitrate       int    `json:"max_bitrate"`
 	SkipIntro        string `json:"skip_intro"`         // manual | auto | off
@@ -380,7 +382,7 @@ func (p *Profile) CheckPIN(pin string) bool {
 	return CheckPassword(p.pinHash, pin)
 }
 
-const profileCols = `id,user_id,name,color,COALESCE(pin_hash,''),is_kids,max_rating_level,sub_langs,audio_langs,sub_mode,autoplay_next,max_bitrate,skip_intro,snow,journal_goal,journal_recap_seen,created_at,
+const profileCols = `id,user_id,name,color,COALESCE(pin_hash,''),is_kids,max_rating_level,sub_langs,audio_langs,sub_mode,autoplay_next,max_bitrate,skip_intro,snow,journal_goal,journal_recap_seen,sub_size,sub_back,created_at,
 	COALESCE((SELECT u.libraries FROM users u WHERE u.id=profiles.user_id AND u.is_admin=0),'')`
 
 func scanProfile(row interface{ Scan(...any) error }) (*Profile, error) {
@@ -388,7 +390,7 @@ func scanProfile(row interface{ Scan(...any) error }) (*Profile, error) {
 	var lvl sql.NullInt64
 	var libs string
 	if err := row.Scan(&p.ID, &p.UserID, &p.Name, &p.Color, &p.pinHash, &p.IsKids, &lvl,
-		&p.SubLangs, &p.AudioLangs, &p.SubMode, &p.AutoplayNext, &p.MaxBitrate, &p.SkipIntro, &p.Snow, &p.JournalGoal, &p.JournalRecapSeen, &p.CreatedAt, &libs); err != nil {
+		&p.SubLangs, &p.AudioLangs, &p.SubMode, &p.AutoplayNext, &p.MaxBitrate, &p.SkipIntro, &p.Snow, &p.JournalGoal, &p.JournalRecapSeen, &p.SubSize, &p.SubBack, &p.CreatedAt, &libs); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -436,6 +438,8 @@ type ProfileInput struct {
 	SubLangs       *string `json:"sub_langs"`
 	AudioLangs     *string `json:"audio_langs"`
 	SubMode        *string `json:"sub_mode"`
+	SubSize        *string `json:"sub_size"`
+	SubBack        *string `json:"sub_back"`
 	AutoplayNext   *bool   `json:"autoplay_next"`
 	MaxBitrate     *int    `json:"max_bitrate"`
 	SkipIntro      *string `json:"skip_intro"`
@@ -459,6 +463,12 @@ func (in *ProfileInput) Validate() error {
 	}
 	if in.SubMode != nil && *in.SubMode != "auto" && *in.SubMode != "always" && *in.SubMode != "off" {
 		return errors.New("érvénytelen feliratmód")
+	}
+	if in.SubSize != nil && *in.SubSize != "small" && *in.SubSize != "normal" && *in.SubSize != "large" && *in.SubSize != "xlarge" {
+		return errors.New("érvénytelen feliratméret")
+	}
+	if in.SubBack != nil && *in.SubBack != "box" && *in.SubBack != "shadow" {
+		return errors.New("érvénytelen feliratháttér")
 	}
 	if in.MaxRatingLevel != nil && (*in.MaxRatingLevel < -1 || *in.MaxRatingLevel > 4) {
 		return errors.New("érvénytelen korhatár-szint")
@@ -553,6 +563,12 @@ func (s *Store) UpdateProfile(id int64, in ProfileInput) error {
 	}
 	if in.SubMode != nil {
 		add("sub_mode", *in.SubMode)
+	}
+	if in.SubSize != nil {
+		add("sub_size", *in.SubSize)
+	}
+	if in.SubBack != nil {
+		add("sub_back", *in.SubBack)
 	}
 	if in.AutoplayNext != nil {
 		add("autoplay_next", *in.AutoplayNext)

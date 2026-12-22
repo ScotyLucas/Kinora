@@ -362,3 +362,26 @@ func (s *Store) ItemsByIDs(p *Profile, ids []int64) ([]*Item, error) {
 	s.fillGenresTags(items, p)
 	return items, nil
 }
+
+// TitlesByTmdb returns the films and series with these TMDB ids that the profile may see, newest first.
+func (s *Store) TitlesByTmdb(p *Profile, movies, series []int64) ([]*Item, error) {
+	conds := []string{}
+	args := []any{}
+	for _, k := range []struct {
+		kind string
+		ids  []int64
+	}{{"movie", movies}, {"series", series}} {
+		if len(k.ids) == 0 {
+			continue
+		}
+		conds = append(conds, "(i.kind=? AND i.tmdb_id IN (?"+strings.Repeat(",?", len(k.ids)-1)+"))")
+		args = append(args, k.kind)
+		for _, id := range k.ids {
+			args = append(args, id)
+		}
+	}
+	if len(conds) == 0 {
+		return []*Item{}, nil
+	}
+	return s.QueryItems(p, ` AND i.missing=0 AND (`+strings.Join(conds, " OR ")+`)`+NotAltVersion, args, `ORDER BY i.year DESC, `+locSort)
+}

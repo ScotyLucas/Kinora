@@ -169,20 +169,19 @@ func (s *Store) RecentlyAdded(p *Profile, libID int64, limit int) ([]*Item, erro
 		`ORDER BY i.added_at DESC, i.id DESC LIMIT ?`, limit)
 }
 
-// Search matches titles, overviews and tags; exact prefix matches come first.
+// Search finds the titles whose title, overview and tags hold every word of q between them. Case, accents and the
+// order of the words don't matter; titles starting with q come first, then those with q, then those with its words.
 func (s *Store) Search(p *Profile, q string, limit int) ([]*Item, error) {
-	q = strings.TrimSpace(q)
-	if q == "" {
+	words := strings.Fields(foldText(q))
+	if len(words) == 0 {
 		return []*Item{}, nil
 	}
-	like := "%" + likeEscape(q) + "%"
-	prefix := likeEscape(q) + "%"
-	items, err := s.QueryItems(p, ` AND i.kind IN ('movie','series','episode') AND i.missing=0 AND (
-		i.title LIKE ? ESCAPE '\' OR i.overview LIKE ? ESCAPE '\' OR tr.title LIKE ? ESCAPE '\' OR tr.overview LIKE ? ESCAPE '\' OR
-		EXISTS(SELECT 1 FROM item_tags t WHERE t.item_id=i.id AND t.tag LIKE ? ESCAPE '\'))`+NotAltVersion,
-		[]any{like, like, like, like, like},
-		`ORDER BY CASE WHEN `+locTitle+` LIKE ? ESCAPE '\' THEN 0 WHEN `+locTitle+` LIKE ? ESCAPE '\' THEN 1 ELSE 2 END,
-		 CASE i.kind WHEN 'episode' THEN 1 ELSE 0 END, `+locSort+` LIMIT ?`, prefix, like, limit)
+	folded := strings.Join(words, " ")
+	items, err := s.QueryItems(p, ` AND i.kind IN ('movie','series','episode') AND i.missing=0 AND
+		kwords(?, i.title, tr.title, (SELECT group_concat(t.tag, char(10)) FROM item_tags t WHERE t.item_id=i.id), i.overview, tr.overview)`+NotAltVersion,
+		[]any{folded},
+		`ORDER BY CASE kfind(?, `+locTitle+`) WHEN 1 THEN 0 WHEN 0 THEN CASE WHEN kwords(?, `+locTitle+`) THEN 2 ELSE 3 END ELSE 1 END,
+		 CASE i.kind WHEN 'episode' THEN 1 ELSE 0 END, `+locSort+` LIMIT ?`, folded, folded, limit)
 	if err == nil {
 		s.fillGenresTags(items, p)
 	}

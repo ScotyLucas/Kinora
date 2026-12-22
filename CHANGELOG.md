@@ -3,6 +3,23 @@
 A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a még ki nem adott változásokat gyűjti.
 / Detailed notes of each release: [docs/releases/](docs/releases/). This file collects the changes not released yet.
 
+## Kiadatlan / Unreleased
+
+- **Keresés:** a könyvtár keresője nem különbözteti meg az ékezeteket és a nagybetűket, és a szavak sorrendje sem számít
+  („aranyelet” → „Aranyélet”). / Library search ignores accents, case and word order.
+- **Web, vissza gomb:** a lista ott folytatódik, ahol a néző tartott. / Back returns to where a list was left.
+- **Web, sorozat oldala:** az epizódok a cím után jönnek, és egy évad egy gombbal megnézettnek jelölhető. / Episodes come
+  right after the title, and a season is marked watched with one button.
+- **Web, szereplők:** a könyvtár filmjeinél és sorozatainál is látszanak; egy név a könyvtárban lévő többi címét mutatja
+  (TMDB-kulccsal). / Cast on library titles; a name lists their other titles in the library (needs a TMDB key).
+- **Web, profil:** a felirat- és hangsávnyelvek listából választhatók és rendezhetők. / Subtitle and audio languages are
+  picked from a list and ordered.
+- **Web, lejátszó:** profilonként állítható feliratméret és -háttér; három magától induló rész után „Még nézed?” kérdés. /
+  Subtitle size and background per profile; "Still watching?" after three episodes that started by themselves.
+- **Adatbázis:** két új oszlop a profiloknál. Régebbi Kinora a frissített adatbázist csak
+  `KINORA_ALLOW_NEWER_DB=1` mellett nyitja meg. / Two new profile columns; an older Kinora opens the upgraded database
+  only with `KINORA_ALLOW_NEWER_DB=1`.
+
 ## 1.2.4 – 2026-12-16
 
 - **Frissítés az adminfelületről minden telepítésen:** a „Frissítés most” gomb már Linuxon (systemd vagy sima program)

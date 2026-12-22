@@ -152,7 +152,7 @@ const ICONS = {
   lock: 'M7 11V8a5 5 0 0110 0v3M5 11h14v10H5z', people: 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2 20c0-4 3-6 7-6s7 2 7 6M16 4.5a3.5 3.5 0 010 6.5M18 14c2.5.6 4 2.6 4 6', tag: 'M3 12V4h8l10 10-8 8z M7.5 8.5h.01',
   pip: 'M3 7a2 2 0 012-2h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2zM12.5 12.5h5.5v3.5h-5.5z', list: 'M4 6h16M4 12h16M4 18h10', pencil: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
   cast: 'M3 18a3 3 0 013 3M3 14a7 7 0 017 7M3 10a11 11 0 0111 11M3 7V5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2h-4', share: 'M12 4v11M8 8l4-4 4 4M5 13v6a1 1 0 001 1h12a1 1 0 001-1v-6',
-  x: 'M6 6l12 12M18 6L6 18', chevDown: 'M6 9l6 6 6-6', filter: 'M4 5h16l-6 8v6l-4-2v-4z',
+  x: 'M6 6l12 12M18 6L6 18', chevDown: 'M6 9l6 6 6-6', chevUp: 'M6 15l6-6 6 6', filter: 'M4 5h16l-6 8v6l-4-2v-4z',
   film: 'M4 4h16v16H4zM8 4v16M16 4v16M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4', tv: 'M3 6h18v12H3zM8 21h8M12 18v3M9 3l3 3 3-3',
   search: 'M10.5 4a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM20 20l-4.8-4.8', sortAsc: 'M4 7h5M4 12h8M4 17h11M18 19V5M15 8l3-3 3 3', sortDesc: 'M4 7h11M4 12h8M4 17h5M18 5v14M15 16l3 3 3-3',
 };
@@ -307,9 +307,42 @@ const snow = (() => {
   return update;
 })();
 
+// Back and Forward return to where a page was left: how far it was scrolled, how much of a growing list was loaded
+// and, for a remote or keyboard, which card was lit. Kept per history entry; a link always opens a page at its top.
+try { history.scrollRestoration = 'manual'; } catch { /* the browser's own way is only less exact */ }
+const places = new Map(); // key of a history entry → { y, loaded, item }
+let placeKey = '', placeSeq = Date.now();
+function changePlace() {
+  const known = history.state && history.state.k;
+  if (known && known === placeKey) return null; // the same page painted again
+  if (placeKey) {
+    const lit = document.activeElement?.closest('.card'), byKey = TV || lit?.matches(':focus-visible');
+    places.set(placeKey, { y: window.scrollY, loaded: state.loaded ? state.loaded() : 0, item: byKey && lit?._item ? lit._item.id : 0 });
+  }
+  placeKey = known || String(++placeSeq);
+  if (!known) history.replaceState({ ...history.state, k: placeKey }, '');
+  return places.get(placeKey) || null;
+}
+// parts of a page may still be loading, so the scroll is tried again for a moment, until the viewer moves
+function returnToPlace(at, gen) {
+  const until = Date.now() + 2000, moves = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+  let moved = false;
+  const stop = () => { moved = true; moves.forEach(m => removeEventListener(m, stop, true)); };
+  moves.forEach(m => addEventListener(m, stop, { capture: true, passive: true }));
+  if (at.item) [...document.querySelectorAll('main .card')].find(c => c._item && c._item.id === at.item)?.focus({ preventScroll: true });
+  const step = () => {
+    if (moved || gen !== state.gen) return stop();
+    window.scrollTo(0, at.y);
+    if (Math.abs(window.scrollY - at.y) > 2 && Date.now() < until) setTimeout(step, 60); else stop();
+  };
+  step();
+}
+
 async function route() {
   if (APP && APP.leaving) return; // walking back to the app's launcher (appshell.js)
   const gen = ++state.gen;
+  const at = state.back = changePlace();
+  state.loaded = null;
   for (const f of state.cleanup.splice(0)) { try { f(); } catch { /* ignore */ } }
   document.querySelectorAll('.modal-back').forEach(m => m.remove());
   const { parts, q } = parseHash();
@@ -339,7 +372,7 @@ async function route() {
   if (DEV) deviceSync(); else dlWatch(false);
   try {
     await routeView(p0, p1, p2, q);
-    if (gen === state.gen) titleFromHeading();
+    if (gen === state.gen) { titleFromHeading(); if (at) returnToPlace(at, gen); }
   } catch (e) {
     if (!(e instanceof HTTPError)) console.error(e);
     else if (e.status === 404 && gen === state.gen) notFoundView(); // a removed title, or one this profile may not see
@@ -360,6 +393,7 @@ async function routeView(p0, p1, p2, q) {
     case 'admin': return await viewAdmin(p1 || 'dash');
     case 'account': return await viewAccount();
     case 'journal': return await viewJournal(q);
+    case 'person': return await viewPerson(+p1);
     case 'resume': return await resumeLast();
     default: return go('#/home');
   }
@@ -1016,6 +1050,35 @@ async function selectProfile(p) {
   } }, pin, h('div.foot', null, h('button.btn', { type: 'button', onclick: () => m.close() }, T.cancel), h('button.btn.primary', { type: 'submit' }, T.enter))));
 }
 
+// The languages of a profile in order of preference: a row each, with buttons to move and remove it, and a list to add from.
+const PICK_LANGS = ['hun', 'eng', 'ger', 'fre', 'spa', 'ita', 'por', 'pob', 'rus', 'ukr', 'pol', 'cze', 'slo', 'rum', 'hrv', 'srp', 'slv', 'bul', 'gre', 'tur',
+  'dut', 'swe', 'nor', 'dan', 'fin', 'est', 'lav', 'lit', 'jpn', 'kor', 'chi', 'hin', 'ara', 'heb', 'per', 'tha', 'vie'];
+function langPicker(label, value) {
+  let langs = [...new Set((value || '').split(',').map(l => l.trim()).filter(Boolean))];
+  const list = h('ol.lang-list'), addSel = h('select', { 'aria-label': label + ': ' + T.langAdd });
+  const paint = focus => {
+    put(list, langs.map((l, i) => {
+      const move = d => { [langs[i], langs[i + d]] = [langs[i + d], langs[i]]; paint([i + d, d < 0 ? 0 : 1]); };
+      const act = (ic, text, off, fn) => h('button.btn.icon', { type: 'button', disabled: off, title: text, 'aria-label': langName(l) + ': ' + text, onclick: fn }, icon(ic));
+      return h('li', null, h('span', null, langName(l)),
+        act('chevUp', T.moveUp, i === 0, () => move(-1)), act('chevDown', T.moveDown, i === langs.length - 1, () => move(1)),
+        act('x', T.langRemove, false, () => { langs.splice(i, 1); paint([Math.min(i, langs.length - 1), 2]); }));
+    }));
+    put(addSel, h('option', { value: '' }, T.langAdd), PICK_LANGS.filter(l => !langs.includes(l)).map(l => [langName(l), l])
+      .sort((a, b) => PICK_LANGS.indexOf(a[1]) < 3 || PICK_LANGS.indexOf(b[1]) < 3 ? PICK_LANGS.indexOf(a[1]) - PICK_LANGS.indexOf(b[1]) : a[0].localeCompare(b[0], T.locale))
+      .map(([n, l]) => h('option', { value: l }, n)));
+    if (focus) { // the button just used, or its neighbour when it is off at the end of the list
+      const bs = list.children[focus[0]] ? [...list.children[focus[0]].querySelectorAll('button')] : [];
+      (bs[focus[1]] && !bs[focus[1]].disabled ? bs[focus[1]] : bs.find(b => !b.disabled) || addSel).focus();
+    }
+  };
+  addSel.addEventListener('change', () => { if (addSel.value) { langs.push(addSel.value); paint(); addSel.focus(); } });
+  paint();
+  return { el: h('div.field', { role: 'group', 'aria-label': label }, h('span', null, label), list, addSel), value: () => langs.join(',') };
+}
+const subSizes = () => ['small', 'normal', 'large', 'xlarge'].map(k => [k, T.subSizes[k]]);
+const subBacks = () => ['box', 'shadow'].map(k => [k, T.subBacks[k]]);
+
 function profileEditor(p) {
   const isNew = !p;
   p = p || { name: '', color: COLORS[Math.floor(Math.random() * COLORS.length)], is_kids: false, max_rating_level: null, sub_langs: T.defaultLangs, audio_langs: T.defaultLangs, sub_mode: 'auto', autoplay_next: true, max_bitrate: 0, snow: false };
@@ -1026,8 +1089,9 @@ function profileEditor(p) {
   const removePin = h('input', { type: 'checkbox' });
   const kids = h('input', { type: 'checkbox', checked: p.is_kids });
   const lvl = h('select', null, h('option', { value: '-1' }, T.noLimit), T.ratingLevels.map((l, i) => h('option', { value: i, selected: p.max_rating_level === i }, l)));
-  const subs = h('input', { type: 'text', value: p.sub_langs });
-  const auds = h('input', { type: 'text', value: p.audio_langs });
+  const subs = langPicker(T.subLangs, p.sub_langs), auds = langPicker(T.audioLangs, p.audio_langs);
+  const pick = (list, cur) => h('select', null, list.map(([v, l]) => h('option', { value: v, selected: v === cur }, l)));
+  const subSize = pick(subSizes(), p.sub_size || 'normal'), subBack = pick(subBacks(), p.sub_back || 'box');
   const mode = h('select', null, Object.entries(T.subModes).map(([k, v]) => h('option', { value: k, selected: p.sub_mode === k }, v)));
   const auto = h('input', { type: 'checkbox', checked: p.autoplay_next });
   const snowOn = h('input', { type: 'checkbox', checked: p.snow === true });
@@ -1036,8 +1100,10 @@ function profileEditor(p) {
   const body = h('div', null, field(T.profileName, name), h('label.field', null, h('span', null, T.color), sw), field(T.pin, pin),
     p.has_pin && h('label.check', null, removePin, T.removePin),
     h('label.check', null, kids, T.isKids), field(T.maxRating, lvl),
-    h('div.grid2', null, field(T.subLangs, subs, T.langHint), field(T.audioLangs, auds, T.langHint)),
-    h('div.grid2', null, field(T.subMode, mode), field(T.maxBitrate, br)), field(T.skipMode, skipSel), h('label.check', null, auto, T.autoplayNext), h('label.check', null, snowOn, T.snow));
+    h('div.grid2.lang-cols', null, subs.el, auds.el), h('p.hint.lang-hint', null, T.langHint),
+    h('div.grid2', null, field(T.subMode, mode), field(T.maxBitrate, br)),
+    h('div.grid2', null, field(T.subSize, subSize), field(T.subBack, subBack)), field(T.skipMode, skipSel),
+    h('label.check', null, auto, h('span', null, T.autoplayNext, h('span.hint.stay-hint', null, T.stillHint))), h('label.check', null, snowOn, T.snow));
   modal(isNew ? T.addProfile : p.name, body, close => [
     !isNew && state.me.profiles.length > 1 && h('button.btn.danger', { class: 'push', onclick: async () => {
       if (!(await confirmBox(T.confirmDelete(p.name)))) return;
@@ -1045,7 +1111,7 @@ function profileEditor(p) {
     } }, T.delete),
     h('button.btn', { onclick: close }, T.cancel),
     h('button.btn.primary', { onclick: async () => {
-      const body = { name: name.value, color, is_kids: kids.checked, max_rating_level: +lvl.value, sub_langs: subs.value, audio_langs: auds.value, sub_mode: mode.value, autoplay_next: auto.checked, max_bitrate: +br.value, skip_intro: skipSel.value, snow: snowOn.checked };
+      const body = { name: name.value, color, is_kids: kids.checked, max_rating_level: +lvl.value, sub_langs: subs.value(), audio_langs: auds.value(), sub_size: subSize.value, sub_back: subBack.value, sub_mode: mode.value, autoplay_next: auto.checked, max_bitrate: +br.value, skip_intro: skipSel.value, snow: snowOn.checked };
       if (pin.value) body.pin = pin.value; else if (removePin.checked) body.pin = '';
       if (isNew) await POST('/api/profiles', body); else await api('PATCH', '/api/profiles/' + p.id, body);
       close(); toast(T.saved); viewProfiles(!isNew);
@@ -1254,6 +1320,8 @@ async function viewLibrary(libId, q) {
   const countEl = h('span.muted');
   const sentinel = h('div', { class: 'sentinel' });
   let offset = 0, total = 0, loading = false, gen = 0;
+  let first = Math.min(500, Math.max(60, state.back?.loaded || 0)); // coming back: as many as were loaded, in one go
+  state.loaded = () => offset;
 
   const params = () => {
     const p = new URLSearchParams({ library: libId, sort: sel.sort, order: sel.order });
@@ -1268,7 +1336,7 @@ async function viewLibrary(libId, q) {
     const my = gen;
     if (!reset && offset >= total) return;
     loading = true;
-    const p = params(); p.set('offset', offset); p.set('limit', 60);
+    const p = params(); p.set('offset', offset); p.set('limit', first); first = 60;
     try {
       const r = await GET('/api/items?' + p);
       if (my !== gen) return;
@@ -1280,7 +1348,7 @@ async function viewLibrary(libId, q) {
   };
   const refresh = () => {
     const p = params(); p.delete('library');
-    history.replaceState(null, '', '#/library/' + libId + '?' + p);
+    history.replaceState(history.state, '', '#/library/' + libId + '?' + p);
     paintFiltersBtn();
     load(true);
   };
@@ -1366,7 +1434,7 @@ function versionPicker(it, versions) {
     group.append(h('button.version' + (cur ? '.on' : ''), { role: 'radio', 'aria-checked': cur ? 'true' : 'false', onclick: () => {
       if (cur) return;
       versionPick[versionKey(it)] = v.id;
-      history.replaceState(null, '', '#/item/' + v.id);
+      history.replaceState(history.state, '', '#/item/' + v.id);
       viewItem(v.id);
     } }, h('b', null, label, top && h('span.vres', null, top)), sub && h('span', null, sub),
       v.position > 0 && v.runtime_sec ? h('i.vprog', null, h('i', { style: { width: Math.min(100, v.position / v.runtime_sec * 100) + '%' } })) : null));
@@ -1453,7 +1521,7 @@ async function viewItem(id) {
     const vk = versionKey(it), want = versionPick[vk] ?? d.preferred_version;
     if (want && want !== it.id && d.versions.some(v => v.id === want)) {
       versionPick[vk] = want;
-      history.replaceState(null, '', '#/item/' + want);
+      history.replaceState(history.state, '', '#/item/' + want);
       return viewItem(want);
     }
     versionPick[vk] = it.id;
@@ -1544,24 +1612,35 @@ async function viewItem(id) {
         playTarget && h('button.btn.primary.big', { onclick: () => go('#/play/' + playTarget.id) }, icon('play'), playLabel),
         itemTrailerBtn(it), langBtn, moreBtn,
         h('div.marks', null, playedBtn, favBtn, hideBtn, stars))))));
-  if (it.kind === 'movie' && it.tmdb_id) main.append(itemCollectionShelf(it));
-  main.append(h('div.below', null,
-    sideInfo.childElementCount > 0 && h('section', null, h('h2', null, T.data), sideInfo), // a series without metadata has nothing to list
-    boxSlot,
-    tagBox && h('section', null, h('h2', null, T.tags), tagBox)));
-
-  if (overviewMore) requestAnimationFrame(() => { overviewMore.hidden = overview.scrollHeight <= overview.clientHeight + 1; });
-
+  // a series is opened for its episodes: they come right after the title, the details below them
   if (it.kind === 'series' && d.seasons) {
     const tabs = h('div.tabs', { role: 'tablist' });
     const list = h('div.episodes');
+    const seasonBtn = h('button.btn.season-mark', { type: 'button', hidden: true });
     let seasonGen = 0;
     const showSeason = async (s, btn) => {
       const my = ++seasonGen;
       tabs.querySelectorAll('.chip').forEach(c => { c.classList.remove('on'); c.setAttribute('aria-selected', 'false'); });
       btn.classList.add('on'); btn.setAttribute('aria-selected', 'true');
       const eps = await GET(`/api/items/${s.id}/children`);
-      if (my === seasonGen) put(list, ...eps.map(episodeRow));
+      if (my !== seasonGen) return;
+      const paint = () => {
+        s.unplayed_count = eps.filter(e => !(e.user_data || {}).played).length;
+        put(btn, T.season(s.season_num), s.unplayed_count ? h('span.n', null, s.unplayed_count) : null);
+        const all = !s.unplayed_count;
+        put(seasonBtn, icon('check'), all ? T.seasonSeen : T.seasonMark);
+        seasonBtn.classList.toggle('on', all); seasonBtn.setAttribute('aria-pressed', String(all));
+        seasonBtn.hidden = !eps.length;
+      };
+      seasonBtn.onclick = async () => {
+        const seen = !s.unplayed_count;
+        if (seen && !(await confirmBox(T.seasonUnmarkAsk(T.season(s.season_num)), T.markUnplayed))) return;
+        seasonBtn.disabled = true;
+        try { await POST(`/api/items/${s.id}/played`, { played: !seen }); if (my === seasonGen) await showSeason(s, btn); }
+        finally { seasonBtn.disabled = false; }
+      };
+      put(list, ...eps.map(e => episodeRow(e, paint)));
+      paint();
     };
     let first = null;
     d.seasons.forEach(s => {
@@ -1569,10 +1648,19 @@ async function viewItem(id) {
       tabs.append(b);
       if (!first || (d.play_next && d.play_next.parent_id === s.id)) first = [s, b];
     });
-    main.append(h('h2', { class: 'mt7' }, T.seasons), tabs, list);
+    main.append(h('h2', { class: 'mt7' }, T.seasons), h('div.season-bar', null, tabs, seasonBtn), list);
     if (first) showSeason(...first);
   }
-  if (it.kind === 'season' && d.episodes) main.append(h('h2', { class: 'mt7 mb3' }, T.episodes), h('div.episodes', null, d.episodes.map(episodeRow)));
+  if (it.kind === 'season' && d.episodes) main.append(h('h2', { class: 'mt7 mb3' }, T.episodes), h('div.episodes', null, d.episodes.map(e => episodeRow(e))));
+  if (it.kind === 'movie' && it.tmdb_id) main.append(itemCollectionShelf(it));
+  if (hasScores && it.tmdb_id) main.append(itemPeople(it));
+  main.append(h('div.below', null,
+    sideInfo.childElementCount > 0 && h('section', null, h('h2', null, T.data), sideInfo), // a series without metadata has nothing to list
+    boxSlot,
+    tagBox && h('section', null, h('h2', null, T.tags), tagBox)));
+
+  if (overviewMore) requestAnimationFrame(() => { overviewMore.hidden = overview.scrollHeight <= overview.clientHeight + 1; });
+
   if (it.kind === 'episode' && d.next) main.append(shelf(T.nextEp, [d.next], 'landscape', { playOnClick: true }));
   if (d.similar && d.similar.length) main.append(shelf(T.similar, d.similar, 'poster'));
 }
@@ -1634,7 +1722,7 @@ function subSearchDialog(item) {
   modal(T.subSearch, subSearchPanel(item, null), close => [h('button.btn', { onclick: close }, T.close)]).box.classList.add('wide');
 }
 
-function episodeRow(e) {
+function episodeRow(e, onSeen) {
   const ud = e.user_data || {};
   const art = artImg(e, 'thumb', e.title);
   if (ud.position > 0 && e.runtime_sec) art.append(h('div.prog', null, h('i', { style: { width: Math.min(100, ud.position / e.runtime_sec * 100) + '%' } })));
@@ -1647,6 +1735,7 @@ function episodeRow(e) {
         const btn = ev.currentTarget;
         await POST(`/api/items/${e.id}/played`, { played: !ud.played }); ud.played = !ud.played;
         btn.classList.toggle('on', ud.played); btn.closest('.ep').classList.toggle('watched', ud.played);
+        e.user_data = ud; if (typeof onSeen === 'function') onSeen();
       } }, icon('check'))));
 }
 
@@ -2770,6 +2859,11 @@ const langName = l => {
   return l;
 };
 
+// Episodes that started by themselves since anyone last touched the player: after STILL_AFTER of them the next one waits
+// for a yes, so a series does not run on through the night over a sleeping viewer.
+const STILL_AFTER = 3;
+const autoRun = { n: 0, next: 0 };
+
 async function viewPlayer(id, q) {
   const profile = state.me.profile;
   const root = app();
@@ -2826,6 +2920,8 @@ async function viewPlayer(id, q) {
         h('div.p-r', null, chapBtn, ccBtn, gearBtn, castBtn, pipBtn, fsBtn))));
   const stage = h('div.stage', null, video, ui, pop, upnext, skipBtn);
   const player = h('div.player.paused', null, stage);
+  const paintSubLook = () => { player.dataset.sub = profile.sub_size || 'normal'; player.classList.toggle('sub-shadow', profile.sub_back === 'shadow'); };
+  paintSubLook();
   root.append(player);
 
   // ---------------------------------------------------------------- state
@@ -2834,6 +2930,11 @@ async function viewPlayer(id, q) {
   let audioIdx = null, burnIdx = null, maxBitrate = 0, force = '', subIdx = -1, showAllLangs = false;
   let duration = 0, credits = null, nextItem = null, nextShown = false, nextTimer = null, lastReport = 0, exiting = false;
   let dragging = false, dead = false;
+  if (autoRun.next !== id) autoRun.n = 0; // opened by hand
+  autoRun.next = 0;
+  const awake = () => { autoRun.n = 0; };
+  for (const ev of ['pointerdown', 'keydown', 'wheel']) { addEventListener(ev, awake, { capture: true, passive: true }); onCleanup(() => removeEventListener(ev, awake, true)); }
+  let asking = false; // the "Still watching?" card is up
   let segments = [], shownSeg = null, markStart = null;
   let subDelay = 0, subCache = null; // seconds added to every cue (+ = later); parsed cues of the current track
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -3000,8 +3101,10 @@ async function viewPlayer(id, q) {
     if (n === cueLine) return;
     cueLine = n;
     for (const c of [...subTrack.cues]) c.line = n;
-    if (subTrack.mode === 'showing') { subTrack.mode = 'hidden'; subTrack.mode = 'showing'; } // a cue on screen keeps its old place until redrawn
+    redrawCues();
   }
+  // a cue on screen keeps its old place and look until it is drawn again
+  function redrawCues() { if (subTrack && subTrack.mode === 'showing') { subTrack.mode = 'hidden'; subTrack.mode = 'showing'; } }
   const cueWatch = new MutationObserver(placeCues);
   cueWatch.observe(player, { attributes: true, attributeFilter: ['class'] });
   addEventListener('resize', placeCues);
@@ -3068,6 +3171,7 @@ async function viewPlayer(id, q) {
       })); pop.classList.remove('hidden'); } }, h('span', { class: 'opt-gap' }), T.subSearch + '…'),
       (hiddenCount > 0 || showAllLangs) && h('label.check', { class: 'mt3' }, h('input', { type: 'checkbox', checked: showAllLangs, onchange: e => { showAllLangs = e.target.checked; pop._b = null; openPop(buildTracks); } }), T.showAll),
       subIdx >= 0 && delayControl(),
+      subIdx >= 0 && subLookControl(),
     ];
   }
   const fmtDelay = () => (subDelay > 0 ? '+' : subDelay < 0 ? '−' : '') + num(Math.abs(subDelay), 1) + ' s';
@@ -3080,6 +3184,20 @@ async function viewPlayer(id, q) {
     return h('div', null, h('h3', null, T.subDelay + ' (G / H)'),
       h('div.row-gap', null, h('button.btn', { onclick: () => shiftSub(-0.5) }, '−' + num(0.5, 1)), h('b.sub-delay', { 'aria-live': 'polite' }, fmtDelay()),
         h('button.btn', { onclick: () => shiftSub(0.5) }, '+' + num(0.5, 1)), h('button.btn.ghost', { onclick: () => shiftSub(0) }, '0')));
+  }
+  // how text subtitles look; saved on the profile, so every screen follows (a kids or locked profile keeps it until the player closes)
+  function subLookControl() {
+    const row = (label, key, list) => {
+      const group = h('div.seg.sub-look', { role: 'group', 'aria-label': label }, list.map(([v, l]) => h('button' + ((profile[key] || list[key === 'sub_size' ? 1 : 0][0]) === v ? '.on' : ''), {
+        type: 'button', 'aria-pressed': String((profile[key] || list[key === 'sub_size' ? 1 : 0][0]) === v), onclick: e => {
+          profile[key] = v;
+          for (const b of group.children) { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+          paintSubLook(); placeCues(); redrawCues();
+          if (!profile.is_kids && !state.me.profile_locked) api('PATCH', '/api/profiles/' + profile.id, { [key]: v }, { quiet: true }).catch(e2 => toast(e2.message || T.netErr, true));
+        } }, l)));
+      return [h('h3', null, label), group];
+    };
+    return h('div', null, row(T.subSize, 'sub_size', subSizes()), row(T.subBack, 'sub_back', subBacks()));
   }
   function buildQuality() {
     const q = [[0, T.qAuto], [8000, '8 Mbps'], [4000, '4 Mbps'], [2000, '2 Mbps'], [1000, '1 Mbps']];
@@ -3161,7 +3279,7 @@ async function viewPlayer(id, q) {
     if (s.ended && !castEnded) {
       castEnded = true;
       report(true);
-      if (nextItem && profile.autoplay_next) playNext(); else if (!nextItem) exit();
+      if (nextItem && profile.autoplay_next) autoNext(); else if (!nextItem) exit();
     }
   }
   function castOn() {
@@ -3377,7 +3495,7 @@ async function viewPlayer(id, q) {
     if (dead) return;
     if (isHLS() && transcodedEnd() < duration - 2) return; // HLS still producing
     report(true);
-    if (nextItem && profile.autoplay_next && !party) playNext(); else if (!nextItem && !party) exit();
+    if (nextItem && profile.autoplay_next && !party) autoNext(); else if (!nextItem && !party) exit();
   });
   video.addEventListener('error', () => { if (!dead && mode === 'direct' && video.error && video.getAttribute('src')) { force = 'remux'; start(pos()); } });
 
@@ -3400,7 +3518,7 @@ async function viewPlayer(id, q) {
     wake();
     if (TV && tvKeys(e, wasIdle)) return;
     switch (e.key) {
-      case ' ': case 'k': e.preventDefault(); togglePlay(); break;
+      case ' ': case 'k': if (asking && e.key === ' ' && upnext.contains(e.target)) break; e.preventDefault(); togglePlay(); break;
       case 'ArrowLeft': if (e.target !== timeline) { e.preventDefault(); seekBy(-10); } break;
       case 'ArrowRight': if (e.target !== timeline) { e.preventDefault(); seekBy(10); } break;
       case 'ArrowUp': e.preventDefault(); setVol(curVol() + 0.05); peekVol(); break;
@@ -3423,6 +3541,7 @@ async function viewPlayer(id, q) {
   function tvKeys(e, wasIdle) {
     if (e.defaultPrevented) return true; // spatialNav already moved the focus
     const a = document.activeElement;
+    if (asking && upnext.contains(a) && e.key === 'Enter') return true; // the question's own buttons, also over hidden controls
     const onCtl = !wasIdle && a && a !== video && a !== timeline && a !== document.body && player.contains(a) && a.offsetParent !== null;
     switch (e.key) {
       case 'ArrowUp': case 'ArrowDown':
@@ -3490,7 +3609,27 @@ async function viewPlayer(id, q) {
     const at = credits ?? Math.max(duration - 30, duration * 0.85);
     if (pos() >= at) showUpNext();
   }
+  // the next episode by itself, unless it is time to ask first
+  function autoNext() {
+    if (autoRun.n >= STILL_AFTER) return askStill();
+    if (!nextItem) return;
+    autoRun.n++; autoRun.next = nextItem.id;
+    playNext();
+  }
+  function askStill() {
+    if (asking) return;
+    asking = nextShown = true;
+    clearInterval(nextTimer);
+    const yes = h('button.btn.primary', { onclick: () => { awake(); playNext(); } }, icon('play'), T.stillYes);
+    put(upnext, artImg(nextItem, 'thumb', nextItem.title), h('div.b', { role: 'group', 'aria-label': T.stillAsk },
+      h('div.muted.small', null, T.nextEp + ' · ' + T.ep(nextItem.season_num, nextItem.episode_num)), h('b', null, T.stillAsk),
+      h('div', { class: 'mt2 mb3' }, nextItem.title),
+      h('div.row-gap', null, yes, h('button.btn', { onclick: () => exit() }, T.stillNo))));
+    upnext.classList.remove('hidden');
+    yes.focus(); // OK on a remote answers it
+  }
   function showUpNext() {
+    if (profile.autoplay_next && !party && autoRun.n >= STILL_AFTER) return askStill();
     nextShown = true;
     let n = 10;
     const count = h('span.count', null, T.nextIn(n));
@@ -3500,9 +3639,9 @@ async function viewPlayer(id, q) {
       h('div.row-gap', null, h('button.btn.primary', { onclick: playNext }, icon('play'), T.playNow), h('button.btn', { onclick: clearUpNext }, T.dismiss))));
     upnext.classList.remove('hidden');
     // paused at the credits, the countdown waits too: a pause is not a yes to the next episode
-    if (profile.autoplay_next && !party) nextTimer = setInterval(() => { if (isPaused()) return; n--; count.textContent = T.nextIn(n); if (n <= 0) playNext(); }, 1000);
+    if (profile.autoplay_next && !party) nextTimer = setInterval(() => { if (isPaused()) return; n--; count.textContent = T.nextIn(n); if (n <= 0) autoNext(); }, 1000);
   }
-  function clearUpNext() { clearInterval(nextTimer); upnext.classList.add('hidden'); }
+  function clearUpNext() { clearInterval(nextTimer); asking = false; upnext.classList.add('hidden'); }
   async function playNext() {
     clearUpNext();
     if (!nextItem) return;
@@ -5187,7 +5326,7 @@ const discDept = d => (DISC_DEPTS[d] && T[DISC_DEPTS[d]]) || d || '';
 // a person's face, or their initials on the panel when TMDB has no photo
 const initials = n => (n || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const discFace = (p, big) => h('div.disc-face' + (big ? '.big' : ''), null, p.photo ? h('img', { src: p.photo, alt: '', loading: 'lazy' }) : h('span', { 'aria-hidden': 'true' }, initials(p.name)));
-const discPersonCard = p => h('a.disc-person', { href: '#/discover/person/' + p.id, 'aria-label': p.role ? p.name + ', ' + discRole(p.role) : p.name },
+const discPersonCard = (p, base = '#/discover/person/') => h('a.disc-person', { href: base + p.id, 'aria-label': p.role ? p.name + ', ' + discRole(p.role) : p.name },
   discFace(p), h('b', null, p.name), p.role && h('span.muted.small', null, discRole(p.role)));
 
 // opens a title's Felfedezés dialog; back() reopens the dialog it was reached from
@@ -5204,7 +5343,7 @@ function discExtras(kind, id, here) {
     const crew = byRole.size > 0 && h('dl.disc-crew', null, [...byRole].map(([role, ps]) => [
       h('dt', null, discJob(role)), h('dd', null, ps.map((p, i) => [i ? ', ' : '', h('a', { href: '#/discover/person/' + p.id }, p.name)]))]));
     const cast = x.cast.length > 0 && h('section.disc-xsec', { 'aria-label': T.discCast },
-      h('h3', null, T.discCast), h('div.shelf-track.disc-people', null, x.cast.map(discPersonCard)));
+      h('h3', null, T.discCast), h('div.shelf-track.disc-people', null, x.cast.map(c => discPersonCard(c))));
     const col = x.collection && h('a.disc-colban', { href: '#/discover/collection/' + x.collection.id },
       x.collection.backdrop && h('img', { src: x.collection.backdrop, alt: '', loading: 'lazy' }),
       h('span.disc-colban-t', null, h('span.small', null, T.discPartOf), h('b', null, x.collection.name), h('span.small.disc-colban-go', null, T.discOpenCollection)));
@@ -5223,6 +5362,32 @@ function discExtras(kind, id, here) {
     if (!slot.firstChild) slot.remove();
   }).catch(() => slot.remove());
   return slot;
+}
+
+// who made a library film or series and who is in it, under its title; hidden when TMDB knows nobody
+function itemPeople(it) {
+  const slot = h('section.shelf.item-people', { hidden: true, 'aria-label': T.discCast });
+  GET(`/api/items/${it.id}/people`, { quiet: true }).then(x => {
+    if (!x.cast.length && !x.crew.length) return;
+    const byRole = new Map();
+    for (const c of x.crew) byRole.set(c.role, [...(byRole.get(c.role) || []), c]);
+    put(slot, h('div.shelf-head', null, h('h2', null, T.discCast)),
+      byRole.size > 0 && h('dl.disc-crew', null, [...byRole].map(([role, ps]) => [
+        h('dt', null, discJob(role)), h('dd', null, ps.map((p, i) => [i ? ', ' : '', h('a', { href: '#/person/' + p.id }, p.name)]))])),
+      x.cast.length > 0 && h('div.shelf-track.disc-people', null, x.cast.map(p => discPersonCard(p, '#/person/'))));
+    slot.hidden = false;
+  }).catch(() => { /* the page goes on without them */ });
+  return slot;
+}
+
+// a person from a library title's page: who they are, and what else of theirs is here
+async function viewPerson(id) {
+  const main = shell('item');
+  const p = await GET('/api/people/' + id, { page: true });
+  main.append(personHead(p));
+  main.append(h('h2', { class: 'mt7 mb3' }, T.personHere, p.items.length > 0 && h('span.muted.item-col-n', null, ' ' + T.titlesN(p.items.length))),
+    p.items.length ? h('div.grid', null, p.items.map(it => card(it, 'poster', { reason: discRole(p.roles[it.id] || '') }))) : h('p.muted', null, T.personNone));
+  if (state.me.can_request) main.append(h('p.search-more', null, h('a', { href: '#/discover/person/' + p.id }, T.personAll)));
 }
 
 // A library film's TMDB collection on its title page: every part in release order, the ones in the library to open,
@@ -5253,6 +5418,20 @@ function itemCollectionShelf(it) {
 }
 
 // ===================================================================== Felfedezés: a person
+// the top of a person's page: portrait, name, facts and the biography, which opens on a tap when it is long
+function personHead(p, facts) {
+  const bio = p.bio && h('p.overview', null, p.bio);
+  const bioMore = bio && h('button.overview-more.disc-biomore', { type: 'button', hidden: true, 'aria-expanded': 'false', onclick: () => {
+    const open = bio.classList.toggle('open');
+    bioMore.textContent = open ? T.readLess : T.readMore;
+    bioMore.setAttribute('aria-expanded', String(open));
+  } }, T.readMore);
+  if (bioMore) requestAnimationFrame(() => { bioMore.hidden = bio.scrollHeight <= bio.clientHeight + 1; });
+  return h('section.detail.disc-head', null,
+    h('div.poster', null, discFace(p, true)),
+    h('div', null, p.department && h('div.sub', null, discDept(p.department)), h('h1', null, p.name), facts, bio, bioMore));
+}
+
 async function viewDiscPerson(id) {
   if (!state.me.can_request) return acqOff('discover', T.discover);
   const p = await GET('/api/discover/person/' + id, { page: true });
@@ -5264,16 +5443,7 @@ async function viewDiscPerson(id) {
     p.born && h('span', null, T.discBorn(dt(p.born)) + (p.died ? '' : ' · ' + T.discAge(age(p.born)))),
     p.died && h('span', null, T.discDied(dt(p.died)) + (p.born ? ' · ' + T.discAgeAtDeath(age(p.born, p.died)) : '')),
     p.place && h('span', null, p.place));
-  const bio = p.bio && h('p.overview', null, p.bio);
-  const bioMore = bio && h('button.overview-more.disc-biomore', { type: 'button', hidden: true, 'aria-expanded': 'false', onclick: () => {
-    const open = bio.classList.toggle('open');
-    bioMore.textContent = open ? T.readLess : T.readMore;
-    bioMore.setAttribute('aria-expanded', String(open));
-  } }, T.readMore);
-  main.append(h('section.detail.disc-head', null,
-    h('div.poster', null, discFace(p, true)),
-    h('div', null, p.department && h('div.sub', null, discDept(p.department)), h('h1', null, p.name), facts, bio, bioMore)));
-  if (bioMore) requestAnimationFrame(() => { bioMore.hidden = bio.scrollHeight <= bio.clientHeight + 1; });
+  main.append(personHead(p, facts));
 
   const reload = () => route();
   // the best known first – only worth a shelf of its own when the filmography is long
@@ -5740,7 +5910,12 @@ async function viewDiscover(q) {
   onCleanup(() => io.disconnect());
   paintBar();
   nameTags();
+  const back = state.back?.loaded || 0, mine = state.gen;
+  state.loaded = () => page;
   await load();
+  while (page < Math.min(back, 15) && page < pages && mine === state.gen) { // coming back: the pages that were loaded
+    if (loading) await new Promise(ok => setTimeout(ok, 50)); else await more();
+  }
 }
 
 async function viewRequests() {

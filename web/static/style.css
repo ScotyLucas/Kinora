@@ -561,6 +561,19 @@ main { padding: 0 var(--gutter) var(--s8); }
 .tags .chip button { min-width: var(--hit); min-height: var(--hit); }
 .tags input { width: var(--col-s); }
 .tabs { display: flex; gap: var(--s2); flex-wrap: wrap; margin: var(--s6) 0 var(--s3); }
+.season-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; margin: var(--s4) 0 var(--s3); }
+.season-bar .tabs { margin: 0; }
+.season-mark.on { color: var(--amber); }
+.item-people .disc-crew { margin-bottom: var(--s3); }
+.lang-list { list-style: none; margin: 0; padding: 0; }
+.lang-list li { display: flex; align-items: center; gap: var(--s1); border-bottom: var(--hair) solid var(--rule); }
+.lang-list li > span { flex: 1; min-width: 0; font-size: var(--f1); }
+.lang-list .btn.icon { border-color: transparent; background: transparent; }
+.lang-list .btn.icon:disabled { opacity: .3; }
+.lang-list + select { margin-top: var(--s2); }
+.lang-cols { align-items: start; }
+.lang-hint { margin: calc(-1 * var(--s3)) 0 var(--s4); }
+.stay-hint { display: block; }
 .episodes { display: grid; }
 .ep { display: grid; grid-template-columns: var(--col-s) 1fr auto; gap: var(--s4); align-items: center; padding: var(--s3) 0; border-bottom: var(--hair) solid var(--rule); cursor: pointer; }
 .ep:hover h3 { color: var(--amber); }
@@ -896,6 +909,11 @@ label.switch-row > span { color: var(--t0); }
 .player .stage { position: relative; flex: 1; min-width: 0; min-height: 0; }
 .player video { width: 100%; height: 100%; background: var(--screen); }
 .player video::cue { background: rgb(var(--scrim) / .7); color: var(--t0); font-family: var(--text); font-size: var(--cue); line-height: var(--lh-cue); }
+.player[data-sub="small"] { --cue: clamp(13px, 1.8vw, 22px); }
+.player[data-sub="large"] { --cue: clamp(20px, 3.2vw, 42px); }
+.player[data-sub="xlarge"] { --cue: clamp(25px, 4.2vw, 56px); }
+.player.sub-shadow video::cue { background: transparent; text-shadow: 0 0 .08em rgb(var(--scrim)), 0 .05em .12em rgb(var(--scrim)), 0 0 .3em rgb(var(--scrim)); }
+.seg.sub-look { display: flex; flex-wrap: wrap; }
 .player .ui { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; transition: opacity var(--t-in) var(--ease); pointer-events: none; }
 .player .ui > .p-top, .player .ui > .p-bottom, .p-mid > .p-error { pointer-events: auto; }
 .player.idle .ui { opacity: 0; }
