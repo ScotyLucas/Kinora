@@ -2340,7 +2340,15 @@
    "Egy mentett fiók elfelejtéséhez tartsd lenyomva a gombját.": "Um ein gespeichertes Konto zu vergessen, halte seine Taste gedrückt.",
    "A fiók kijelentkezik erről az Apple TV-ről; legközelebb jelszóval vagy kóddal léphetsz be.": "Das Konto wird von diesem Apple TV abgemeldet; beim nächsten Mal meldest du dich mit Passwort oder Code an.",
    "Party · {0}": "Party · {0}",
-   "Ma ekkor futhat: {0}": "Heute kann sie laufen: {0}"
+   "Ma ekkor futhat: {0}": "Heute kann sie laufen: {0}",
+   "Évad megnézve": "Staffel als gesehen markieren",
+   "Az egész évadot megnézetlennek jelölöd ({0})?": "Die ganze Staffel als ungesehen markieren ({0})?",
+   "Megnézetlennek jelölés": "Als ungesehen markieren",
+   "Még nézed?": "Schaust du noch?",
+   "Igen, folytatom": "Ja, weiter",
+   "Elég mára": "Genug für heute",
+   "A méret és a háttér a profilhoz tartozik, a szín csak ezen az eszközön érvényes.": "Größe und Hintergrund gehören zum Profil; die Farbe gilt nur für dieses Gerät.",
+   "A kulcsszavak angolul vannak, például: christmas.": "Die Schlagwörter sind englisch, zum Beispiel: christmas."
   },
   "srv": {
    "a kezdő beállítás csak a helyi hálózatról végezhető el (vagy KINORA_ALLOW_REMOTE_SETUP=1 beállítással)": "die Ersteinrichtung ist nur aus dem lokalen Netzwerk möglich (oder mit KINORA_ALLOW_REMOTE_SETUP=1)",

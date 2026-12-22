@@ -382,7 +382,7 @@ struct TagSearchSheet: View {
                     ContentUnavailableView.search(text: query)
                 } else if !searched {
                     ContentUnavailableView(L("Kulcsszó vagy stúdió…"), systemImage: "tag",
-                                           description: Text(L("Például: időutazás, disztópia, A24, Pixar")))
+                                           description: Text(L("A kulcsszavak angolul vannak, például: christmas.")))
                 }
             }
             .scrollContentBackground(.hidden)

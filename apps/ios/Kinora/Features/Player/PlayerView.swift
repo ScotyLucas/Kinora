@@ -234,6 +234,7 @@ struct PlayerView: View {
     /// Left or right third: ±10 s (taps in a row add up); the middle switches fill and fit.
     private func doubleTap(at x: CGFloat, width: CGFloat) {
         guard width > 0, player.error == nil else { return }
+        player.userActed()
         let third = x / width
         guard third < 1 / 3 || third > 2 / 3 else {
             withAnimation { player.fill.toggle() }
@@ -260,6 +261,7 @@ struct PlayerView: View {
     // MARK: - chrome timing
 
     private func toggleChrome() {
+        player.userActed()
         withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() }
         if chrome { scheduleHide() }
     }
@@ -314,7 +316,10 @@ private struct PromptsView: View {
             HStack {
                 Spacer()
                 Group {
-                    if player.showNext, let next = player.next {
+                    if player.askingStill, let next = player.next {
+                        StillCard(next: next, compact: compact,
+                                  yes: { Haptic.firm.play(); player.stillYes() }, no: { player.stillNo() })
+                    } else if player.showNext, let next = player.next {
                         NextCard(next: next, countdown: player.nextCountdown, compact: compact,
                                  play: { Haptic.firm.play(); player.playNext() }, dismiss: { player.dismissNext() })
                     } else if let seg = player.currentSegment {
@@ -332,6 +337,7 @@ private struct PromptsView: View {
             .padding(.bottom, bottom)
         }
         .animation(.default, value: player.showNext)
+        .animation(.default, value: player.askingStill)
         .animation(.default, value: player.currentSegment)
     }
 }
@@ -495,6 +501,58 @@ private struct NextCard: View {
     }
 }
 
+/// "Still watching?" after three episodes in a row that started by themselves; stands where the next-episode card does.
+private struct StillCard: View {
+    var next: Item
+    var compact = false
+    var yes: () -> Void
+    var no: () -> Void
+
+    var body: some View {
+        Group {
+            if compact {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 2) { info }.frame(maxWidth: 190, alignment: .leading)
+                    buttons
+                }
+                .padding(12)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    info
+                    buttons
+                }
+                .padding(16)
+                .frame(maxWidth: 320, alignment: .leading)
+            }
+        }
+        .background(.ultraThinMaterial, in: .rect(cornerRadius: 14))
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private var info: some View {
+        Text(L("Még nézed?")).font(.headline).accessibilityAddTraits(.isHeader)
+        Text(next.episodeLabel.map { "\($0) · \(next.title)" } ?? next.title)
+            .font(.caption).foregroundStyle(Theme.plaster).lineLimit(2)
+    }
+
+    private var yesButton: some View {
+        Button(action: yes) {
+            Label(L("Igen, folytatom"), systemImage: "play.fill").font(.subheadline.weight(.semibold))
+        }
+        .buttonStyle(PrimaryButtonStyle())
+    }
+
+    private var noButton: some View { Button(L("Elég mára"), action: no).buttonStyle(SecondaryButtonStyle()) }
+
+    /// Side by side when they fit; one under the other on a narrow card, so neither is cut off.
+    private var buttons: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { yesButton; noButton }.fixedSize()
+            VStack(alignment: .leading, spacing: 8) { yesButton; noButton }.fixedSize()
+        }
+    }
+}
+
 private struct RoundIcon: View {
     var name: String
     var size: CGFloat
@@ -542,7 +600,7 @@ private struct CaptionLayer: View {
             let prompt = player.showNext || player.currentSegment != nil
             let base: CGFloat = raised ? 110 : 28
             let bottom = prompt && promptTop > 0 ? max(base, promptTop + 10) : base
-            CaptionView(text: caption, bottom: bottom, style: AppSettings.subtitleStyle)
+            CaptionView(text: caption, bottom: bottom, style: player.subtitleStyle)
                 .animation(.easeInOut(duration: 0.2), value: bottom)
         }
     }

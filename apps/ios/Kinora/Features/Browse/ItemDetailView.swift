@@ -22,6 +22,8 @@ struct ItemDetailView: View {
     @State private var overviewExpanded = false
     @State private var fetchingSeason: Int?
     @State private var askSeasonQuality = false
+    /// "Mark the whole season as unwatched?" (the season was fully watched).
+    @State private var askUnmarkSeason = false
     @State private var episodesError: String?
     /// A short message after an action: a season download, a failed toggle.
     @State private var notice: Notice?
@@ -77,6 +79,9 @@ struct ItemDetailView: View {
                     infoSection
                 }
                 if current.kind == .series || current.kind == .season { episodesSection }
+                if current.kind == .movie || current.kind == .series {
+                    ItemCastView(item: current) { openedFromSheet = $0 }
+                }
                 if current.kind == .movie {
                     ItemCollectionShelf(item: current) { openedFromSheet = $0 }
                 }
@@ -95,6 +100,12 @@ struct ItemDetailView: View {
         .task(id: season) { await loadEpisodes() }
         .task(id: current.id) { await loadScores() }
         .task(id: current.id) { await loadTrailer() }
+        .confirmationDialog(
+            L("Az egész évadot megnézetlennek jelölöd ({0})?", detail?.seasons?.first { $0.id == season }?.seasonLabel ?? ""),
+            isPresented: $askUnmarkSeason, titleVisibility: .visible
+        ) {
+            Button(L("Megnézetlennek jelölés"), role: .destructive) { Task { await setSeasonPlayed(false) } }
+        }
         .confirmationDialog(L("Évad letöltése"), isPresented: $askSeasonQuality, titleVisibility: .visible) {
             ForEach(DownloadButton.qualities, id: \.0) { q in
                 Button(q.1) { downloadSeason(q.0) }
@@ -384,7 +395,10 @@ struct ItemDetailView: View {
             if let season, let list = episodes[season] {
                 if list.isEmpty {
                     Text(L("Ebben az évadban nincs rész.")).foregroundStyle(Theme.muted)
-                } else if !missing(list).isEmpty {
+                } else {
+                    seasonWatchedButton(list)
+                }
+                if !list.isEmpty, !missing(list).isEmpty {
                     Button {
                         if let room = DownloadStore.shared.roomError() {
                             notice = Notice(title: L("Évad letöltése"), message: room)
@@ -420,6 +434,30 @@ struct ItemDetailView: View {
             }
         }
         .padding(.horizontal, metrics.gutter)
+    }
+
+    /// "Évad megnézve": marks the whole season watched; once it all is, the button shows it and asks before undoing.
+    @ViewBuilder private func seasonWatchedButton(_ list: [Item]) -> some View {
+        let seen = list.allSatisfy { $0.userData?.played ?? false }
+        Button {
+            if seen { askUnmarkSeason = true } else { Task { await setSeasonPlayed(true) } }
+        } label: {
+            Label(seen ? L("Végignézted") : L("Évad megnézve"), systemImage: "checkmark.circle\(seen ? ".fill" : "")")
+                .font(.subheadline.weight(.semibold))
+        }
+        .tint(seen ? Theme.amber : nil)
+        .accessibilityAddTraits(seen ? .isSelected : [])
+    }
+
+    private func setSeasonPlayed(_ on: Bool) async {
+        guard let season else { return }
+        do {
+            _ = try await model.api { try await $0.setPlayed(season, on) }
+            episodes[season] = try await fetchEpisodes(season)
+            await load()
+        }
+        catch is CancellationError {}
+        catch { notice = Notice(title: L("Nem sikerült menteni"), message: error.localizedDescription) }
     }
 
     private var episodeColumns: [GridItem] {

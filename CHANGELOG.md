@@ -18,6 +18,10 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
   picked from a list and ordered.
 - **Web, lejátszó:** profilonként állítható feliratméret és -háttér; három magától induló rész után „Még nézed?” kérdés. /
   Subtitle size and background per profile; "Still watching?" after three episodes that started by themselves.
+- **iPhone, iPad, Mac és Apple TV:** „Évad megnézve” gomb, szereplők a könyvtár címeinél, a feliratméret és -háttér a
+  profilt követi (Apple TV-n a méret állítható), és három magától induló rész után „Még nézed?” kérdés. / Mark a season
+  watched, cast on library titles, subtitle size and background follow the profile (size can be set on Apple TV), and
+  "Still watching?" after three episodes that started by themselves.
 - **Adatbázis:** két új oszlop a profiloknál. Régebbi Kinora a frissített adatbázist csak
   `KINORA_ALLOW_NEWER_DB=1` mellett nyitja meg. / Two new profile columns; an older Kinora opens the upgraded database
   only with `KINORA_ALLOW_NEWER_DB=1`.

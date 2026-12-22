@@ -131,7 +131,8 @@ struct PlaybackSettingsView: View {
 struct SubtitleSettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var error: String?
-    @State private var style = AppSettings.subtitleStyle
+    @State private var style = SubtitleStyle()
+    @State private var styleReady = false
     @State private var subLangs = ""
     @State private var audioLangs = ""
     @FocusState private var focused: LangField?
@@ -158,6 +159,10 @@ struct SubtitleSettingsView: View {
                 .pickerStyle(.segmented)
             } header: {
                 Text(L("Megjelenés ezen az eszközön"))
+            } footer: {
+                if model.me?.profile?.subSize != nil {
+                    ProfileFooter(text: L("A méret és a háttér a profilhoz tartozik, a szín csak ezen az eszközön érvényes."))
+                }
             }
             .listRowBackground(Theme.panel)
 
@@ -197,12 +202,28 @@ struct SubtitleSettingsView: View {
             }
         }
         .onAppear {
+            style = AppSettings.subtitleStyle(for: model.me?.profile)
+            // only after the change caused by this very assignment has been delivered, or it would be saved as a choice
+            Task { @MainActor in styleReady = true }
             subLangs = model.me?.profile?.subLangs ?? ""
             audioLangs = model.me?.profile?.audioLangs ?? ""
         }
         .onChange(of: focused) { old, _ in if old != nil { saveLanguages() } }
-        .onChange(of: style) { _, s in AppSettings.subtitleStyle = s }
+        .onChange(of: style) { old, s in
+            guard styleReady else { return }
+            AppSettings.subtitleStyle = s
+            saveSubtitleLook(from: old, to: s)
+        }
         .onDisappear(perform: saveLanguages)
+    }
+
+    /// A newer server keeps size and background in the profile; colour and "no background" stay on this device.
+    private func saveSubtitleLook(from old: SubtitleStyle, to new: SubtitleStyle) {
+        guard model.canEditSettings, let p = model.me?.profile, p.subSize != nil else { return }
+        var u = ProfileUpdate()
+        if old.size != new.size { u.subSize = SubtitleStyle.serverValue(new.size) }
+        if old.background != new.background { u.subBack = SubtitleStyle.serverValue(new.background) }
+        if u != ProfileUpdate() { model.saveProfile(u, error: $error) }
     }
 
     private func saveLanguages() {

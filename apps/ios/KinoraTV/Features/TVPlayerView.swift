@@ -45,7 +45,7 @@ struct TVPlayerView: View {
             .allowsHitTesting(false)
 
             if let caption = player.caption {
-                TVCaption(text: caption, bottom: captionBottom, style: AppSettings.subtitleStyle)
+                TVCaption(text: caption, bottom: captionBottom, style: player.subtitleStyle)
             }
 
             if player.loading || player.buffering {
@@ -84,6 +84,10 @@ struct TVPlayerView: View {
         .onChange(of: player.currentSegment?.start) { _, start in
             if start != nil { focus = .skip } else if focus == .skip { focus = .timeline }
         }
+        .onChange(of: player.askingStill) { _, on in
+            // "Still watching?" takes the focus, on "yes"; Back answers "enough for today"
+            if on { show(autoHide: false); focus = .next } else if focus == .next || focus == .dismissNext { focus = .timeline }
+        }
         .onChange(of: player.showNext) { _, on in
             if on { show(autoHide: false); focus = .next } else if focus == .next || focus == .dismissNext { focus = .timeline }
         }
@@ -93,7 +97,7 @@ struct TVPlayerView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { areaHeight = $0 }
     }
 
-    private var prompt: Bool { player.showNext || player.currentSegment != nil }
+    private var prompt: Bool { player.askingStill || player.showNext || player.currentSegment != nil }
 
     private static let space = "tvplayer"
 
@@ -121,6 +125,7 @@ struct TVPlayerView: View {
                 .focusable()
                 .focused($focus, equals: .timeline)
                 .onMoveCommand { dir in
+                    player.userActed()
                     switch dir {
                     case .left: seek(-10)
                     case .right: seek(10)
@@ -165,7 +170,26 @@ struct TVPlayerView: View {
     }
 
     @ViewBuilder private var promptButtons: some View {
-        if player.showNext, let next = player.next {
+        if player.askingStill, let next = player.next {
+            VStack(alignment: .trailing, spacing: 16) {
+                VStack(alignment: .trailing, spacing: 6) {
+                    Text(L("Még nézed?")).font(.title3.weight(.semibold)).foregroundStyle(Theme.amber)
+                    Text([next.episodeLabel, next.title].compactMap { $0 }.joined(separator: " · "))
+                        .font(.callout).foregroundStyle(Theme.plaster).lineLimit(1)
+                }
+                HStack(spacing: 20) {
+                    Button(L("Elég mára")) { player.stillNo() }
+                        .buttonStyle(TVPillStyle())
+                        .focused($focus, equals: .dismissNext)
+                    Button { player.stillYes() } label: {
+                        Label(L("Igen, folytatom"), systemImage: "play.fill")
+                    }
+                    .buttonStyle(TVPillStyle(prominent: true))
+                    .focused($focus, equals: .next)
+                }
+            }
+            .focusSection()
+        } else if player.showNext, let next = player.next {
             VStack(alignment: .trailing, spacing: 16) {
                 Text(L("Következő rész") + (player.nextCountdown.map { L(" · {0} mp", $0) } ?? ""))
                     .font(.callout.weight(.semibold)).foregroundStyle(Theme.amber)
@@ -221,7 +245,9 @@ struct TVPlayerView: View {
     // MARK: - behaviour
 
     private func exit() {
-        if player.error == nil, chrome, player.isPlaying {
+        if player.askingStill {
+            player.stillNo()
+        } else if player.error == nil, chrome, player.isPlaying {
             hide()
         } else {
             player.close()

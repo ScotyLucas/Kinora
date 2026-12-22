@@ -27,6 +27,12 @@ final class PlayerModel: NSObject {
     private(set) var pipActive = false
     private(set) var triedTranscode = false
     var nextDismissed = false
+    /// "Still watching?" is on screen instead of the next-episode card (after three episodes that started by themselves).
+    private(set) var askingStill = false
+    private var still = StillWatching()
+    /// The profile's subtitle look (size and background) comes with it; the device's setting where it has none.
+    let profile: Profile?
+    var subtitleStyle: SubtitleStyle { AppSettings.subtitleStyle(for: profile) }
     /// A controls menu is open (set by the view); the controls stay while it is.
     var menuOpen = false
     /// Audio track (type index) the server is playing.
@@ -100,6 +106,7 @@ final class PlayerModel: NSObject {
         self.isOffline = local != nil
         self.firstStart = start
         self.client = client
+        self.profile = profile
         skipMode = profile?.skipIntro ?? "manual"
         autoplayNext = profile?.autoplayNext ?? true
         subMode = profile?.subMode
@@ -300,6 +307,7 @@ final class PlayerModel: NSObject {
 
     /// Switching audio needs a new stream from the server (another track is remuxed in).
     func selectAudio(_ idx: Int) {
+        still.interacted()
         guard idx != audioIdx, !isOffline else { return }
         audioIdx = idx
         rememberLanguages()
@@ -308,6 +316,7 @@ final class PlayerModel: NSObject {
 
     /// Subtitles are fetched as WebVTT and drawn over the video, so they work in every mode.
     func selectSubtitle(_ track: SubtitleTrack?, remember: Bool = true) {
+        if remember { still.interacted() }
         subtitleLoad?.cancel()
         defer { if remember { rememberLanguages() } }
         subtitle = track
@@ -367,6 +376,7 @@ final class PlayerModel: NSObject {
     }
 
     func setSpeed(_ rate: Float) {
+        still.interacted()
         guard party == nil else { return } // the party sync owns the rate
         speed = rate
         player.defaultRate = rate
@@ -378,6 +388,7 @@ final class PlayerModel: NSObject {
 
     /// nil: automatic (the mobile data limit applies on metered connections).
     func setQuality(_ kbps: Int?) {
+        still.interacted()
         guard kbps != qualityCap, !isOffline else { return }
         qualityCap = kbps
         Task { await start(at: position) }
@@ -409,6 +420,7 @@ final class PlayerModel: NSObject {
     // MARK: - controls
 
     func togglePlay() {
+        still.interacted()
         if player.timeControlStatus == .paused { play() } else { pause() }
     }
 
@@ -430,6 +442,7 @@ final class PlayerModel: NSObject {
 
     /// Seconds from the start of the file; a party follows.
     func seek(to target: Double) {
+        still.interacted()
         guard let t = move(to: target) else { return }
         party?.seeked(to: t)
     }
@@ -467,15 +480,49 @@ final class PlayerModel: NSObject {
     }
 
     func skipSegment() {
+        still.interacted()
         guard let s = currentSegment else { return }
         skipped.insert(s.start)
         if let t = move(to: s.end) { party?.skipped(to: t, kind: s.type) }
     }
 
     func dismissNext() {
+        still.interacted()
         nextDismissed = true
         countdown?.cancel()
         nextCountdown = nil
+    }
+
+    /// The viewer did something: the "still watching?" count starts again (same as the web player).
+    func userActed() { still.interacted() }
+
+    /// "Yes, keep going".
+    func stillYes() {
+        askingStill = false
+        still.interacted()
+        playNext()
+    }
+
+    /// "Enough for today": leaves the player.
+    func stillNo() {
+        askingStill = false
+        close()
+    }
+
+    private func askStill() {
+        guard !askingStill else { return }
+        askingStill = true
+        countdown?.cancel()
+        countdown = nil
+        nextCountdown = nil
+    }
+
+    /// The next episode on its own (the episode ended or the countdown ran out): asks first when it has been three in a row.
+    private func autoNext() {
+        guard let n = next else { return }
+        if still.shouldAsk { askStill(); return }
+        still.advanced(to: n.id)
+        playNext()
     }
 
     func playNext() {
@@ -490,6 +537,8 @@ final class PlayerModel: NSObject {
         nextCountdown = nil
         // Only finished if it got to the credits (a party can move on mid-film).
         report(ended: ended || showNextReached)
+        still.opened(n.id)
+        askingStill = false
         item = n
         next = nil
         info = nil
@@ -667,14 +716,16 @@ final class PlayerModel: NSObject {
         // A party stays together at the end: the host starts the next episode or leaves.
         if party != nil { return }
         if next != nil, !nextDismissed {
-            if autoplayNext { playNext() }
+            if autoplayNext { autoNext() }
         } else {
             close()
         }
     }
 
     private func updateCountdown() {
-        if showNext, autoplayNext, party == nil, countdown == nil {
+        if showNext, autoplayNext, party == nil, countdown == nil, still.shouldAsk {
+            askStill()
+        } else if showNext, autoplayNext, party == nil, countdown == nil, !askingStill {
             nextCountdown = 10
             countdown = Task { [weak self] in
                 while let self, let n = self.nextCountdown, n > 0 {
@@ -684,13 +735,14 @@ final class PlayerModel: NSObject {
                     if self.isPlaying { self.nextCountdown = n - 1 }
                 }
                 guard !Task.isCancelled else { return }
-                self?.playNext()
+                self?.autoNext()
             }
         } else if !showNext, let c = countdown {
             c.cancel()
             countdown = nil
             nextCountdown = nil
         }
+        if !showNext, askingStill { askingStill = false }
     }
 
     /// Position report: every 10 s while playing, on pause, seek and close.

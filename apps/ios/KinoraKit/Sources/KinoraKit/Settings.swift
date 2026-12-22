@@ -9,12 +9,16 @@ public struct ProfileUpdate: Codable, Sendable, Equatable {
     public var maxBitrate: Int?
     public var skipIntro: String?
     public var journalGoal: Int?
+    public var subSize: String?
+    public var subBack: String?
 
     public init(subLangs: String? = nil, audioLangs: String? = nil, subMode: String? = nil,
-                autoplayNext: Bool? = nil, maxBitrate: Int? = nil, skipIntro: String? = nil, journalGoal: Int? = nil) {
+                autoplayNext: Bool? = nil, maxBitrate: Int? = nil, skipIntro: String? = nil, journalGoal: Int? = nil,
+                subSize: String? = nil, subBack: String? = nil) {
         self.subLangs = subLangs; self.audioLangs = audioLangs; self.subMode = subMode
         self.autoplayNext = autoplayNext; self.maxBitrate = maxBitrate; self.skipIntro = skipIntro
         self.journalGoal = journalGoal
+        self.subSize = subSize; self.subBack = subBack
     }
 }
 

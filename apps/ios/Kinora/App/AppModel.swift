@@ -337,6 +337,10 @@ final class AppModel {
     func loadMe() async throws {
         guard let client else { return }
         me = try await client.me()
+        // a newer server keeps the subtitle look in the profile: this device's earlier choices move there once
+        if await AppSettings.adoptSubtitleLook(profile: me?.profile, server: server?.id, send: { _ = try await client.updateProfile($0, $1) }) {
+            me = try await client.me()
+        }
     }
 
     /// The Napló's yearly goal of the current profile (0 removes it); saved on the server, so it follows the profile.

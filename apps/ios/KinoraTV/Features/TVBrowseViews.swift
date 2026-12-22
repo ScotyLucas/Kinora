@@ -300,6 +300,8 @@ struct TVDetailView: View {
     /// A failed favorite or watched toggle.
     @State private var actionError: String?
     @FocusState private var playFocused: Bool
+    /// "Mark the whole season as unwatched?" (the season was fully watched).
+    @State private var askUnmarkSeason = false
     /// The version of a film picked here; nil = the one played last.
     @State private var selectedVersion: Int?
     @State private var askVersion = false
@@ -344,6 +346,7 @@ struct TVDetailView: View {
                     if let message = error ?? actionError { TVErrorText(message: message).padding(.horizontal, 80) }
                     if current.kind == .series || current.kind == .season { seasonsSection }
                     reception
+                    if current.kind == .movie || current.kind == .series { TVCast(item: current) }
                     if let similar = detail?.similar, !similar.isEmpty {
                         TVShelf(title: L("Hasonlók"), items: similar)
                     }
@@ -549,6 +552,7 @@ struct TVDetailView: View {
             if list.isEmpty {
                 Text(L("Ebben az évadban nincs rész.")).foregroundStyle(Theme.muted).padding(.horizontal, 80)
             } else {
+                seasonWatchedButton(list)
                 TVShelf(title: L("Részek"), items: list, landscape: true, playsDirectly: true, seriesFirst: false)
             }
         } else if let episodesError {
@@ -591,6 +595,37 @@ struct TVDetailView: View {
         }
     }
 
+    /// "Évad megnézve": marks the whole season watched; once it all is, the button shows it and asks before undoing.
+    private func seasonWatchedButton(_ list: [Item]) -> some View {
+        let seen = list.allSatisfy { $0.userData?.played ?? false }
+        return Button {
+            if seen { askUnmarkSeason = true } else { Task { await setSeasonPlayed(true) } }
+        } label: {
+            Label(seen ? L("Végignézted") : L("Évad megnézve"), systemImage: seen ? "checkmark.circle.fill" : "checkmark.circle")
+        }
+        .buttonStyle(TVPillStyle(selected: seen))
+        .padding(.horizontal, 80)
+        .focusSection()
+        .confirmationDialog(
+            L("Az egész évadot megnézetlennek jelölöd ({0})?", detail?.seasons?.first { $0.id == season }?.seasonLabel ?? ""),
+            isPresented: $askUnmarkSeason, titleVisibility: .visible
+        ) {
+            Button(L("Megnézetlennek jelölés"), role: .destructive) { Task { await setSeasonPlayed(false) } }
+            Button(L("Mégse"), role: .cancel) {}
+        }
+    }
+
+    private func setSeasonPlayed(_ on: Bool) async {
+        guard let season else { return }
+        actionError = nil
+        do {
+            _ = try await model.api { try await $0.setPlayed(season, on) }
+            await load()
+        }
+        catch is CancellationError {}
+        catch { actionError = L("Nem sikerült menteni: ") + error.localizedDescription }
+    }
+
     private func loadEpisodes() async {
         guard let season, episodes[season] == nil else { return }
         episodesError = nil
@@ -621,6 +656,67 @@ struct TVDetailView: View {
 }
 
 // MARK: - libraries
+
+/// The crew and cast of a library film or series. Nothing when the server has none, no TMDB key, or is older than
+/// the endpoint. The cards only take the focus (no link into Felfedezés on the Apple TV).
+private struct TVCast: View {
+    @Environment(AppModel.self) private var model
+    var item: Item
+    @State private var people: ItemPeople?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            if let p = people, !p.isEmpty {
+                if !p.cast.isEmpty {
+                    TVHeading(text: L("Szereplők")).padding(.horizontal, 80)
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: 36) {
+                            ForEach(p.cast) { c in
+                                Button {} label: {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        AsyncImage(url: c.photo.flatMap(URL.init(string:))) { img in
+                                            img.resizable().scaledToFill()
+                                        } placeholder: {
+                                            ZStack {
+                                                Theme.raised
+                                                Text(c.name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased())
+                                                    .font(Theme.display(44, weight: .bold)).foregroundStyle(Theme.muted)
+                                            }
+                                        }
+                                        .frame(width: 180, height: 270).clipShape(.rect(cornerRadius: 12))
+                                        Text(c.name).font(.callout.weight(.semibold)).lineLimit(1)
+                                        if let r = c.role, !r.isEmpty { Text(r).font(.caption).foregroundStyle(Theme.muted).lineLimit(1) }
+                                    }
+                                    .frame(width: 180, alignment: .leading)
+                                }
+                                .buttonStyle(TVCardStyle())
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel([c.name, c.role].compactMap { $0 }.joined(separator: ", "))
+                            }
+                        }
+                        .padding(.horizontal, 80)
+                        .padding(.vertical, 30)
+                    }
+                    .scrollClipDisabled()
+                }
+                if !p.crew.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(p.crewByRole, id: \.role) { g in
+                            (Text(ItemPeople.jobLabel(g.role) + ": ").foregroundStyle(Theme.muted)
+                                + Text(g.people.map(\.name).joined(separator: ", ")))
+                                .font(.callout)
+                        }
+                    }
+                    .padding(.horizontal, 80)
+                }
+            }
+        }
+        .focusSection()
+        .task(id: item.id) {
+            people = try? await model.api { [id = item.id] in try await $0.itemPeople(id) }
+        }
+    }
+}
 
 struct TVLibrariesTab: View {
     @Environment(AppModel.self) private var model
@@ -838,7 +934,7 @@ struct TVSearchTab: View {
 
 struct TVSettingsTab: View {
     @Environment(AppModel.self) private var model
-    @State private var subtitleSize = AppSettings.subtitleStyle.size
+    @State private var subtitleSize = SubtitleStyle.Size.medium
     @State private var confirmLogout = false
     @State private var joining = false
     @State private var partyCode = ""
@@ -892,6 +988,7 @@ struct TVSettingsTab: View {
                         .buttonStyle(TVRowStyle())
 
                     TVHeading(text: L("Felirat mérete")).padding(.top, 30)
+                        .onAppear { subtitleSize = AppSettings.subtitleStyle(for: model.me?.profile).size }
                     TVButtonRow(spacing: 20) {
                         ForEach(SubtitleStyle.Size.allCases, id: \.self) { s in
                             Button(sizeLabel(s)) {
@@ -899,6 +996,13 @@ struct TVSettingsTab: View {
                                 var style = AppSettings.subtitleStyle
                                 style.size = s
                                 AppSettings.subtitleStyle = style
+                                // a newer server keeps the size in the profile; an older one only has this device's setting
+                                if model.me?.profile?.subSize != nil {
+                                    Task {
+                                        do { try await model.updateProfile(ProfileUpdate(subSize: SubtitleStyle.serverValue(s))) }
+                                        catch { subtitleSize = AppSettings.subtitleStyle(for: model.me?.profile).size }
+                                    }
+                                }
                             }
                             .buttonStyle(TVPillStyle(selected: s == subtitleSize))
                         }

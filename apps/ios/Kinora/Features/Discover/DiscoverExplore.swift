@@ -18,22 +18,7 @@ import KinoraKit
 
 enum DiscoverLabels {
     /// A crew job as TMDB names it, in the app's language.
-    static func job(_ role: String) -> String {
-        role.components(separatedBy: " · ").map { r -> String in
-            switch r {
-            case "Director": L("Rendező")
-            case "Screenplay": L("Forgatókönyv")
-            case "Writer": L("Író")
-            case "Novel": L("Regény")
-            case "Creator": L("Alkotó")
-            case "Original Music Composer": L("Zene")
-            case "Director of Photography": L("Operatőr")
-            case "Producer", "Executive Producer": L("Producer")
-            case "Editor": L("Vágó")
-            default: r
-            }
-        }.joined(separator: " · ")
-    }
+    static func job(_ role: String) -> String { ItemPeople.jobLabel(role) }
 
     static func department(_ d: String?) -> String? {
         switch d {

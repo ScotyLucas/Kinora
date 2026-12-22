@@ -59,6 +59,9 @@ public struct Profile: Codable, Sendable, Equatable, Hashable, Identifiable {
     public var journalGoal: Int?
     /// The last month (YYYY-MM) whose recap card the profile closed, on any device.
     public var journalRecapSeen: String?
+    /// Subtitle size and background of the profile (small | normal | large | xlarge, box | shadow); nil on older servers.
+    public var subSize: String?
+    public var subBack: String?
 
     public init(id: Int, name: String, color: String, hasPin: Bool = false, isKids: Bool = false) {
         self.id = id; self.name = name; self.color = color; self.hasPin = hasPin; self.isKids = isKids

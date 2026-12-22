@@ -2346,7 +2346,15 @@
    "Egy mentett fiók elfelejtéséhez tartsd lenyomva a gombját.": "To forget a saved account, press and hold its button.",
    "A fiók kijelentkezik erről az Apple TV-ről; legközelebb jelszóval vagy kóddal léphetsz be.": "The account is signed out of this Apple TV; next time, sign in with a password or a code.",
    "Party · {0}": "Party · {0}",
-   "Ma ekkor futhat: {0}": "Today it can run: {0}"
+   "Ma ekkor futhat: {0}": "Today it can run: {0}",
+   "Évad megnézve": "Mark season watched",
+   "Az egész évadot megnézetlennek jelölöd ({0})?": "Mark the whole season as unwatched ({0})?",
+   "Megnézetlennek jelölés": "Mark as unwatched",
+   "Még nézed?": "Still watching?",
+   "Igen, folytatom": "Yes, keep going",
+   "Elég mára": "Enough for today",
+   "A méret és a háttér a profilhoz tartozik, a szín csak ezen az eszközön érvényes.": "Size and background belong to the profile; the colour applies to this device only.",
+   "A kulcsszavak angolul vannak, például: christmas.": "Keywords are in English, for example: christmas."
   },
   "srv": {
    "a kezdő beállítás csak a helyi hálózatról végezhető el (vagy KINORA_ALLOW_REMOTE_SETUP=1 beállítással)": "initial setup is only possible from the local network (or with KINORA_ALLOW_REMOTE_SETUP=1)",

@@ -48,6 +48,24 @@ extension AppSettings {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: styleKey) }
     }
 
+    /// What is drawn: this device's setting, with size and background following the profile on a server that has them.
+    static func subtitleStyle(for profile: Profile?) -> SubtitleStyle { subtitleStyle.following(profile) }
+
+    /// Once per profile: the choices this device had made move to a new profile's server fields, which still hold
+    /// the defaults, so an update of the server does not reset them. `send` saves them; when it fails (no network),
+    /// the next start tries again. True when the profile changed.
+    static func adoptSubtitleLook(profile: Profile?, server: String?, send: @Sendable (Int, ProfileUpdate) async throws -> Void) async -> Bool {
+        guard let profile, profile.subSize != nil, profile.subBack != nil, let server else { return false }
+        let key = "kinora.subtitleAdopted.\(server).\(profile.id)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return false }
+        let update = subtitleStyle.adoption(by: profile)
+        if let update {
+            do { try await send(profile.id, update) } catch { return false }
+        }
+        UserDefaults.standard.set(true, forKey: key)
+        return update != nil
+    }
+
     /// kbps limit on mobile data and personal hotspots; 0 is no limit.
     static var cellularMaxBitrate: Int {
         get { UserDefaults.standard.object(forKey: cellularKey) as? Int ?? 4000 }
