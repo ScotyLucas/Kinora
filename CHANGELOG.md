@@ -34,6 +34,9 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
   series, season or episode; the same rating as on the web.
 - **iPhone, iPad és Mac, ajánlók:** a kártya alatt látszik, miért ajánlott a cím („mert szereted: …”). / The reason a
   title is recommended is shown under its card.
+- **Napló, csillagok:** a film vagy epizód oldalán adott értékelés a Naplóban is megjelenik, a korábban adottak is; egy
+  film minden nézése ugyanazt az értékelést mutatja. / Stars given on the page of a film or episode show in the Napló
+  too, also those given earlier; every viewing of a film shows the same stars.
 - **Adatbázis:** két új oszlop a profiloknál. Régebbi Kinora a frissített adatbázist csak
   `KINORA_ALLOW_NEWER_DB=1` mellett nyitja meg. / Two new profile columns; an older Kinora opens the upgraded database
   only with `KINORA_ALLOW_NEWER_DB=1`.

@@ -692,6 +692,14 @@ CREATE INDEX push_inbox_device ON push_inbox(device_id, id);`,
 	// how the player draws text subtitles, per profile: their size, and what is behind them
 	`ALTER TABLE profiles ADD COLUMN sub_size TEXT NOT NULL DEFAULT 'normal';
 ALTER TABLE profiles ADD COLUMN sub_back TEXT NOT NULL DEFAULT 'box';`,
+	// stars given on a title's page did not reach its viewings in the Napló: put them there now, by library
+	// item first, then by TMDB id for a film's viewings added by hand or left from an earlier copy
+	`UPDATE watch_events SET rating=u.stars FROM user_data u
+  WHERE u.profile_id=watch_events.profile_id AND u.item_id=watch_events.item_id AND u.stars IS NOT NULL;
+UPDATE watch_events SET rating=r.stars FROM (SELECT u.profile_id, i.tmdb_id, MAX(u.stars) AS stars
+    FROM user_data u JOIN items i ON i.id=u.item_id WHERE i.kind='movie' AND i.tmdb_id>0 AND u.stars IS NOT NULL
+    GROUP BY u.profile_id, i.tmdb_id) r
+  WHERE watch_events.rating=0 AND watch_events.kind='movie' AND r.profile_id=watch_events.profile_id AND r.tmdb_id=watch_events.tmdb_id;`,
 }
 
 // ErrNewerSchema: the database was written by a newer Kinora (after rolling back an update, for example).

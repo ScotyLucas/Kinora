@@ -13,17 +13,14 @@ import (
 // ErrNotManual: only a viewing added by hand can be deleted; a played one is taken back by unmarking.
 var ErrNotManual = errors.New("csak kézzel felvett nézés törölhető")
 
-// SetEventRating sets the 1..5 stars of one viewing (0 clears them). The title's own rating in
-// the library follows, when the item is still there, so the detail page shows the same stars.
+// SetEventRating rates the title of a viewing with 1..5 stars (0 clears them). While the title is in
+// the library its own rating changes and the viewings follow; otherwise every viewing of the film does.
 func (s *Store) SetEventRating(profileID, eventID int64, rating int) error {
 	var itemID sql.NullInt64
 	err := s.DB.QueryRow(`SELECT item_id FROM watch_events WHERE id=? AND profile_id=?`, eventID, profileID).Scan(&itemID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	} else if err != nil {
-		return err
-	}
-	if _, err := s.DB.Exec(`UPDATE watch_events SET rating=? WHERE id=?`, rating, eventID); err != nil {
 		return err
 	}
 	if itemID.Valid {
@@ -33,7 +30,25 @@ func (s *Store) SetEventRating(profileID, eventID int64, rating int) error {
 		}
 		return s.SetStars(profileID, itemID.Int64, stars)
 	}
-	return nil
+	_, err = s.DB.Exec(`UPDATE watch_events SET rating=? WHERE profile_id=? AND (id=? OR
+		(kind='movie' AND tmdb_id>0 AND tmdb_id=(SELECT tmdb_id FROM watch_events WHERE id=? AND kind='movie')))`,
+		rating, profileID, eventID, eventID)
+	return err
+}
+
+// rateEvents puts the stars of a library film or episode on its viewings: those of any of its
+// versions, and a film's viewings added by hand or left from an earlier copy (same TMDB id).
+// The Napló keeps them after the title leaves the library.
+func rateEvents(q execer, profileID, itemID int64, stars *int) error {
+	rating := 0
+	if stars != nil {
+		rating = *stars
+	}
+	_, err := q.Exec(`UPDATE watch_events SET rating=? WHERE profile_id=? AND (item_id=?
+		OR item_id IN (SELECT v.id FROM items i JOIN items v ON `+sameVersion+` WHERE i.id=?)
+		OR (kind='movie' AND tmdb_id>0 AND tmdb_id=(SELECT tmdb_id FROM items WHERE id=? AND kind='movie')))`,
+		rating, profileID, itemID, itemID, itemID)
+	return err
 }
 
 // ManualEvent is a film seen outside Kinora (at the cinema, elsewhere), from TMDB.
@@ -75,7 +90,19 @@ func (s *Store) AddManualEvent(profileID int64, m ManualEvent) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if m.Rating > 0 { // the film's other viewings and its library page show the same stars
+		return id, s.SetEventRating(profileID, id, m.Rating)
+	}
+	// not rated now: it takes the stars the film already has
+	_, err = s.DB.Exec(`UPDATE watch_events SET rating=COALESCE(
+		(SELECT stars FROM user_data WHERE profile_id=? AND item_id=?),
+		(SELECT rating FROM watch_events WHERE profile_id=? AND kind='movie' AND tmdb_id=? AND id<>? ORDER BY watched_at DESC LIMIT 1), 0) WHERE id=?`,
+		profileID, m.ItemID, profileID, m.TmdbID, id, id)
+	return id, err
 }
 
 // DeleteEvent removes a viewing added by hand.

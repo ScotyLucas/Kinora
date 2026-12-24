@@ -1,6 +1,13 @@
 package store
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// starsToJournal is the schema version before the migration that copies title stars to viewings.
+var starsToJournal = slices.IndexFunc(migrations, func(m string) bool { return strings.HasPrefix(m, "UPDATE watch_events SET rating=u.stars") })
 
 func TestJournalRatingManualAndCredits(t *testing.T) {
 	f := fixture(t)
@@ -123,4 +130,77 @@ func TestJournalGoalsAndChallenges(t *testing.T) {
 	if err := s.DeleteChallenge(f.p.ID, cid); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Stars given on the title's page show in the Napló, whichever came first, the viewing or the stars.
+func TestTitleStarsReachJournal(t *testing.T) {
+	f := fixture(t)
+	s := f.s
+	s.DB.Exec(`UPDATE items SET tmdb_id=603 WHERE id=?`, f.ids["matrix"])
+	matrix, _ := s.Item(f.ids["matrix"], f.p)
+	ratings := func() []int {
+		evs, err := s.Journal(f.p.ID, 0, now()+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []int{}
+		for _, e := range evs {
+			out = append(out, e.Rating)
+		}
+		return out
+	}
+	want := func(step string, w ...int) {
+		t.Helper()
+		if got := ratings(); !slices.Equal(got, w) {
+			t.Fatalf("%s: got %v, want %v", step, got, w)
+		}
+	}
+	five, three := 5, 3
+	s.SetPlayed(f.p.ID, matrix, true)
+	s.SetPlayed(f.kid.ID, matrix, true)
+	want("unrated", 0)
+	if err := s.SetStars(f.p.ID, matrix.ID, &five); err != nil {
+		t.Fatal(err)
+	}
+	want("rated on its page", 5)
+	if evs, _ := s.Journal(f.kid.ID, 0, now()+1); len(evs) != 1 || evs[0].Rating != 0 {
+		t.Fatalf("another profile's viewing got the stars: %+v", evs)
+	}
+	s.SetStars(f.p.ID, matrix.ID, nil)
+	want("cleared on its page", 0)
+
+	// rated first, watched after
+	s.SetPlayed(f.p.ID, matrix, false)
+	s.SetStars(f.p.ID, matrix.ID, &three)
+	s.SetPlayed(f.p.ID, matrix, true)
+	want("watched after rating", 3)
+
+	// an earlier viewing added by hand takes the film's stars; rating it there rates the film
+	if _, err := s.AddManualEvent(f.p.ID, ManualEvent{TmdbID: 603, Title: "Matrix", At: now() - 9*86400, ItemID: matrix.ID}); err != nil {
+		t.Fatal(err)
+	}
+	want("added by hand, unrated", 3, 3)
+	if _, err := s.AddManualEvent(f.p.ID, ManualEvent{TmdbID: 603, Title: "Matrix", At: now() - 5*86400, ItemID: matrix.ID, Rating: 5}); err != nil {
+		t.Fatal(err)
+	}
+	want("added by hand, rated", 5, 5, 5)
+	if it, _ := s.Item(matrix.ID, f.p); it.UserData.Stars == nil || *it.UserData.Stars != 5 {
+		t.Fatalf("item stars: %+v", it.UserData)
+	}
+
+	// the upgrade brings over the stars given before the fix, also to a viewing with no library item
+	s.DB.Exec(`UPDATE watch_events SET rating=0`)
+	s.DB.Exec(`UPDATE watch_events SET item_id=NULL WHERE source='manual'`)
+	s.DB.Exec(`UPDATE schema_version SET version=?`, starsToJournal)
+	if err := s.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	want("after the upgrade", 5, 5, 5)
+	if evs, _ := s.Journal(f.kid.ID, 0, now()+1); evs[0].Rating != 0 {
+		t.Fatalf("the upgrade rated another profile's viewing: %+v", evs)
+	}
+
+	// and they stay once the film is gone from the library
+	s.DB.Exec(`DELETE FROM items WHERE id=?`, matrix.ID)
+	want("film deleted", 5, 5, 5)
 }

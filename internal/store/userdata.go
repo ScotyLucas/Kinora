@@ -179,7 +179,7 @@ func (s *Store) SetFlag(profileID, itemID int64, flag string, v bool) error {
 	return mirrorUserData(s.DB, profileID, itemID)
 }
 
-// SetStars sets a 1..5 rating (nil clears it).
+// SetStars sets a 1..5 rating (nil clears it), also on the title's viewings in the Napló.
 func (s *Store) SetStars(profileID, itemID int64, stars *int) error {
 	if err := ensureUD(s.DB, profileID, itemID); err != nil {
 		return err
@@ -187,7 +187,10 @@ func (s *Store) SetStars(profileID, itemID int64, stars *int) error {
 	if _, err := s.DB.Exec(`UPDATE user_data SET stars=? WHERE profile_id=? AND item_id=?`, stars, profileID, itemID); err != nil {
 		return err
 	}
-	return mirrorUserData(s.DB, profileID, itemID)
+	if err := mirrorUserData(s.DB, profileID, itemID); err != nil {
+		return err
+	}
+	return rateEvents(s.DB, profileID, itemID, stars)
 }
 
 // SetTags replaces the tags of an item.

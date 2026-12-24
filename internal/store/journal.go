@@ -16,16 +16,17 @@ const eventDedupSec = 6 * 3600
 // (a mis-tap), never an old one: last year's viewing stays in the Napló.
 const unmarkWindowSec = 24 * 3600
 
-// recordEvent appends a finished viewing. source: play, mark or import.
+// recordEvent appends a finished viewing, with the stars the title already has. source: play, mark or import.
 func recordEvent(q execer, profileID, itemID, at int64, source string) {
-	q.Exec(`INSERT INTO watch_events(profile_id,item_id,series_id,kind,title,series_title,season,episode,year,runtime_sec,genres,source,watched_at,tmdb_id)
+	q.Exec(`INSERT INTO watch_events(profile_id,item_id,series_id,kind,title,series_title,season,episode,year,runtime_sec,genres,source,watched_at,tmdb_id,rating)
 		SELECT ?, i.id, s.id, i.kind, i.title, COALESCE(s.title,''), i.season_num, i.episode_num, COALESCE(i.year,s.year), i.runtime_sec,
 			COALESCE((SELECT group_concat(genre,'|') FROM item_genres WHERE item_id=COALESCE(s.id,i.id)),''), ?, ?,
-			MAX(0, CASE WHEN i.kind='episode' THEN COALESCE(s.tmdb_id,0) ELSE COALESCE(i.tmdb_id,0) END)
+			MAX(0, CASE WHEN i.kind='episode' THEN COALESCE(s.tmdb_id,0) ELSE COALESCE(i.tmdb_id,0) END),
+			COALESCE((SELECT stars FROM user_data WHERE profile_id=? AND item_id=i.id),0)
 		FROM items i LEFT JOIN items s ON s.id=i.series_id AND i.kind='episode'
 		WHERE i.id=? AND i.kind IN ('movie','episode')
 		AND NOT EXISTS(SELECT 1 FROM watch_events WHERE profile_id=? AND item_id=i.id AND ABS(watched_at-?)<?)`,
-		profileID, source, at, itemID, profileID, at, eventDedupSec)
+		profileID, source, at, profileID, itemID, profileID, at, eventDedupSec)
 }
 
 // unrecordEvent takes back the latest viewing of an item if it was recorded within unmarkWindowSec.
@@ -53,7 +54,7 @@ type JournalEvent struct {
 	UpdatedAt int64 `json:"updated_at,omitempty"`
 	// the film's TMDB id, or the series' for an episode (0 = not matched)
 	TmdbID int64 `json:"tmdb_id,omitempty"`
-	// the profile's 1..5 stars for this viewing (0 = not rated)
+	// the profile's 1..5 stars for the title, the same on every viewing of it (0 = not rated)
 	Rating int `json:"rating"`
 	// a TMDB poster path (/abc.jpg) for a viewing added by hand, whose title is not in the library
 	Poster string `json:"poster,omitempty"`
