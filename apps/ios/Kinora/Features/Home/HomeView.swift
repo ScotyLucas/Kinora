@@ -21,8 +21,8 @@ struct HomeView: View {
         }
         // A new profile sees its own home: rebuild everything when it changes.
         .id(model.me?.profile?.id)
-        .sheet(isPresented: $model.settingsVisible) { SettingsView().macSheet() }
-        .sheet(isPresented: $model.journalVisible) { JournalSheet().macSheet(width: 760, height: 780) }
+        .sheet(isPresented: $model.settingsVisible) { SettingsView().macSheet().sheetEnvironment(model) }
+        .sheet(isPresented: $model.journalVisible) { JournalSheet().macSheet(width: 760, height: 780).sheetEnvironment(model) }
         .alert(L("Watch party"), isPresented: Binding(get: { model.partyError != nil && !model.playerVisible && !model.partyJoinVisible },
                                                    set: { if !$0 { model.partyError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -31,8 +31,7 @@ struct HomeView: View {
         }
         .fullScreenCover(isPresented: Binding(get: { model.playerVisible && model.player != nil },
                                               set: { model.playerVisible = $0 })) {
-            // Passed on by hand: on the Mac (Catalyst) the cover does not inherit the environment.
-            if let p = model.player { PlayerView(player: p).environment(model).environment(\.locale, Language.shared.locale) }
+            if let p = model.player { PlayerView(player: p).sheetEnvironment(model) }
         }
     }
 
@@ -115,7 +114,7 @@ struct HomeTab: View {
         // On the Mac the sidebar carries the name, the account and the watch party.
         .safeAreaInset(edge: .top) { if !Platform.isMac { header } }
         .sheet(isPresented: Binding(get: { model.partyJoinVisible }, set: { model.partyJoinVisible = $0 })) {
-            PartyJoinView().macSheet(width: 520, height: 600)
+            PartyJoinView().macSheet(width: 520, height: 600).sheetEnvironment(model)
         }
     }
 

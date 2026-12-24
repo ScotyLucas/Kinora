@@ -13,6 +13,12 @@ extension View {
         }
     }
 
+    /// What the content of every sheet and full-screen cover needs. Passed on by hand: on the Mac (Catalyst) they do
+    /// not inherit the environment, and a view that reads the model without it ends the app.
+    func sheetEnvironment(_ model: AppModel) -> some View {
+        environment(model).environment(\.locale, Language.shared.locale)
+    }
+
     /// Lets a page put the cursor into its search field (iOS 18 and later).
     @ViewBuilder func searchFocusedIfAvailable(_ focus: FocusState<Bool>.Binding) -> some View {
         if #available(iOS 18.0, *) { searchFocused(focus) } else { self }

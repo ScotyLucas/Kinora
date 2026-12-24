@@ -158,7 +158,7 @@ struct DiscoverDetailPage: View {
         .task { if detail == nil { await load() } }
         .task { await loadScores() }
         .task { trailer = try? await model.api { [id = item.id, series = item.isSeries] in try await $0.discoverTrailer(id, series: series) } }
-        .sheet(item: $playingTrailer) { TrailerSheet(title: item.title, trailer: $0) }
+        .sheet(item: $playingTrailer) { TrailerSheet(title: item.title, trailer: $0).sheetEnvironment(model) }
     }
 
     // MARK: - content

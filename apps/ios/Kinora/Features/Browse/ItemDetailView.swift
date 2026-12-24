@@ -119,10 +119,10 @@ struct ItemDetailView: View {
             Text(notice?.message ?? "")
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { viewportHeight = $0.height; viewportWidth = $0.width }
-        .sheet(item: $subSearch) { SubtitleSearchView(item: $0).macSheet() }
-        .sheet(item: $langsFor) { TitleLangsSheet(item: $0).macSheet(width: 520, height: 560) }
-        .sheet(item: $tracksFor) { TracksSheet(item: $0).macSheet(width: 560, height: 620) }
-        .sheet(item: $playingTrailer) { TrailerSheet(title: current.title, trailer: $0).macSheet(width: 960, height: 600) }
+        .sheet(item: $subSearch) { SubtitleSearchView(item: $0).macSheet().sheetEnvironment(model) }
+        .sheet(item: $langsFor) { TitleLangsSheet(item: $0).macSheet(width: 520, height: 560).sheetEnvironment(model) }
+        .sheet(item: $tracksFor) { TracksSheet(item: $0).macSheet(width: 560, height: 620).sheetEnvironment(model) }
+        .sheet(item: $playingTrailer) { TrailerSheet(title: current.title, trailer: $0).macSheet(width: 960, height: 600).sheetEnvironment(model) }
         .kinoraScreen()
         .heroUnderNavigationBar(title: current.title, headerHeight: headerHeight)
         .navigationTitle(current.title)

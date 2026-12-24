@@ -114,8 +114,7 @@ struct DiscoverView: View {
             DiscoverDetailSheet(item: item, open: { lib in selected = nil; open(lib) }, changed: refresh,
                                 filterBy: { p in show(p, series: item.isSeries) },
                                 filterTag: { t, series in show(t, series: series) })
-                // Passed on by hand: on the Mac (Catalyst) a sheet does not always inherit the environment.
-                .environment(model).environment(\.locale, Language.shared.locale)
+                .sheetEnvironment(model)
         }
     }
 

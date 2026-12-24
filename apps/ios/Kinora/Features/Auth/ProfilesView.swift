@@ -63,11 +63,13 @@ struct ProfilesView: View {
         }
         .sheet(item: $pinFor) { p in
             PinSheet(profile: p)
+                .sheetEnvironment(model)
                 .presentationDetents([.medium])
                 .presentationBackground(Theme.lacquer)
         }
         .sheet(isPresented: $adding) {
             AddProfileSheet()
+                .sheetEnvironment(model)
                 .presentationDetents([.medium])
                 .presentationBackground(Theme.lacquer)
         }

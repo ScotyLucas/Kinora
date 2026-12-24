@@ -34,7 +34,7 @@ struct ItemCastView: View {
         }
         .sheet(item: $sheet) { s in
             DiscoverDetailSheet(start: s.dest, open: { it in sheet = nil; open(it) }, changed: {})
-                .environment(model).environment(\.locale, Language.shared.locale)
+                .sheetEnvironment(model)
         }
     }
 

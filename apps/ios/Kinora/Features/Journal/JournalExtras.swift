@@ -188,7 +188,7 @@ struct JournalTargets: View {
                         .tint(Theme.plaster)
                 }
             }
-            .sheet(isPresented: $adding) { JournalTargetSheet(genres: genres, monthOnly: monthOnly) { changed() } }
+            .sheet(isPresented: $adding) { JournalTargetSheet(genres: genres, monthOnly: monthOnly) { changed() }.sheetEnvironment(model) }
             .confirmationDialog(deleting.map { L("Törlöd a célt: {0}?", Self.name($0)) } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
                 Button(L("Törlés"), role: .destructive) {
                     guard let t = deleting else { return }
@@ -362,9 +362,10 @@ struct JournalChallenges: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .sheet(isPresented: $adding) { JournalNewChallengeSheet { changed() } }
+        .sheet(isPresented: $adding) { JournalNewChallengeSheet { changed() }.sheetEnvironment(model) }
         .sheet(item: $shown) { c in
             JournalChallengeSheet(challenge: c, canEdit: canEdit, open: { item in shown = nil; open(item) }, changed: changed)
+                .sheetEnvironment(model)
         }
     }
 }
@@ -532,6 +533,7 @@ struct JournalChallengeSheet: View {
             }
             .sheet(isPresented: $adding) {
                 JournalPickFilmsSheet(challenge: challenge.id) { Task { await reload() } }
+                    .sheetEnvironment(model)
             }
             .alert(L("Átnevezés"), isPresented: $renaming) {
                 TextField(L("A kihívás neve"), text: $newName)

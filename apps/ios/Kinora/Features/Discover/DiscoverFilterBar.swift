@@ -69,7 +69,7 @@ struct DiscoverFilterBar: View {
         .animation(.easeOut(duration: 0.15), value: filter)
         .sheet(isPresented: $searchingTags) {
             TagSearchSheet { t in filter.add(t); Haptic.select.play() }
-                .environment(model).environment(\.locale, Language.shared.locale)
+                .sheetEnvironment(model)
         }
     }
 

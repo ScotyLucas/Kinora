@@ -58,7 +58,7 @@ struct SearchView: View {
         .onAppear { if Platform.isMac { searchFocused = true } }
         .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountMenu() } }
         .sheet(isPresented: Binding(get: { trailer != nil }, set: { if !$0 { trailer = nil } })) {
-            if let t = trailer { TrailerSheet(title: t.title, trailer: t.trailer) }
+            if let t = trailer { TrailerSheet(title: t.title, trailer: t.trailer).sheetEnvironment(model) }
         }
         .alert(L("Ehhez a címhez nincs előzetes."), isPresented: $noTrailer) { Button("OK", role: .cancel) {} }
         // Typing restarts the task: a short pause before asking the server.

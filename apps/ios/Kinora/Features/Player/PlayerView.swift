@@ -83,6 +83,7 @@ struct PlayerView: View {
         .sheet(isPresented: $subSearch, onDismiss: { scheduleHide() }) {
             SubtitleSearchView(item: player.item) { player.addDownloadedSubtitle($0) }
                 .foregroundStyle(.primary)
+                .sheetEnvironment(model)
         }
         .background { keyboardShortcuts }
         .foregroundStyle(.white)

@@ -682,7 +682,7 @@ struct ItemCollectionShelf: View {
         .task(id: item.id) { await load() }
         .sheet(item: $sheet) { s in
             DiscoverDetailSheet(start: s.dest, open: { it in sheet = nil; open(it) }, changed: { Task { await load() } })
-                .environment(model).environment(\.locale, Language.shared.locale)
+                .sheetEnvironment(model)
         }
     }
 

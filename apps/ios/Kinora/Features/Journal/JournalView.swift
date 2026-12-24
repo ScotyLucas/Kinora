@@ -50,6 +50,7 @@ private struct JournalStack: View {
 
 /// The Napló's own screen: four parts under one bar, each about the chosen period.
 struct JournalView: View {
+    @Environment(AppModel.self) private var model
     @Environment(JournalStore.self) private var store
     @Environment(\.metrics) private var metrics
     @State private var addingViewing = false
@@ -80,8 +81,9 @@ struct JournalView: View {
         }
         .fullScreenCover(item: $store.recap) { recap in
             JournalRecapView(recap: recap) { await store.renderCard(recap.summary, lead: JournalRecapView.span(recap)) }
+                .sheetEnvironment(model)
         }
-        .sheet(isPresented: $addingViewing) { JournalAddViewingSheet { Task { await store.load() } } }
+        .sheet(isPresented: $addingViewing) { JournalAddViewingSheet { Task { await store.load() } }.sheetEnvironment(model) }
         .refreshable { await store.load() }
         .task(id: store.period) { await store.load() }
     }
