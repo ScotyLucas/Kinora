@@ -18,7 +18,7 @@ struct JournalSheet: View {
             }
         }
         .onAppear { if store == nil { store = JournalStore(model: model) } }
-        .onDisappear { model.journalStart = nil; model.journalOpenRecap = false }
+        .onDisappear { model.journalStart = nil; model.journalOpenRecap = nil }
     }
 }
 
@@ -78,10 +78,8 @@ struct JournalView: View {
                 if let s = store.summary, !s.isEmpty, !store.isStale { share(s) }
             }
         }
-        .fullScreenCover(isPresented: $store.recapVisible) {
-            if let s = store.summary {
-                JournalRecapView(summary: s, year: Self.periodLead(store.period), card: store.card, goal: store.period == .year ? store.goal : 0)
-            }
+        .fullScreenCover(item: $store.recap) { recap in
+            JournalRecapView(recap: recap) { await store.renderCard(recap.summary, lead: JournalRecapView.span(recap)) }
         }
         .sheet(isPresented: $addingViewing) { JournalAddViewingSheet { Task { await store.load() } } }
         .refreshable { await store.load() }

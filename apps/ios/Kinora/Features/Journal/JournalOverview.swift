@@ -12,8 +12,8 @@ struct JournalOverviewPart: View {
         figures
         if store.period == .year && store.goal > 0 { JournalYearGoal(films: summary.films) }
         if store.canRecap {
-            Button { store.recapVisible = true } label: {
-                Label(L("Éves összefoglaló"), systemImage: "play.fill").frame(maxWidth: metrics.regular ? nil : .infinity, minHeight: 30)
+            Button { store.openRecap() } label: {
+                Label(store.period == .month ? L("Havi összefoglaló") : L("Éves összefoglaló"), systemImage: "play.fill").frame(maxWidth: metrics.regular ? nil : .infinity, minHeight: 30)
             }
             .buttonStyle(.bordered).tint(Theme.plasterBright).font(.subheadline.weight(.semibold)).controlSize(.large)
         }
@@ -203,6 +203,10 @@ struct JournalTimeline: View {
                     Text(L("Ekkor nem néztél semmit.")).foregroundStyle(Theme.muted)
                 } else {
                     JournalStrip(titles: JournalTitle.group(b.events))
+                    if s.unit == .month {
+                        Button { store.openRecap(month: b) } label: { Label(L("Havi összefoglaló"), systemImage: "play.fill").frame(minHeight: 30) }
+                            .buttonStyle(.bordered).tint(Theme.plasterBright).font(.subheadline.weight(.semibold))
+                    }
                 }
             }
         }

@@ -76,7 +76,7 @@ import Testing
     @Test func aTapOpensTheTitleTheNaploOrKereseim() {
         #expect(PushPresentation.link(arrived()) == "kinora://item/7")
         #expect(PushPresentation.link(PushMessage(type: "request_failed", title: "S", body: "b")) == "kinora://requests")
-        #expect(PushPresentation.link(PushMessage(type: "recap", title: "S", body: "b", href: "#/journal?p=year&b=9")) == "kinora://journal?p=year&b=9")
+        #expect(PushPresentation.link(PushMessage(type: "recap", title: "S", body: "b", href: "#/journal?p=year&b=9&recap=month")) == "kinora://journal?p=year&b=9&recap=month")
         #expect(PushPresentation.link(PushMessage(type: "test", title: "S", body: "b")) == nil)
     }
 

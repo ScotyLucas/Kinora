@@ -49,6 +49,10 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
   összefoglalója: a Napló idővonaláról, a kezdőlap havi kártyájáról és a havi értesítésből is megnyílik. / The year in
   review has new pages built on posters, and every month has a review too, opened from the Journal's timeline, the home
   page's monthly card and the monthly notification.
+- **iPhone, iPad, Mac, összefoglaló:** az appokban is az új, plakátos éves összefoglaló, és minden hónapnak is van sajátja:
+  a Napló idővonaláról, a kezdőlap havi kártyájáról és a havi értesítésből nyílik meg. / The apps get the same review built
+  on posters, for the year and for every month, opened from the Journal's timeline, the home page's monthly card and the
+  monthly notification.
 - **Adatbázis:** két új oszlop a profiloknál. Régebbi Kinora a frissített adatbázist csak
   `KINORA_ALLOW_NEWER_DB=1` mellett nyitja meg. / Two new profile columns; an older Kinora opens the upgraded database
   only with `KINORA_ALLOW_NEWER_DB=1`.

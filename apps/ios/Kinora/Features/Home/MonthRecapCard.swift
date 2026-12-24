@@ -82,6 +82,7 @@ struct MonthRecapCard: View {
         let cal = Calendar.current
         let sameYear = cal.component(.year, from: r.month) == cal.component(.year, from: Date())
         model.journalStart = (sameYear ? .year : .lastYear, cal.component(.month, from: r.month))
+        model.journalOpenRecap = .month
         model.journalVisible = true
         dismissCard(r)
     }

@@ -50,8 +50,10 @@ final class AppModel {
     var journalVisible = false
     /// Where the Napló opens next: a period and a bucket to select (the home page's monthly card); nil: this month.
     var journalStart: (period: JournalPeriod, bucket: Int)?
-    /// The Napló opens straight into the year's story (the yearly recap notification).
-    var journalOpenRecap = false
+    /// The story the Napló opens straight into: that of its period (the yearly recap notification) or of the month in
+    /// `journalStart` (the monthly one and the home page's card).
+    enum JournalStory { case period, month }
+    var journalOpenRecap: JournalStory?
     /// The Napló widget was tapped: open the Napló once on home.
     private var journalPending = false
     /// A request notification was tapped: Felfedezés opens its Kéréseim page (once on home).
@@ -827,13 +829,13 @@ final class AppModel {
         goToServer(h.serverId, elsewhere: L("Ez a cím egy másik Kinora-szerveren megy, amelyre ezen az eszközön nem vagy bejelentkezve."))
     }
 
-    /// kinora://journal?p=year|last&b=<month 0–11>&recap=1: the period, month and story to open with.
+    /// kinora://journal?p=year|last&b=<month 0–11>&recap=1|month: the period, month and story to open with.
     private func setJournalStart(_ url: URL) {
         let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let v = { (k: String) in q.first { $0.name == k }?.value }
         let period: JournalPeriod? = v("p") == "year" ? .year : v("p") == "last" ? .lastYear : nil
         journalStart = period.map { ($0, v("b").flatMap(Int.init).map { $0 + 1 } ?? -1) }
-        journalOpenRecap = v("recap") == "1"
+        journalOpenRecap = v("recap") == "1" ? .period : v("recap") == "month" ? .month : nil
     }
 
     /// A tapped notification: its title, on the server that sent it.

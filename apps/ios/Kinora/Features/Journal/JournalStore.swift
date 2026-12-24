@@ -31,7 +31,8 @@ final class JournalStore {
     var query = ""
     /// The chosen bar of the timeline.
     var selected: Int?
-    var recapVisible = false
+    /// The story on screen.
+    var recap: JournalRecap?
     var actionError: String?
 
     private(set) var events: [JournalEvent] = []
@@ -56,9 +57,9 @@ final class JournalStore {
     private var removed: Set<Int64> = []
     /// How deep the stack was when a title's own page was opened.
     private var itemDepth: Int?
-    /// The bucket to select on the first load instead of the latest one, and whether the year's story opens.
+    /// The bucket to select on the first load instead of the latest one, and the story to open.
     private var startBucket: Int?
-    private var startRecap: Bool
+    private var startRecap: AppModel.JournalStory?
 
     init(model: AppModel) {
         self.model = model
@@ -78,13 +79,22 @@ final class JournalStore {
     var canEditGoal: Bool { canEdit && model.me?.profileLocked != true }
     var goal: Int { model.me?.profile?.journalGoal ?? 0 }
 
-    /// This year's story any time; last year's only from January 1 to 15.
+    /// The story of this month or year any time; last year's only from January 1 to 15.
     var canRecap: Bool {
         guard let summary, !summary.isEmpty, !isStale else { return false }
-        if period == .year { return true }
+        if period == .year || period == .month { return true }
         guard period == .lastYear else { return false }
         let c = Calendar.current.dateComponents([.month, .day], from: Date())
         return c.month == 1 && (c.day ?? 99) <= 15
+    }
+
+    /// Opens the story of the period, or of one of its months.
+    func openRecap(month: JournalSummary.Bucket? = nil) {
+        if let month {
+            recap = JournalRecap(events: month.events, start: month.start, isMonth: true)
+        } else if canRecap {
+            recap = JournalRecap(events: events, start: period.range().from, isMonth: period == .month, goal: period == .year ? goal : 0)
+        }
     }
 
     /// Goals are left out where there are none and none can be set.
@@ -118,12 +128,18 @@ final class JournalStore {
             version += 1
             let wanted = startBucket ?? (same ? selected : nil)
             selected = wanted.flatMap { k in s.buckets.contains { $0.key == k } ? k : nil } ?? s.latestBucket?.key
+            let month = s.unit == .month ? s.buckets.first { $0.key == startBucket } : nil
             startBucket = nil
             error = nil
-            if startRecap { startRecap = false; recapVisible = canRecap }
+            switch startRecap {
+            case .period: openRecap()
+            case .month: if let month { openRecap(month: month) }
+            case nil: break
+            }
+            startRecap = nil
             card = nil
             await loadExtras()
-            let picture = await renderCard(s, period)
+            let picture = await renderCard(s, lead: JournalView.periodLead(period))
             if !Task.isCancelled, period == self.period { card = picture }
         } catch {
             guard !Task.isCancelled, period == self.period else { return }
@@ -235,7 +251,7 @@ final class JournalStore {
     }
 
     /// Draws the share card with the posters of the most watched titles (those already loadable).
-    private func renderCard(_ s: JournalSummary, _ period: JournalPeriod) async -> Image? {
+    func renderCard(_ s: JournalSummary, lead: String) async -> Image? {
         guard !s.isEmpty else { return nil }
         let all = s.buckets.flatMap(\.events)
         var posters: [UIImage] = []
@@ -249,7 +265,7 @@ final class JournalStore {
         }
         let titles = Dictionary(grouping: all, by: \.showTitle).mapValues(\.count)
             .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
-        let r = ImageRenderer(content: JournalShareCard(summary: s, lead: JournalView.periodLead(period), posters: posters, titles: titles)
+        let r = ImageRenderer(content: JournalShareCard(summary: s, lead: lead, posters: posters, titles: titles)
             .environment(\.colorScheme, .dark))
         r.scale = 3
         return r.uiImage.map { Image(uiImage: $0) }
