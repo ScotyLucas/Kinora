@@ -95,6 +95,7 @@ struct PlayerView: View {
             // Swiped away or closed; in picture in picture it keeps playing.
             if !player.pipActive { player.close() }
         }
+        .modifier(MacMenuTracking(player: player))
         .onChange(of: player.menuOpen) { _, open in
             if open { hideTask?.cancel() } else { scheduleHide() }
         }
@@ -746,14 +747,38 @@ private struct ChaptersMenu: View {
     }
 }
 
-/// Tracks whether a menu's content is on screen.
+/// Tracks whether a menu's content is on screen. Not on the Mac: there the content of a closed menu
+/// never disappears, so the controls would stay up for good (see `MacMenuTracking`).
 private struct MenuPresence: ViewModifier {
     var player: PlayerModel
 
     func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content
+        #else
         content
             .onAppear { player.menuOpen = true }
             .onDisappear { player.menuOpen = false }
+        #endif
+    }
+}
+
+/// The Mac's menus are AppKit's: it says when one opens and closes. Does nothing elsewhere.
+private struct MacMenuTracking: ViewModifier {
+    var player: PlayerModel
+
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .init("NSMenuDidBeginTrackingNotification"))) { _ in
+                player.menuOpen = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .init("NSMenuDidEndTrackingNotification"))) { _ in
+                player.menuOpen = false
+            }
+        #else
+        content
+        #endif
     }
 }
 

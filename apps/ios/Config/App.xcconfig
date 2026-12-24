@@ -4,6 +4,6 @@
 KINORA_BUNDLE_ID = io.github.scotylucas.kinora
 DEVELOPMENT_TEAM =
 MARKETING_VERSION = 1.2.6
-CURRENT_PROJECT_VERSION = 11
+CURRENT_PROJECT_VERSION = 12
 
 #include? "Local.xcconfig"
