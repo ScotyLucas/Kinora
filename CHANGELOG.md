@@ -37,6 +37,10 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 - **Napló, csillagok:** a film vagy epizód oldalán adott értékelés a Naplóban is megjelenik, a korábban adottak is; egy
   film minden nézése ugyanazt az értékelést mutatja. / Stars given on the page of a film or episode show in the Napló
   too, also those given earlier; every viewing of a film shows the same stars.
+- **Web, Napló:** teljesen új felépítés négy füllel (Áttekintés, Nézések, Statisztika, Célok). Minden szám, rendező,
+  színész, műfaj, ország, évtized és rekord megnyitja a mögötte lévő címeket, a nézések között keresni is lehet. / The
+  Journal is rebuilt in four parts (Overview, Viewings, Statistics, Goals). Every figure, director, actor, genre, country,
+  decade and record opens the titles behind it, and viewings can be searched.
 - **Adatbázis:** két új oszlop a profiloknál. Régebbi Kinora a frissített adatbázist csak
   `KINORA_ALLOW_NEWER_DB=1` mellett nyitja meg. / Two new profile columns; an older Kinora opens the upgraded database
   only with `KINORA_ALLOW_NEWER_DB=1`.

@@ -2089,6 +2089,8 @@ async function viewDownloads() {
 
 // ===================================================================== journal (Napló)
 // Every finished viewing of the profile, grouped here in the viewer's own time zone.
+// Four parts (overview, viewings, statistics, goals) over one load of the period; which part, statistic and row
+// is open lives in the address, so Back from a title returns to it. Every figure opens the titles behind it.
 async function viewJournal(q) {
   const main = shell('journal');
   const now = new Date(), Y = now.getFullYear(), M = now.getMonth();
@@ -2100,16 +2102,45 @@ async function viewJournal(q) {
   };
   const per = periods[q.get('p')] ? q.get('p') : 'year';
   const [from, to, unit] = periods[per]();
-  const pick = h('nav.chips.j-period', { 'aria-label': T.jPeriod }, Object.keys(periods).map(k =>
-    h('a.chip' + (k === per ? '.on' : ''), { href: '#/journal?p=' + k, 'aria-current': k === per ? 'page' : null }, T.jPeriods[k])));
   const canEdit = jCanEdit();
-  // the kicker names the stretch the page shows: the month, the year, or every year
-  const kick = per === 'month' ? now.toLocaleDateString(T.locale, { year: 'numeric', month: 'long' })
-    : per === 'year' ? String(Y) : per === 'last' ? String(Y - 1) : T.jPeriods.all;
-  const headActs = h('div.j-head-btns', null, canEdit && h('button.btn.primary', { type: 'button', onclick: () => jAddViewing() }, icon('plus'), T.jAdd));
-  main.append(h('div.page-head.j-head', null,
-    h('div.j-title', null, h('p.j-kick', null, kick), h('h1', null, T.journal), h('p.j-lede', null, T.jLede)),
-    h('div.j-head-actions', null, pick, headActs)));
+
+  // s: part, f: statistic, k: its open row, v: which viewings, t: text searched among them
+  const PARTS = { overview: [], log: ['v', 't'], stats: ['f', 'k'], goals: [] };
+  const at = { s: PARTS[q.get('s')] ? q.get('s') : 'overview', f: q.get('f') || '', k: q.get('k') || '', v: q.get('v') || '', t: q.get('t') || '' };
+  const hash = (x, p = per) => {
+    const u = new URLSearchParams({ p });
+    if (x.s !== 'overview') u.set('s', x.s);
+    for (const n of PARTS[x.s]) if (x[n]) u.set(n, x[n]);
+    return '#/journal?' + u;
+  };
+  let backDays = state.back?.loaded || 0;
+  const view = h('div.j-view');
+  const partLinks = new Map(), perLinks = new Map();
+  const save = () => {
+    history.replaceState(history.state, '', hash(at));
+    for (const [k, a] of perLinks) a.setAttribute('href', hash({ ...at, k: '' }, k));
+  };
+  const open = x => {
+    Object.assign(at, { f: '', k: '', v: '', t: '' }, x);
+    save(); paint();
+    partLinks.get(at.s)?.focus({ preventScroll: true });
+    if (bar.getBoundingClientRect().top < 0) main.scrollIntoView({ block: 'start' });
+  };
+  // a link to another part of the journal: opened in place, a new tab still works
+  const inner = (tag, x, props, ...kids) => h('a' + tag, { ...props, href: hash({ f: '', k: '', v: '', t: '', ...x }), onclick: e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault(); open(x);
+  } }, ...kids);
+
+  const headActs = h('div.j-acts', null, canEdit && h('button.btn.primary', { type: 'button', onclick: () => jAddViewing() }, icon('plus'), T.jAdd));
+  const partNav = h('nav.j-parts', { 'aria-label': T.jPartsLabel });
+  const bar = h('div.j-bar-top', null, partNav, h('nav.j-period', { 'aria-label': T.jPeriod }, Object.keys(periods).map(k => {
+    const a = h('a' + (k === per ? '.on' : ''), { href: hash({ ...at, k: '' }, k), 'aria-current': k === per ? 'page' : null }, T.jPeriods[k]);
+    perLinks.set(k, a);
+    return a;
+  })));
+  main.append(h('div.page-head.j-head', null, h('h1', null, T.journal), headActs), bar, view);
+
   // the same stretch of the period before (month and year so far, last year against the one before it)
   const prevFrom = { month: new Date(Y, M - 1, 1), year: new Date(Y - 1, 0, 1), last: new Date(Y - 2, 0, 1) }[per];
   const prevTo = prevFrom && (per === 'last' ? new Date(Y - 1, 0, 1) : new Date(Math.min(prevFrom.getTime() + (now - from), from.getTime())));
@@ -2119,179 +2150,392 @@ async function viewJournal(q) {
     quiet('/api/journal/goals'), quiet('/api/journal/challenges'), quiet('/api/journal/abandoned')]);
   let evs = r.events;
   if (unit === 'year' && evs.length) evs = evs.filter(e => e.at > 0);
-  // what does not depend on the period's viewings: challenges and the titles left early
-  const extras = () => [jChallenges(challenges || [], canEdit)];
-  if (!evs.length) {
-    main.append(emptyNote(T.jEmpty, T.jEmptyHint, h('a.btn', { href: '#/home' }, T.home)));
-    main.append(h('div.j-pair', null, (per === 'year' || per === 'month') && jGoals(goals || [], [], per, canEdit, headActs), ...extras()));
-    return;
+  // a profile that may not edit and has no goal or challenge gets no empty part for them
+  const hasGoals = canEdit || goals?.length > 0 || challenges?.length > 0 || state.me.profile?.journal_goal > 0;
+  if (at.s === 'goals' && !hasGoals) at.s = 'overview';
+  for (const s of Object.keys(PARTS)) {
+    if (s === 'goals' && !hasGoals) continue;
+    const a = inner('', { s }, null, T.jParts[s]);
+    partLinks.set(s, a); partNav.append(a);
   }
-  // rewatches: the how-manieth viewing of a film within the period
-  const filmKey = e => e.tmdb_id ? 't' + e.tmdb_id : e.title + '|' + (e.year || '');
-  const nth = new Map();
-  for (const e of evs) if (e.kind === 'movie') { const k = filmKey(e); nth.set(k, (nth.get(k) || 0) + 1); e._nth = nth.get(k); }
 
+  // ------------------------------------------------ what the period holds
+  const day = e => new Date(e.at * 1000);
   const films = evs.filter(e => e.kind === 'movie'), eps = evs.filter(e => e.kind === 'episode');
-  const shows = new Set(eps.map(e => e.series_title || e.title)).size;
-  const secs = evs.reduce((a, e) => a + (e.runtime_sec || 0), 0);
-  const count = (list, keyOf) => { const m = new Map(); for (const e of list) for (const k of [].concat(keyOf(e))) if (k != null && k !== '') m.set(k, (m.get(k) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
+  const sum = list => list.reduce((a, e) => a + (e.runtime_sec || 0), 0);
+  const secs = sum(evs);
+  const shows = new Set(eps.map(jTitleKey)).size;
+  const tally = gs => {
+    const f = gs.filter(g => g.kind === 'movie').length, s = gs.length - f;
+    return [f && T.jNFilms(f), s && T.jNSeries(s)].filter(Boolean).join(' · ');
+  };
   // a series counts once per viewing day in the genres, so a binge does not drown out the films
-  const genreBase = [...films, ...[...new Map(eps.map(e => [(e.series_title || e.title) + '|' + new Date(e.at * 1000).toDateString(), e])).values()]];
-  const genres = count(genreBase, e => e.genres);
-  const topGenre = genres[0];
-  // the change against the period before, shown only when that period has viewings to compare with
-  const pe = prev?.events?.length ? prev.events : null;
-  const delta = (d, fmt = num) => pe && h('span.j-delta' + (d > 0 ? '.up' : d < 0 ? '.down' : ''), null,
-    h('span', { 'aria-hidden': 'true' }, d > 0 ? '▲ ' : d < 0 ? '▼ ' : ''), (d > 0 ? '+' : d < 0 ? '−' : '±') + fmt(Math.abs(d)));
-  const prevSecs = pe ? pe.reduce((a, e) => a + (e.runtime_sec || 0), 0) : 0;
-  // under an hour of difference shows in minutes, so a small change does not read as "±0 hours"
-  const timeDelta = d => Math.abs(d) < 3600 ? Math.round(d / 60) * 60 : Math.round(d / 3600) * 3600;
-  const stat = (label, value, sub, d) => h('div.j-stat', null, h('dt', null, label), h('dd', null, h('span.j-val', null, h('b', null, value), d), sub && h('span.muted.small', null, sub)));
-  main.append(h('dl.j-stats', null,
-    stat(T.jFilms, num(films.length), '', delta(films.length - (pe || []).filter(e => e.kind === 'movie').length)),
-    stat(T.jEpisodes, num(eps.length), shows ? T.jShows(shows) : '', delta(eps.length - (pe || []).filter(e => e.kind === 'episode').length)),
-    stat(T.jTime, T.jHours(Math.round(secs / 3600)), secs >= 86400 ? T.jDays(num(secs / 86400, 1)) : '', delta(timeDelta(secs - prevSecs), n => n < 3600 ? T.jMinutes(num(Math.round(n / 60))) : T.jHours(num(Math.round(n / 3600))))),
-    topGenre && stat(T.jTopGenre, topGenre[0], T.jShare(Math.round(topGenre[1] / genreBase.length * 100)))));
-  if (pe) main.append(h('p.muted.small.j-vs', null, T.jVs[per]));
-  else if (prevFrom && prev === null) main.append(h('p.muted.small.j-vs', null, T.jVsFail));
-  if (per === 'year') main.append(goalBlock(films.length));
-  // the year as a story sits with the page's own actions
-  // last year's story only in January 1–15, like the monthly card in the first week
-  const today = new Date(), canRecap = per === 'year' || (per === 'last' && today.getMonth() === 0 && today.getDate() <= 15);
-  if (canRecap) headActs.prepend(h('button.btn', { type: 'button', onclick: () => openRecap() }, icon('play'), T.jRecap));
-  if (canRecap && q.get('recap') === '1' && evs.length) setTimeout(() => openRecap()); // the yearly recap notification opens it
+  const genreBase = [...films, ...[...new Map(eps.map(e => [jTitleKey(e) + '|' + day(e).toDateString(), e])).values()]];
+  // one row per value (a director, a country…) with every viewing behind it; most titles first, then most time
+  const rowsOf = (keyOf, label = String) => {
+    const m = new Map();
+    for (const e of evs) for (const k of new Set([].concat(keyOf(e) ?? []))) {
+      if (k === '') continue;
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(e);
+    }
+    return [...m].map(([k, list]) => { const gs = jTitles(list); return { key: String(k), label: label(k), n: gs.length, value: tally(gs), evs: list, secs: sum(list) }; })
+      .sort((a, b) => b.n - a.n || b.secs - a.secs);
+  };
+  const regions = (() => { try { return new Intl.DisplayNames([T.locale], { type: 'region' }); } catch { return null; } })();
+  const country = c => { let n = c; try { n = regions?.of(c) || c; } catch { /* an old code */ } return [jFlag(c), n].filter(Boolean).join(' '); };
+  const weekday = (i, form = 'long') => new Date(2024, 0, 1 + i).toLocaleDateString(T.locale, { weekday: form }); // 2024-01-01 was a Monday
+  const wd = e => (day(e).getDay() + 6) % 7;
+  const hourly = Array(24).fill(0), daily = Array(7).fill(0);
+  for (const e of evs) { hourly[day(e).getHours()]++; daily[wd(e)]++; }
+  const peak = hourly.indexOf(Math.max(...hourly)), busiest = daily.indexOf(Math.max(...daily));
+  const late = evs.filter(e => day(e).getHours() < 5);
+  const rated = films.filter(e => e.rating > 0);
+  const viewRow = (key, label, list, value = T.jViewings(list.length), sub = '') => ({ key, label, n: list.length, value, sub, evs: list });
 
-  // timeline: one bar per day, month or year; a click lists that bucket's titles
-  const d0 = from.getTime() ? from : new Date(new Date(evs[0].at * 1000).getFullYear(), 0, 1);
+  const once = f => { let v; return () => v ??= f(); };
+  const FACETS = [
+    { id: 'directors', group: 'who', rows: once(() => rowsOf(e => e.directors)) },
+    { id: 'cast', group: 'who', rows: once(() => rowsOf(e => e.cast)) },
+    { id: 'genres', group: 'what', rows: once(() => {
+      const share = new Map();
+      for (const e of genreBase) for (const g of new Set(e.genres || [])) share.set(g, (share.get(g) || 0) + 1);
+      return rowsOf(e => e.genres).map(x => { const n = share.get(x.key) || 0; return { ...x, n, sub: x.value, value: Math.round(n / genreBase.length * 100) + '%' }; }).sort((a, b) => b.n - a.n);
+    }) },
+    { id: 'series', group: 'what', rows: once(() => jTitles(eps).map(g => ({ key: g.key, label: g.name, n: g.evs.length, value: T.jrEpCount(g.evs.length), evs: g.evs })).sort((a, b) => b.n - a.n)) },
+    { id: 'countries', group: 'what', rows: once(() => rowsOf(e => e.countries, country)) },
+    { id: 'decades', group: 'what', rows: once(() => rowsOf(e => e.year ? Math.floor(e.year / 10) * 10 : [], k => `${k}–${String(k + 9).slice(2)}`)) },
+    { id: 'when', group: 'how', rows: once(() => evs.length ? [
+      viewRow('peak', T.jPeak(peak, (peak + 1) % 24), evs.filter(e => day(e).getHours() === peak)),
+      viewRow('day', T.jBusiest(weekday(busiest)), evs.filter(e => wd(e) === busiest)),
+      late.length > 0 && viewRow('late', T.jAfterMidnight, late)].filter(Boolean) : []) },
+    { id: 'time', group: 'how', rows: once(() => jTitles(evs).filter(g => g.secs > 0).sort((a, b) => b.secs - a.secs).map(g => ({ key: g.key, label: g.name, n: g.secs, value: fmtRuntime(g.secs), evs: g.evs }))) },
+    { id: 'stars', group: 'how', rows: () => { // not kept: the stars may change on this page
+      const rows = [5, 4, 3, 2, 1].map(n => { const list = evs.filter(e => e.rating === n), gs = jTitles(list); return { key: String(n), label: '★'.repeat(n), say: T.jStars(n), star: true, n: gs.length, value: tally(gs), evs: list }; });
+      const none = films.filter(e => !e.rating);
+      if (canEdit && none.length) rows.push({ key: 'none', label: T.jUnrated, n: 0, value: tally(jTitles(none)), evs: none });
+      return rows.filter(x => x.evs.length);
+    } },
+    { id: 'again', group: 'how', rows: once(() => jTitles(films).filter(g => g.evs.length > 1).sort((a, b) => b.evs.length - a.evs.length).map(g => ({ key: g.key, label: g.name, n: g.evs.length, value: T.jrTimes(g.evs.length), evs: g.evs }))) },
+    { id: 'records', group: 'how', rows: once(() => evs.length ? jRecords(evs) : []) },
+  ];
+  const facet = id => FACETS.find(f => f.id === id);
+  const topGenre = facet('genres').rows()[0];
+
+  // ------------------------------------------------ stars, and the titles behind a figure
+  // stars belong to the title, so every viewing of it that is on the page follows
+  const rateKey = e => e.kind === 'movie' ? jTitleKey(e) : 'e' + (e.item_id || [e.series_title, e.season, e.episode, e.title].join('|'));
+  const stars = e => {
+    const el = starPicker(e.rating || 0, async v => {
+      try { await api('PUT', `/api/journal/events/${e.id}/rating`, { rating: v }); } catch { return false; }
+      for (const x of evs) if (rateKey(x) === rateKey(e)) x.rating = v;
+      for (const o of document.querySelectorAll('.j-stars')) if (o !== el && o._e && rateKey(o._e) === rateKey(e)) o.replaceWith(stars(o._e));
+      return true;
+    }, T.jRateOf(e.series_title ? e.series_title + ' · ' + e.title : e.title));
+    el._e = e;
+    return el;
+  };
+  const del = e => e.source === 'manual' && canEdit && h('button.btn.ghost.small.j-del', { type: 'button', 'aria-label': T.delete + ': ' + e.title, onclick: async () => {
+    if (!await confirmBox(T.jDelManual(e.title))) return;
+    try { await api('DELETE', '/api/journal/events/' + e.id); toast(T.deleted); route(); } catch { /* shown */ }
+  } }, T.delete);
+  const shortDay = t => new Date(t * 1000).toLocaleDateString(T.locale, { ...(per === 'all' && { year: 'numeric' }), month: 'short', day: 'numeric' });
+  // the first few, and a button for the rest
+  const chunk = (box, items, draw, size, word = T.jShowMore) => {
+    let n = 0;
+    const more = h('button.btn.j-more', { type: 'button', onclick: () => { const first = n; next(); box.children[first]?.querySelector('a, button')?.focus(); } });
+    const next = (upTo = n + size) => {
+      box.append(...items.slice(n, upTo).map(draw));
+      n = Math.min(items.length, Math.max(n, upTo));
+      more.textContent = word(num(items.length - n)); more.hidden = n >= items.length;
+    };
+    next();
+    return { nodes: [box, more], next, shown: () => n };
+  };
+  // one viewing as a line: what, when, stars
+  const row = (e, date = true) => {
+    const name = e.series_title || e.title;
+    const sub = e.kind === 'episode' ? [e.season != null && e.episode != null && T.ep(e.season, e.episode), e.title] : [e.year, (e.directors || []).join(', ')];
+    const body = [jArt(e), h('span.j-row-txt', null, h('b', null, name), h('span', null, sub.filter(Boolean).join(' · ')), e.source === 'manual' && h('span', null, T.jManual))];
+    return h('li.j-row', null, e.item_id ? h('a.j-row-main', { href: '#/item/' + e.item_id }, body) : h('span.j-row-main', null, body),
+      date && h('span.j-row-date', null, shortDay(e.at)), stars(e), del(e));
+  };
+  const rowsBox = list => chunk(h('ul.j-rows'), [...list].reverse(), e => row(e), 40).nodes;
+  const listDialog = (title, list) => {
+    const opener = document.activeElement;
+    modal(title, h('div', null, rowsBox(list)), close => [h('button.btn', { type: 'button', 'data-focus': '', onclick: close }, T.close)],
+      () => { if (opener?.isConnected) opener.focus(); });
+  };
+  // one title as a poster; several viewings of it open as a list
+  const poster = g => {
+    const e = g.e, many = g.evs.length > 1, art = jArt(e), id = g.kind === 'episode' ? e.image_id : e.item_id;
+    if (g.kind === 'movie' && many) art.append(h('span.j-badge', { 'aria-hidden': 'true' }, num(g.evs.length) + '×'));
+    const last = shortDay(g.last);
+    const single = g.kind === 'episode' && e.season != null && e.episode != null ? T.ep(e.season, e.episode) : e.year;
+    const body = [art, h('b', null, g.name)];
+    return h('div.j-poster', null, id ? h('a.j-poster-link', { href: '#/item/' + id }, body) : h('div.j-poster-link', null, body),
+      many ? h('button.j-count', { type: 'button', 'aria-label': `${g.name}: ${g.kind === 'episode' ? T.jrEpCount(g.evs.length) : T.jViewings(g.evs.length)}`, onclick: () => listDialog(g.name, g.evs) },
+        g.kind === 'episode' ? T.jrEpCount(g.evs.length) : T.jViewings(g.evs.length), icon('chevDown'))
+        : h('span.j-sub', null, [single, last].filter(Boolean).join(' · ')),
+      (g.kind === 'movie' || !many) && stars(e), !many && del(e));
+  };
+  // a set of viewings: posters grouped by title, or line by line when they are all of one title
+  const titles = list => {
+    const gs = jTitles(list);
+    if (gs.length === 1 && list.length > 1) return rowsBox(list);
+    return chunk(h('div.j-set'), gs, poster, 24).nodes;
+  };
+
+  // ------------------------------------------------ overview
+  const d0 = from.getTime() || !evs.length ? from : new Date(day(evs[0]).getFullYear(), 0, 1);
   const keyOf = t => { const d = new Date(t * 1000); return unit === 'day' ? d.getDate() : unit === 'month' ? d.getMonth() : d.getFullYear(); };
   const keys = unit === 'day' ? [...Array(new Date(Y, M + 1, 0).getDate())].map((_, i) => i + 1)
     : unit === 'month' ? [...Array(12).keys()]
     : [...Array(Y - d0.getFullYear() + 1)].map((_, i) => d0.getFullYear() + i);
-  // on a phone twelve months share one row: three letters each ("márc." and "szept." would run together)
-  const narrow = matchMedia('(max-width: 520px)').matches;
-  const label = k => {
-    if (unit !== 'month') return String(k);
-    const s = new Date(2000, k, 1).toLocaleDateString(T.locale, { month: 'short' });
-    return narrow ? s.replace(/\.$/, '').slice(0, 3) : s;
-  };
-  const longLabel = k => unit === 'day' ? new Date(Y, M, k).toLocaleDateString(T.locale, { month: 'long', day: 'numeric' })
-    : unit === 'month' ? new Date(d0.getFullYear(), k, 1).toLocaleDateString(T.locale, { year: 'numeric', month: 'long' }) : String(k);
-  const buckets = new Map(keys.map(k => [k, []]));
-  for (const e of evs) { const b = buckets.get(keyOf(e.at)); if (b) b.push(e); }
-  const max = Math.max(1, ...[...buckets.values()].map(b => b.length));
-  const detail = h('div.j-detail');
+  const buckets = new Map(evs.length ? keys.map(k => [k, []]) : []);
+  for (const e of evs) buckets.get(keyOf(e.at))?.push(e);
   // ?b= picks the bucket to open with (the home page's monthly recap opens its month)
-  const asked = q.get('b') != null && buckets.has(+q.get('b')) ? +q.get('b') : null;
-  let sel = asked ?? [...buckets].reverse().find(([, b]) => b.length)[0];
-  const bars = h('div.j-bars', { style: { gridTemplateColumns: `repeat(${keys.length}, minmax(${unit === 'day' ? 22 : 24}px, 1fr))` } });
-  const showBucket = k => {
-    sel = k;
-    for (const b of bars.children) b.setAttribute('aria-pressed', String(b._k === k));
-    const list = buckets.get(k);
-    put(detail, h('h3', null, longLabel(k), h('span.muted', null, T.jViewings(list.length))),
-      list.length ? h('div.j-posters', null, [...list].reverse().map(posterOf)) : h('p.muted', null, T.jNone));
-  };
-  const posterOf = e => {
-    const art = jArt(e);
-    if (e._nth > 1) art.append(h('span.j-again', { title: T.jRewatchN(e._nth) }, T.jRewatchShort(e._nth)));
-    if (e.source === 'manual') art.append(h('span.j-manual', { title: T.jManual }, '✎'));
-    const when = new Date(e.at * 1000).toLocaleDateString(T.locale, { month: 'short', day: 'numeric' });
-    const sub = e.kind === 'episode' ? [e.season != null && e.episode != null ? T.ep(e.season, e.episode) : '', e.title].filter(Boolean).join(' · ') : (e.year || '');
-    const body = [art, h('div.cap', null, h('b', null, e.series_title || e.title), sub && h('span', null, sub), h('span.muted', null, when))];
-    const name = e.series_title ? e.series_title + ' · ' + e.title : e.title;
-    return h('div.j-poster', null, e.item_id ? h('a.j-poster-link', { href: '#/item/' + e.item_id }, body) : h('div.j-poster-link', null, body),
-      starPicker(e.rating || 0, async v => {
-        try { await api('PUT', `/api/journal/events/${e.id}/rating`, { rating: v }); e.rating = v; return true; } catch { return false; }
-      }, T.jRateOf(name)),
-      e.source === 'manual' && canEdit && h('button.btn.ghost.small.j-del', { type: 'button', onclick: async () => {
-        if (!await confirmBox(T.jDelManual(e.title))) return;
-        try { await api('DELETE', '/api/journal/events/' + e.id); toast(T.deleted); route(); } catch { /* shown */ }
-      } }, T.delete));
-  };
-  // days and months still ahead in this month or year: shown faint, not as empty bars to press
-  const ahead = k => (per === 'month' && unit === 'day' && k > now.getDate()) || (per === 'year' && unit === 'month' && k > M);
-  for (const k of keys) {
-    const n = buckets.get(k).length;
-    const b = h('button.j-bar' + (ahead(k) ? '.ahead' : ''), { type: 'button', disabled: ahead(k), 'aria-label': longLabel(k) + ': ' + T.jViewings(n), onclick: () => showBucket(k) },
-      h('i', { style: { height: (n ? Math.max(4, n / max * 100) : 0) + '%' } }), h('span', null, unit === 'day' && k % 5 !== 1 ? '' : label(k)));
-    b._k = k;
-    bars.append(b);
+  let asked = q.get('b') != null && buckets.has(+q.get('b')) ? +q.get('b') : null;
+  let sel = asked ?? [...buckets].reverse().find(([, b]) => b.length)?.[0];
+
+  function timeline() {
+    // on a phone twelve months share one row: three letters each ("márc." and "szept." would run together)
+    const narrow = matchMedia('(max-width: 760px)').matches;
+    const label = k => {
+      if (unit !== 'month') return String(k);
+      const s = new Date(2000, k, 1).toLocaleDateString(T.locale, { month: 'short' });
+      return narrow ? s.replace(/\.$/, '').slice(0, 3) : s;
+    };
+    const longLabel = k => unit === 'day' ? new Date(Y, M, k).toLocaleDateString(T.locale, { month: 'long', day: 'numeric' })
+      : unit === 'month' ? new Date(d0.getFullYear(), k, 1).toLocaleDateString(T.locale, { year: 'numeric', month: 'long' }) : String(k);
+    // days and months still ahead: shown faint, not as empty bars to press
+    const ahead = k => (per === 'month' && k > now.getDate()) || (per === 'year' && k > M);
+    const max = Math.max(1, ...[...buckets.values()].map(b => b.length));
+    const detail = h('div.j-tl-set', { 'aria-live': 'polite' });
+    const bars = h('div.j-bars' + (unit === 'day' ? '.days' : ''), { style: { gridTemplateColumns: `repeat(${keys.length}, minmax(0, 1fr))` } });
+    const show = k => {
+      sel = k;
+      for (const b of bars.children) b.setAttribute('aria-pressed', String(b._k === k));
+      const list = buckets.get(k), gs = jTitles(list);
+      put(detail, h('div.j-set-head', null, h('h3', null, longLabel(k)), h('p', null, [tally(gs), list.length > 0 && fmtRuntime(sum(list))].filter(Boolean).join(' · ') || T.jNone)),
+        list.length > 0 && titles(list));
+    };
+    for (const k of keys) {
+      const n = buckets.get(k).length;
+      const b = h('button.j-bar', { type: 'button', disabled: ahead(k), title: longLabel(k), 'aria-label': longLabel(k) + ': ' + T.jViewings(n), onclick: () => show(k) },
+        h('b', { 'aria-hidden': 'true' }, n && unit !== 'day' ? num(n) : ''), h('i', { style: { height: `calc((100% - var(--bar-labels)) * ${n ? Math.max(.03, n / max) : 0})` } }),
+        h('span', { 'aria-hidden': 'true' }, unit === 'day' && k % 5 !== 1 ? '' : label(k)));
+      b._k = k;
+      bars.append(b);
+    }
+    const track = h('div.scroll-x.j-track', null, bars);
+    show(sel);
+    // where the bars scroll sideways (days on a phone), start with the chosen one in view
+    requestAnimationFrame(() => {
+      const b = [...bars.children].find(x => x._k === sel);
+      if (b && track.scrollWidth > track.clientWidth) track.scrollLeft = Math.max(0, b.offsetLeft - bars.offsetLeft + b.offsetWidth / 2 - track.clientWidth / 2);
+      if (asked != null) { detail.scrollIntoView({ block: 'center' }); asked = null; }
+    });
+    return h('section.j-sec', { 'aria-labelledby': 'j-tl' }, h('h2', { id: 'j-tl' }, T.jTimeline), track, detail);
   }
-  const track = h('div.scroll-x', null, bars);
-  main.append(h('section.j-sec.j-big', { 'aria-labelledby': 'j-tl' }, h('h2', { id: 'j-tl' }, T.jTimeline), h('div.j-tl', null, track, detail)));
-  showBucket(sel);
-  // on a narrow screen the bars scroll sideways: start with the chosen one in view, not with the first day
-  requestAnimationFrame(() => {
-    const b = [...bars.children].find(x => x._k === sel);
-    if (b && track.scrollWidth > track.clientWidth) track.scrollLeft = Math.max(0, b.offsetLeft - bars.offsetLeft + b.offsetWidth / 2 - track.clientWidth / 2);
-  });
-  if (asked != null) requestAnimationFrame(() => detail.scrollIntoView({ block: 'start', behavior: 'smooth' }));
 
-  // genres, decades, when
-  const barList = (rows, total) => h('ul.j-list', null, rows.map(([k, n]) => h('li', null, h('span', null, k),
-    h('span.j-meter', { 'aria-hidden': 'true' }, h('i', { style: { width: Math.round(n / rows[0][1] * 100) + '%' } })), h('span.muted', null, num(n)))));
-  const decades = count(evs.filter(e => e.year), e => Math.floor(e.year / 10) * 10).map(([k, n]) => [`${k}–${String(k + 9).slice(2)}`, n]);
-  const days = [0, 0, 0, 0, 0, 0, 0], hours = Array(24).fill(0);
-  for (const e of evs) { const d = new Date(e.at * 1000); days[(d.getDay() + 6) % 7]++; hours[d.getHours()]++; }
-  const dMax = Math.max(1, ...days);
-  const peak = hours.reduce((bi, n, i) => n > hours[bi] ? i : bi, 0);
-  const late = hours.slice(0, 5).reduce((a, n) => a + n, 0);
-  const dayName = i => new Date(2024, 0, 1 + i).toLocaleDateString(T.locale, { weekday: 'short' }); // 2024-01-01 was a Monday
-  const busiest = days.indexOf(Math.max(...days));
-  const whenBox = h('div.j-when-l', null,
-      h('ul.j-week', null, days.map((n, i) => h('li', { 'aria-label': new Date(2024, 0, 1 + i).toLocaleDateString(T.locale, { weekday: 'long' }) + ': ' + T.jViewings(n) },
-        h('i', { 'aria-hidden': 'true', style: { opacity: n ? 0.25 + 0.75 * n / dMax : 0.08 } }),
-        h('b', { 'aria-hidden': 'true' }, num(n)), h('span', { 'aria-hidden': 'true' }, dayName(i))))),
-      h('ul.j-facts', null,
-        h('li', null, T.jPeak(peak, (peak + 1) % 24)),
-        h('li', null, T.jBusiest(new Date(2024, 0, 1 + busiest).toLocaleDateString(T.locale, { weekday: 'long' }))),
-        late > 0 && h('li', null, T.jLate(late))));
+  function overview() {
+    if (!evs.length) return empty();
+    // the change against the period before, shown only when that period has viewings to compare with
+    const pe = prev?.events?.length ? prev.events : null;
+    const delta = (d, fmt = num) => pe && h('span.j-delta' + (d > 0 ? '.up' : ''), null,
+      h('span', { 'aria-hidden': 'true' }, d > 0 ? '▲ ' : d < 0 ? '▼ ' : ''), (d > 0 ? '+' : d < 0 ? '−' : '±') + fmt(Math.abs(d)));
+    // under an hour of difference shows in minutes, so a small change does not read as "±0 hours"
+    const timeDelta = d => Math.abs(d) < 3600 ? Math.round(d / 60) * 60 : Math.round(d / 3600) * 3600;
+    const prevOf = kind => (pe || []).filter(e => e.kind === kind).length;
+    const fig = (x, label, value, sub, d) => inner('.j-fig', x, null, h('span.j-fig-l', null, label), h('b', null, value), h('span.j-fig-s', null, d, sub && h('span', null, sub)));
+    const fave = (id, title) => {
+      const best = facet(id).rows()[0];
+      if (!best || (id === 'stars' && +best.key < 4) || best.key === 'none') return null;
+      const gs = jTitles(best.evs);
+      return h('div.j-fave', null, h('div.j-fave-txt', null, h('span.j-fig-l', null, title),
+          inner('.j-fave-name' + (best.star ? '.star' : ''), { s: 'stats', f: id, k: best.key }, best.say ? { 'aria-label': best.say } : null, best.label), h('span.muted', null, best.value),
+          inner('.j-all', { s: 'stats', f: id }, null, T.jSeeAll[id])),
+        h('div.j-strip', null, gs.slice(0, 12).map(poster)));
+    };
+    const faves = [fave('directors', T.jFavDirector), fave('cast', T.jFavActor), fave('stars', T.jFavRated)].filter(Boolean);
+    return [
+      h('div.j-figs', null,
+        fig({ s: 'log', v: 'movie' }, T.jFilms, num(films.length), '', delta(films.length - prevOf('movie'))),
+        fig({ s: 'log', v: 'episode' }, T.jEpisodes, num(eps.length), shows ? T.jShows(shows) : '', delta(eps.length - prevOf('episode'))),
+        fig({ s: 'stats', f: 'time' }, T.jTime, secs < 3600 ? T.jMinutes(Math.round(secs / 60)) : T.jHours(num(Math.round(secs / 3600))), secs >= 86400 ? T.jDays(num(secs / 86400, 1)) : '',
+          delta(timeDelta(secs - (pe ? sum(pe) : 0)), n => n < 3600 ? T.jMinutes(num(Math.round(n / 60))) : T.jHours(num(Math.round(n / 3600))))),
+        topGenre && fig({ s: 'stats', f: 'genres', k: topGenre.key }, T.jTopGenre, topGenre.label, T.jShare(Math.round(topGenre.n / genreBase.length * 100)))),
+      pe ? h('p.j-vs', null, T.jVs[per]) : prevFrom && prev === null ? h('p.j-vs', null, T.jVsFail) : null,
+      per === 'year' && goalBlock(films.length),
+      timeline(),
+      faves.length > 0 && h('section.j-sec', { 'aria-labelledby': 'j-fv' }, h('h2', { id: 'j-fv' }, T.jFaves), faves)];
+  }
+  const empty = () => [emptyNote(T.jEmpty, T.jEmptyHint, h('a.btn', { href: '#/home' }, T.home))];
 
-  // who and where: directors (a series' creators), cast and countries, from TMDB; a series counts once a day
-  const directors = count(genreBase, e => e.directors || []);
-  const cast = count(genreBase, e => e.cast || []);
-  const countries = count(genreBase, e => e.countries || []);
-  const regions = (() => { try { return new Intl.DisplayNames([T.locale], { type: 'region' }); } catch { return null; } })();
-  const country = c => { let n = c; try { n = regions?.of(c) || c; } catch { /* an old code */ } return jFlag(c) + ' ' + n; };
-  const rewatched = count(films, filmKey).filter(([, n]) => n > 1).map(([k, n]) => [films.find(e => filmKey(e) === k).title, n]);
-  const rated = films.filter(e => e.rating > 0);
-  const avg = rated.length ? rated.reduce((a, e) => a + e.rating, 0) / rated.length : 0;
-  // one grid for every breakdown, so short lists sit side by side instead of leaving holes
-  const breakdowns = h('div.j-grid', null,
-    genres.length > 0 && h('section.j-sec', null, h('h2', null, T.genres), barList(genres.slice(0, 6))),
-    decades.length > 0 && h('section.j-sec', null, h('h2', null, T.jDecades), barList(decades.slice(0, 6))),
-    directors.length > 0 && h('section.j-sec', null, h('h2', null, T.jDirectors), barList(directors.slice(0, 6))),
-    cast.length > 0 && h('section.j-sec', null, h('h2', null, T.jCast), barList(cast.slice(0, 6))),
-    countries.length > 0 && h('section.j-sec', null, h('h2', null, T.jCountries), barList(countries.slice(0, 6).map(([c, n]) => [country(c), n]))),
-    (rewatched.length > 0 || rated.length > 0) && h('div.j-stack', null,
-    rewatched.length > 0 && h('section.j-sec', null, h('h2', null, T.jRewatched), barList(rewatched.slice(0, 6))),
-    rated.length > 0 && h('section.j-sec', null, h('h2', null, T.jRated),
-      h('p', null, h('b.j-avg', null, '★ ' + num(avg, 1)), ' ', h('span.muted', null, T.jRatedOf(rated.length, films.length))),
-      h('ul.j-list.j-toprated', null, [...rated].sort((a, b) => b.rating - a.rating || b.at - a.at).slice(0, 5).map(e =>
-        h('li', null, h('span', null, e.title), h('span.j-starline', { 'aria-label': T.jStars(e.rating) }, '★'.repeat(e.rating)), h('span.muted', null, e.year || '')))))));
+  // ------------------------------------------------ viewings: a diary, newest day first
+  function log() {
+    const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const kinds = [['', T.all, evs.length], ['movie', T.jFilms, films.length], ['episode', T.jEpisodes, eps.length], ['left', T.jAbandoned, abandoned?.length || 0]].filter(([k, , n]) => !k || n);
+    if (!kinds.some(([k]) => k === at.v)) at.v = '';
+    const body = h('div');
+    const input = h('input', { type: 'search', value: at.t, placeholder: T.jFind, 'aria-label': T.jFind });
+    const find = searchField(input, 'j-find');
+    const chips = h('div.chips', { role: 'group', 'aria-label': T.jParts.log }, kinds.map(([k, name, n]) => h('button.chip' + (k === at.v ? '.on' : ''), { type: 'button', 'aria-pressed': String(k === at.v), onclick: ev => {
+      at.v = k; save(); draw();
+      for (const c of chips.children) { const on = c === ev.currentTarget; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); }
+    } }, name, h('span.n', null, num(n)))));
+    // three or more episodes of a series in one day fold into one line
+    const dayRows = list => {
+      const bySeries = new Map();
+      for (const e of list) if (e.kind === 'episode') { const k = jTitleKey(e); bySeries.set(k, [...(bySeries.get(k) || []), e]); }
+      const done = new Set();
+      return [...list].reverse().map(e => {
+        const set = e.kind === 'episode' && bySeries.get(jTitleKey(e));
+        if (!set || set.length < 3) return row(e, false);
+        if (done.has(set)) return null;
+        done.add(set);
+        const code = x => x.season != null && x.episode != null ? T.ep(x.season, x.episode) : '';
+        const range = [...new Set([code(set[0]), code(set[set.length - 1])].filter(Boolean))].join(' – ');
+        const inside = h('ul.j-rows', { hidden: true });
+        const btn = h('button.j-row-main', { type: 'button', 'aria-expanded': 'false', onclick: () => {
+          if (!inside.childElementCount) inside.append(...[...set].reverse().map(x => row(x, false)));
+          inside.hidden = !inside.hidden; btn.setAttribute('aria-expanded', String(!inside.hidden));
+        } }, jArt(e), h('span.j-row-txt', null, h('b', null, e.series_title || e.title), h('span', null, [T.jrEpCount(set.length), range].filter(Boolean).join(' · '))), icon('chevDown'));
+        return h('li.j-row.fold', null, btn, inside);
+      }).filter(Boolean);
+    };
+    const draw = () => {
+      find.hidden = at.v === 'left' || !evs.length;
+      state.loaded = null;
+      if (at.v === 'left') return put(body, jAbandoned(abandoned));
+      if (!evs.length) return put(body, empty());
+      const words = plain(at.t).split(/\s+/).filter(Boolean);
+      const list = evs.filter(e => (!at.v || e.kind === at.v) && (!words.length || (s => words.every(w => s.includes(w)))(plain([e.title, e.series_title, e.year, ...(e.directors || []), ...(e.cast || []), ...(e.genres || [])].join(' ')))));
+      if (!list.length) return put(body, h('p.empty', null, T.jNoMatch));
+      const days = new Map();
+      for (const e of list) { const k = day(e).toDateString(); if (!days.has(k)) days.set(k, []); days.get(k).push(e); }
+      let month = '';
+      const c = chunk(h('div.j-diary'), [...days.values()].reverse(), l => {
+        const d = day(l[0]), m = d.toLocaleDateString(T.locale, { year: 'numeric', month: 'long' }), head = m !== month && h('h2', null, m);
+        month = m;
+        return h('section.j-day', null, head, h('h3', null, h('b', null, d.getDate()), h('span', null, d.toLocaleDateString(T.locale, { weekday: 'long' }))), h('ul.j-rows', null, dayRows(l)));
+      }, 30, T.jShowDays);
+      if (backDays > 30) { c.next(backDays); backDays = 0; } // coming back: as many days as were open
+      state.loaded = c.shown;
+      put(body, c.nodes);
+    };
+    input.addEventListener('input', debounce(() => { if (at.s !== 'log' || !input.isConnected) return; at.t = input.value.trim(); save(); draw(); }, 200));
+    draw();
+    return [h('div.toolbar.j-tools', null, chips, find), body];
+  }
 
-  // a week of hours: when the viewings start, hour by hour
-  const grid = [...Array(7)].map(() => Array(24).fill(0));
-  for (const e of evs) { const d = new Date(e.at * 1000); grid[(d.getDay() + 6) % 7][d.getHours()]++; }
-  const gMax = Math.max(1, ...grid.flat());
-  main.append(breakdowns, h('section.j-sec.j-big.j-when', { 'aria-labelledby': 'j-hm' }, h('h2', { id: 'j-hm' }, T.jWhen),
-    whenBox,
-    h('div.scroll-x.j-when-r', { 'aria-label': T.jHeatmap }, h('table.j-heat', null,
-      h('thead', null, h('tr', null, h('th'), [...Array(24).keys()].map(hr => h('th', { scope: 'col' }, hr % 3 ? '' : String(hr))))),
-      h('tbody', null, grid.map((row, d) => h('tr', null, h('th', { scope: 'row' }, dayName(d)),
-        row.map((n, hr) => h('td', { title: `${dayName(d)} ${hr}:00 · ${T.jViewings(n)}`, 'aria-label': `${dayName(d)} ${hr}:00: ${T.jViewings(n)}` },
-          h('i', { style: { opacity: n ? 0.2 + 0.8 * n / gMax : 0 } }))))))),
-      h('p.j-heat-key', { 'aria-hidden': 'true' }, h('span', null, '0'), [0.2, 0.5, 0.75, 1].map(o => h('i', { style: { opacity: o } })), h('span', null, num(gMax))))));
+  // ------------------------------------------------ statistics: a list on the left, the chosen row's titles beside it (under it on a phone)
+  const thin = matchMedia('(max-width: 860px)');
+  let dock = null;
+  const redock = () => dock?.();
+  thin.addEventListener?.('change', redock);
+  onCleanup(() => thin.removeEventListener?.('change', redock));
+  function stats() {
+    if (!evs.length) return empty();
+    const some = FACETS.filter(f => f.rows().length);
+    if (!some.length) return empty();
+    if (!some.some(f => f.id === at.f)) { at.f = some[0].id; at.k = ''; }
+    const list = h('div.j-list-col'), side = h('div.j-side'), detail = h('section.j-detail', { 'aria-live': 'polite' });
+    let openLi = null, buttons = [];
+    const setRow = (x, li) => {
+      openLi = li;
+      for (const b of buttons) b.setAttribute(b._cell ? 'aria-pressed' : 'aria-expanded', String(b._key === x?.key));
+      if (!x) { detail.remove(); return; }
+      put(detail, h('div.j-set-head', null, h('h3' + (x.star ? '.star' : ''), x.say ? { 'aria-label': x.say } : null, x.label),
+        h('p', null, [...new Set([x.sub, tally(jTitles(x.evs)), fmtRuntime(sum(x.evs))])].filter(Boolean).join(' · '))), titles(x.evs));
+      dock();
+    };
+    dock = () => { if (!detail.childElementCount) return; if (thin.matches && openLi) openLi.append(detail); else side.append(detail); };
+    const press = (x, li, btn) => {
+      const was = btn.getBoundingClientRect().top;
+      const shut = thin.matches && btn.getAttribute('aria-expanded') === 'true';
+      at.k = shut ? '' : x.key; save();
+      setRow(shut ? null : x, li);
+      window.scrollBy(0, btn.getBoundingClientRect().top - was); // a list closing above must not move the pressed row
+    };
+    const draw = () => {
+      const f = facet(at.f), rows = f.rows(), top = Math.max(1, ...rows.map(x => x.n));
+      buttons = [];
+      const li = x => {
+        const el = h('li'), b = h('button.j-line' + (x.star ? '.star' : ''), { type: 'button', onclick: () => press(x, el, b) },
+          h('span.j-line-l', x.say ? { 'aria-label': x.say } : null, x.label), h('span.j-line-v', null, x.value), x.sub && h('span.j-line-s', null, x.sub),
+          f.id !== 'records' && f.id !== 'when' && h('i', { 'aria-hidden': 'true', style: { width: x.n / top * 100 + '%' } }));
+        b._key = x.key; buttons.push(b); el.append(b); el._x = x;
+        return el;
+      };
+      const c = chunk(h('ul.j-lines'), rows, li, 15);
+      const deep = rows.findIndex(x => x.key === at.k);
+      if (deep >= 15) c.next(deep + 1);
+      const extra = f.id === 'when' ? weekGrid(buttons, press) : null;
+      const n = f.id === 'stars' && rated.length ? T.jAverage(num(rated.reduce((a, e) => a + (e.rating || 0), 0) / rated.length, 1)) : '';
+      put(list, h('h2', null, T.jFacets[f.id]), n && h('p.muted', null, n), c.nodes, extra?.el);
+      const lis = [...c.nodes[0].children], hit = lis.find(el => el._x.key === at.k);
+      if (!hit && extra?.find(at.k)) setRow(extra.find(at.k), null); else setRow((hit || lis[0])._x, hit || lis[0]);
+    };
+    const nav = h('nav.j-facets', { 'aria-label': T.jParts.stats }, ['who', 'what', 'how'].map(g => {
+      const mine = some.filter(f => f.group === g);
+      return mine.length > 0 && h('div', null, h('p', null, T.jFacetGroups[g]), mine.map(f => h('button', { type: 'button', 'aria-current': f.id === at.f ? 'true' : null, onclick: ev => {
+        at.f = f.id; at.k = ''; save(); draw();
+        for (const b of nav.querySelectorAll('button')) if (b === ev.currentTarget) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+      } }, T.jFacets[f.id])));
+    }));
+    draw();
+    // the chips scroll sideways on a phone: the chosen one starts in view
+    requestAnimationFrame(() => { const b = nav.querySelector('[aria-current]'); if (b && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = b.offsetLeft - nav.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2; });
+    return [h('div.j-stats', null, nav, list, side)];
+  }
+  // the week in three-hour bands; a cell, a day or a band opens its viewings
+  function weekGrid(buttons, press) {
+    const cells = new Map();
+    const put1 = (k, e) => { if (!cells.has(k)) cells.set(k, []); cells.get(k).push(e); };
+    for (const e of evs) { const d = wd(e), b = Math.floor(day(e).getHours() / 3); put1(`d${d}`, e); put1(`h${b}`, e); put1(`d${d}h${b}`, e); }
+    const band = b => `${b * 3}–${b * 3 + 3}`;
+    const name = k => { const m = /^(?:d(\d))?(?:h(\d))?$/.exec(k); return [m[1] && weekday(+m[1]), m[2] && T.jBand(band(+m[2]))].filter(Boolean).join(', '); };
+    const find = k => cells.has(k) ? viewRow(k, name(k), cells.get(k)) : null;
+    const max = Math.max(1, ...[...cells].filter(([k]) => k.length === 4).map(([, l]) => l.length));
+    const btn = (k, cls, ...kids) => {
+      const n = cells.get(k)?.length || 0;
+      const b = h('button' + cls, { type: 'button', disabled: !n, 'aria-pressed': 'false', 'aria-label': name(k) + ': ' + T.jViewings(n), onclick: () => press(find(k), null, b) }, ...kids);
+      b._key = k; b._cell = true; buttons.push(b);
+      return b;
+    };
+    return { find, el: h('div.j-week', { role: 'group', 'aria-label': T.jHeatmap }, h('span'), [...Array(7).keys()].map(d => btn(`d${d}`, '.j-axis', weekday(d, 'short'))),
+      [...Array(8).keys()].map(b => [btn(`h${b}`, '.j-axis', band(b)), [...Array(7).keys()].map(d => {
+        const n = cells.get(`d${d}h${b}`)?.length || 0;
+        return btn(`d${d}h${b}`, '.j-cell', h('i', { style: { opacity: n ? 0.2 + 0.8 * n / max : 0 } }), h('span', null, n || ''));
+      })])) };
+  }
 
-  // records: the longest run of days, the biggest day and week, binge weekends
-  main.append(jRecords(evs));
+  // ------------------------------------------------ goals and challenges
+  const goalsPart = () => [per === 'year' && goalBlock(films.length),
+    per === 'year' || per === 'month' ? jGoals(goals || [], evs, per, canEdit) : h('p.muted.j-note', null, T.jGoalsNow),
+    jChallenges(challenges || [], canEdit)];
 
-  main.append(h('div.j-pair', null, (per === 'year' || per === 'month') && jGoals(goals || [], evs, per, canEdit, headActs), ...extras()));
-  main.append(jAbandoned(abandoned || []));
+  const draws = { overview, log, stats, goals: goalsPart };
+  function paint() {
+    dock = null; state.loaded = null;
+    for (const [s, a] of partLinks) if (s === at.s) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    put(view, draws[at.s]());
+  }
+  paint();
+
+  // the year as a story sits with the page's own actions; last year's only in January 1–15, like the monthly card in the first week
+  const canRecap = evs.length > 0 && (per === 'year' || (per === 'last' && M === 0 && now.getDate() <= 15));
+  if (canRecap) headActs.prepend(h('button.btn', { type: 'button', onclick: () => openRecap() }, icon('play'), T.jRecap));
+  if (canRecap && q.get('recap') === '1') setTimeout(() => openRecap()); // the yearly recap notification opens it
 
   // the year as a story: one big statement per page; click (or →, ←) to step, Esc to leave
   function openRecap() {
     const year = String(from.getFullYear());
+    const count = (list, keyOf) => { const m = new Map(); for (const e of list) for (const k of [].concat(keyOf(e))) if (k != null && k !== '') m.set(k, (m.get(k) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
+    const genres = count(genreBase, e => e.genres), topGenre = genres[0], directors = count(genreBase, e => e.directors || []);
+    const decades = count(evs.filter(e => e.year), e => Math.floor(e.year / 10) * 10).map(([k, n]) => [`${k}–${String(k + 9).slice(2)}`, n]);
     const big = (t, cls = '') => h('p.jr-big' + cls, null, t);
     const kick = t => h('p.jr-kick', null, t);
     const bucketList = [...buckets];
@@ -2304,7 +2548,7 @@ async function viewJournal(q) {
     const top = [...tops.values()].sort((a, b) => b.n - a.n || b.last - a.last).slice(0, 5);
     const perDay = count(evs, e => new Date(e.at * 1000).toDateString());
     const marathon = perDay.length && perDay.reduce((b, x) => x[1] > b[1] || (x[1] === b[1] && new Date(x[0]) < new Date(b[0])) ? x : b);
-    const owl = late * 100 >= evs.length * 15;
+    const owl = late.length * 100 >= evs.length * 15;
     const hoursText = secs < 3600 ? T.jMinutes(Math.round(secs / 60)) : T.jHours(Math.round(secs / 3600));
     const pages = [
       () => [h('p.jr-year', null, year), big(T.jrIntro), h('p.jr-small', null, matchMedia('(pointer: coarse)').matches ? T.jrTapTouch : T.jrTap)],
@@ -2328,7 +2572,7 @@ async function viewJournal(q) {
       marathon && marathon[1] >= 2 && (() => [kick(T.jrMarathon),
         h('p.jr-huge', null, new Date(marathon[0]).toLocaleDateString(T.locale, { month: 'long', day: 'numeric' })), big(T.jrOneDay(marathon[1]))]),
       () => [kick(owl ? T.jrOwl : T.jWhen), h('p.jr-huge', null, T.jrAround(peak)),
-        big(T.jrFavDay(new Date(2024, 0, 1 + busiest).toLocaleDateString(T.locale, { weekday: 'long' }))), late > 0 && h('p.jr-small', null, T.jLate(late))],
+        big(T.jrFavDay(new Date(2024, 0, 1 + busiest).toLocaleDateString(T.locale, { weekday: 'long' }))), late.length > 0 && h('p.jr-small', null, T.jLate(late.length))],
       decades.length && (() => [kick(T.jrDecade), h('p.jr-huge', null, decades[0][0]), big(T.jViewings(decades[0][1]))]),
       directors.length && (() => [kick(T.jrDirector), h('p.jr-huge', null, directors[0][0]), big(T.jViewings(directors[0][1]))]),
       rated.some(e => e.rating >= 4) && (() => [kick(T.jrBest), h('ol.jr-top', null, [...rated].sort((a, b) => b.rating - a.rating || b.at - a.at).slice(0, 5).map((e, i) =>
@@ -2379,8 +2623,24 @@ async function viewJournal(q) {
   }
 }
 
-// ---------------------------------------------------------------- Napló 2: stars, viewings by hand, goals, records, challenges
+// ---------------------------------------------------------------- the Napló's pieces: titles, stars, viewings by hand, goals, records, challenges
 const jCanEdit = () => { const p = state.me.profile; return !!p && !p.is_kids && !state.me.profile_locked; };
+
+// one title for grouping: a film, or a whole series
+const jTitleKey = e => e.kind === 'episode' ? 's' + (e.image_id || e.tmdb_id || e.series_title || e.title) : e.tmdb_id ? 't' + e.tmdb_id : e.title + '|' + (e.year || '');
+
+// viewings gathered by title, the latest first; e is the one that stands for it
+function jTitles(list) {
+  const m = new Map();
+  for (const e of list) {
+    const k = jTitleKey(e);
+    const g = m.get(k) || { key: k, kind: e.kind, name: e.kind === 'episode' ? e.series_title || e.title : e.title, evs: [], secs: 0, last: 0, e };
+    g.evs.push(e); g.secs += e.runtime_sec || 0;
+    if (e.at >= g.last) { g.last = e.at; if (e.image_id || !g.e.image_id) g.e = e; }
+    m.set(k, g);
+  }
+  return [...m.values()].sort((a, b) => b.last - a.last);
+}
 
 // a viewing's poster: the library's artwork, the TMDB poster of one added by hand, or the title
 function jArt(e) {
@@ -2447,8 +2707,8 @@ function jAddViewing() {
 }
 
 // more goals: films, hours, episodes or films of a genre, by month or year, with the pace they need
-function jGoals(goals, evs, per, canEdit, headActs) {
-  const box = h('section.j-sec.j-big', { 'aria-labelledby': 'j-gl' });
+function jGoals(goals, evs, per, canEdit) {
+  const box = h('section.j-sec', { 'aria-labelledby': 'j-gl' });
   const list = h('div.j-goals');
   const now = new Date();
   const span = p => p === 'month' ? [new Date(now.getFullYear(), now.getMonth(), 1), new Date(now.getFullYear(), now.getMonth() + 1, 1)]
@@ -2476,9 +2736,7 @@ function jGoals(goals, evs, per, canEdit, headActs) {
   });
   const add = canEdit && h('button.btn.small', { type: 'button', onclick: () => jGoalForm(evs) }, icon('plus'), T.jGoalAdd);
   if (!rows.length && !add) return h('span');
-  // with no goal yet the lone button would take a whole section: it joins the page's own actions
-  if (!rows.length && headActs) { add.classList.remove('small'); headActs.append(add); return h('span'); }
-  list.append(...rows);
+  list.append(...(rows.length ? rows : [h('p.muted', null, T.jGoalsEmpty)]));
   box.append(h('div.j-sec-head', null, h('h2', { id: 'j-gl' }, T.jGoals), add), list);
   return box;
 }
@@ -2508,50 +2766,39 @@ function jGoalForm(evs) {
   } }, T.save)]);
 }
 
-// records of the period, in the viewer's own days
+// records of the period in the viewer's own days, each with the viewings behind it
 function jRecords(evs) {
-  const dayKey = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-  const perDay = new Map();
-  for (const e of evs) { const k = dayKey(new Date(e.at * 1000)); perDay.set(k, (perDay.get(k) || 0) + 1); }
+  const dayOf = e => { const d = new Date(e.at * 1000); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+  const gather = keyOf => { const m = new Map(); for (const e of evs) { const k = keyOf(e); if (k == null) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(e); } return m; };
+  const most = m => [...m].reduce((b, x) => x[1].length > b[1].length ? x : b);
+  const days = gather(e => dayOf(e).getTime());
   // the longest run of days with at least one viewing
-  let best = 0, bestEnd = null, run = 0, prev = null;
-  const days = [...new Set(evs.map(e => { const d = new Date(e.at * 1000); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }))].sort((a, b) => a - b);
-  for (const t of days) {
-    const d = new Date(t);
-    run = prev && Math.round((d - prev) / 86400000) === 1 ? run + 1 : 1;
-    if (run > best) { best = run; bestEnd = d; }
-    prev = d;
+  let best = [], run = [];
+  for (const t of [...days.keys()].sort((a, b) => a - b)) {
+    run = run.length && Math.round((t - run[run.length - 1]) / 86400000) === 1 ? [...run, t] : [t];
+    if (run.length > best.length) best = run;
   }
-  // the biggest day
-  let top = null;
-  for (const e of evs) { const d = new Date(e.at * 1000), n = perDay.get(dayKey(d)); if (!top || n > top.n) top = { d, n }; }
-  // the biggest week (Monday to Sunday)
-  const weeks = new Map();
-  for (const e of evs) { const d = new Date(e.at * 1000); const m = new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 6) % 7); const k = m.getTime(); weeks.set(k, (weeks.get(k) || 0) + 1); }
-  const [wk, wn] = [...weeks].reduce((b, x) => x[1] > b[1] ? x : b, [0, 0]);
+  const [topDay, topEvs] = most(days);
+  const [week, weekEvs] = most(gather(e => { const d = dayOf(e); return d.setDate(d.getDate() - (d.getDay() + 6) % 7); })); // Monday to Sunday
   // binge weekends: 4 or more episodes of one series over a Saturday and Sunday
-  const binges = new Map();
-  for (const e of evs) {
-    if (e.kind !== 'episode') continue;
-    const d = new Date(e.at * 1000), wd = d.getDay();
-    if (wd !== 0 && wd !== 6) continue;
-    const sat = new Date(d.getFullYear(), d.getMonth(), d.getDate() - (wd === 0 ? 1 : 0)).getTime(), k = sat + '|' + (e.series_title || e.title);
-    binges.set(k, (binges.get(k) || 0) + 1);
-  }
-  const bingeList = [...binges].filter(([, n]) => n >= 4).sort((a, b) => b[1] - a[1]);
-  const fmt = d => d.toLocaleDateString(T.locale, { year: 'numeric', month: 'short', day: 'numeric' });
-  const stat = (label, value, sub) => h('div.j-stat', null, h('dt', null, label), h('dd', null, h('b', null, value), sub && h('span.muted.small', null, sub)));
-  const startOf = bestEnd && new Date(bestEnd.getFullYear(), bestEnd.getMonth(), bestEnd.getDate() - best + 1);
-  return h('section.j-sec.j-big', { 'aria-labelledby': 'j-rec' }, h('h2', { id: 'j-rec' }, T.jRecords), h('dl.j-stats.j-rec', null,
-    stat(T.jStreak, T.jDaysN(best), best > 1 ? `${fmt(startOf)} – ${fmt(bestEnd)}` : fmt(bestEnd)),
-    top && stat(T.jBigDay, T.jViewings(top.n), fmt(top.d)),
-    wn > 0 && stat(T.jBigWeek, T.jViewings(wn), T.jWeekOf(fmt(new Date(wk)))),
-    stat(T.jBinges, num(bingeList.length), bingeList.length ? T.jBingeTop(bingeList[0][0].split('|').slice(1).join('|'), bingeList[0][1]) : T.jBingeNone)));
+  const binges = [...gather(e => {
+    const d = dayOf(e), wd = d.getDay();
+    if (e.kind !== 'episode' || (wd !== 0 && wd !== 6)) return null;
+    return d.setDate(d.getDate() - (wd === 0 ? 1 : 0)) + '|' + jTitleKey(e);
+  })].filter(([, l]) => l.length >= 4).sort((a, b) => b[1].length - a[1].length);
+  const fmt = t => new Date(t).toLocaleDateString(T.locale, { year: 'numeric', month: 'short', day: 'numeric' });
+  const rec = (key, label, value, sub, list) => ({ key, label, value, sub, n: list.length, evs: list });
+  return [
+    rec('streak', T.jStreak, T.jDaysN(best.length), best.length > 1 ? `${fmt(best[0])} – ${fmt(best[best.length - 1])}` : fmt(best[0]), best.flatMap(t => days.get(t))),
+    rec('day', T.jBigDay, T.jViewings(topEvs.length), fmt(topDay), topEvs),
+    rec('week', T.jBigWeek, T.jViewings(weekEvs.length), T.jWeekOf(fmt(week)), weekEvs),
+    ...binges.map(([k, l]) => rec('b' + k, T.jBinge(l[0].series_title || l[0].title), T.jrEpCount(l.length), T.jWeekendOf(fmt(+k.split('|')[0])), l)),
+  ];
 }
 
 // challenges: lists of titles to tick off, built from a director, an actor, a film series or by hand
 function jChallenges(list, canEdit) {
-  const box = h('section.j-sec.j-big', { 'aria-labelledby': 'j-ch' }, h('div.j-sec-head', null, h('h2', { id: 'j-ch' }, T.jChallenges),
+  const box = h('section.j-sec', { 'aria-labelledby': 'j-ch' }, h('div.j-sec-head', null, h('h2', { id: 'j-ch' }, T.jChallenges),
     canEdit && h('button.btn.small', { type: 'button', onclick: () => jChallengeForm() }, icon('plus'), T.jChNew)));
   if (!list.length) { box.append(h('p.muted', null, T.jChEmpty)); return canEdit ? box : h('span'); }
   for (const c of list) {
@@ -2643,7 +2890,7 @@ function jChallengeAddTitles(c) {
 function jAbandoned(items) {
   if (!items.length) return h('span');
   return h('section.j-sec', { 'aria-labelledby': 'j-ab' }, h('div.j-sec-head.j-ab-head', null, h('h2', { id: 'j-ab' }, T.jAbandoned), h('p.muted.small', null, T.jAbandonedHint)),
-    h('div.j-posters', null, items.map(it => {
+    h('div.j-set', null, items.map(it => {
       const wrap = h('div.j-ab', null, card(it, 'poster'), h('button.btn.ghost.small', { type: 'button', onclick: async () => {
         try { await api('POST', `/api/journal/abandoned/${it.id}/hide`); wrap.remove(); } catch { /* shown */ }
       } }, T.jAbandonedHide));
