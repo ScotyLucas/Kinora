@@ -45,6 +45,10 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
   évtized és rekord megnyitja a mögötte lévő címeket, a nézések szűrhetők és kereshetők. / The apps get the same Journal in
   four parts: every figure, director, actor, genre, country, decade and record opens the titles behind it, and viewings can
   be filtered and searched.
+- **Web, összefoglaló:** az éves összefoglaló új, plakátokra épülő lapokat kapott, és minden hónapnak is van
+  összefoglalója: a Napló idővonaláról, a kezdőlap havi kártyájáról és a havi értesítésből is megnyílik. / The year in
+  review has new pages built on posters, and every month has a review too, opened from the Journal's timeline, the home
+  page's monthly card and the monthly notification.
 - **Adatbázis:** két új oszlop a profiloknál. Régebbi Kinora a frissített adatbázist csak
   `KINORA_ALLOW_NEWER_DB=1` mellett nyitja meg. / Two new profile columns; an older Kinora opens the upgraded database
   only with `KINORA_ALLOW_NEWER_DB=1`.

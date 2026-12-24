@@ -514,7 +514,7 @@ func (n *Notifier) recapMessage(from time.Time, yearly bool, count int, lang str
 		Body:  T("Nézd meg, mit és mennyit néztél {0}: {1} nézés a naplódban.", T(recapMonthsIn[from.Month()-1]), count),
 		Sub:   T("{0} nézés {1}", count, T(recapMonthsIn[from.Month()-1])),
 		Text:  T("A Naplóban várnak a számok: mit, mennyit és mikor néztél."),
-		Href:  fmt.Sprintf("#/journal?p=%s&b=%d", per, int(from.Month())-1)}
+		Href:  fmt.Sprintf("#/journal?p=%s&b=%d&recap=month", per, int(from.Month())-1)}
 }
 
 // --- sending ----------------------------------------------------------------------

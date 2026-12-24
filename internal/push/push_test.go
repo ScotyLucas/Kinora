@@ -382,7 +382,7 @@ func TestRecapIsToldOncePerProfile(t *testing.T) {
 	}
 	var m push.Message
 	open(t, k, sent[0].Payload, &m)
-	if m.Type != "recap" || !strings.Contains(m.Body, "októberben") || m.Href != "#/journal?p=year&b=9" {
+	if m.Type != "recap" || !strings.Contains(m.Body, "októberben") || m.Href != "#/journal?p=year&b=9&recap=month" {
 		t.Fatalf("%+v", m)
 	}
 

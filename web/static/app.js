@@ -1242,7 +1242,7 @@ function monthRecapCard() {
       h('div.mr-body', null,
         h('p.mr-kick', null, T.mrTitle(month.charAt(0).toUpperCase() + month.slice(1))),
         h('p.mr-line', null, h('em', null, T.jrFilms(films)), ' ' + T.jrEps(eps), top ? ' ' + T.mrMostly(top[0].toLowerCase()) : '')),
-      h('a.btn.primary', { href: `#/journal?p=${per}&b=${from.getMonth()}`, onclick: hide }, T.mrOpen),
+      h('a.btn.primary', { href: `#/journal?p=${per}&b=${from.getMonth()}&recap=month`, onclick: hide }, T.mrOpen),
       h('button.mr-x', { type: 'button', 'aria-label': T.close, title: T.close, onclick: hide }, '✕'));
     box.hidden = false;
   }).catch(() => { /* no Napló today: the home page goes on without it */ });
@@ -2318,6 +2318,7 @@ async function viewJournal(q) {
       for (const b of bars.children) b.setAttribute('aria-pressed', String(b._k === k));
       const list = buckets.get(k), gs = jTitles(list);
       put(detail, h('div.j-set-head', null, h('h3', null, longLabel(k)), h('p', null, [tally(gs), list.length > 0 && fmtRuntime(sum(list))].filter(Boolean).join(' · ') || T.jNone)),
+        unit === 'month' && list.length > 0 && h('button.btn.j-story', { type: 'button', onclick: () => story(k) }, icon('play'), T.jRecapMonth),
         list.length > 0 && titles(list));
     };
     for (const k of keys) {
@@ -2525,102 +2526,177 @@ async function viewJournal(q) {
   }
   paint();
 
-  // the year as a story sits with the page's own actions; last year's only in January 1–15, like the monthly card in the first week
-  const canRecap = evs.length > 0 && (per === 'year' || (per === 'last' && M === 0 && now.getDate() <= 15));
-  if (canRecap) headActs.prepend(h('button.btn', { type: 'button', onclick: () => openRecap() }, icon('play'), T.jRecap));
-  if (canRecap && q.get('recap') === '1') setTimeout(() => openRecap()); // the yearly recap notification opens it
+  // the period as a story sits with the page's own actions; last year's only in January 1–15, and any month's from its own bar
+  const story = k => k == null ? jOpenRecap(evs, { from, month: per === 'month', now: per !== 'last', goal: per === 'year' && state.me.profile?.journal_goal || 0 })
+    : jOpenRecap(buckets.get(k), { from: new Date(from.getFullYear(), k, 1), month: true });
+  const canRecap = evs.length > 0 && (per === 'month' || per === 'year' || (per === 'last' && M === 0 && now.getDate() <= 15));
+  if (canRecap) headActs.prepend(h('button.btn', { type: 'button', onclick: () => story() }, icon('play'), per === 'month' ? T.jRecapMonth : T.jRecap));
+  // the recap notifications and the home page's card open the story itself: the year's, or that of the month in ?b=
+  if (canRecap && q.get('recap') === '1') setTimeout(() => story());
+  if (unit === 'month' && q.get('recap') === 'month' && buckets.get(+q.get('b'))?.length) setTimeout(() => story(+q.get('b')));
+}
 
-  // the year as a story: one big statement per page; click (or →, ←) to step, Esc to leave
-  function openRecap() {
-    const year = String(from.getFullYear());
-    const count = (list, keyOf) => { const m = new Map(); for (const e of list) for (const k of [].concat(keyOf(e))) if (k != null && k !== '') m.set(k, (m.get(k) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
-    const genres = count(genreBase, e => e.genres), topGenre = genres[0], directors = count(genreBase, e => e.directors || []);
-    const decades = count(evs.filter(e => e.year), e => Math.floor(e.year / 10) * 10).map(([k, n]) => [`${k}–${String(k + 9).slice(2)}`, n]);
-    const big = (t, cls = '') => h('p.jr-big' + cls, null, t);
-    const kick = t => h('p.jr-kick', null, t);
-    const bucketList = [...buckets];
-    const [bk, bEvs] = bucketList.reduce((best, b) => b[1].length > best[1].length ? b : best, bucketList[0]);
-    const tops = new Map();
-    for (const e of evs) {
-      const k = e.series_title || e.title, t = tops.get(k) || { title: k, n: 0, last: 0, e, series: e.kind === 'episode' };
-      t.n++; t.last = Math.max(t.last, e.at); if (!t.e.image_id && e.image_id) t.e = e; tops.set(k, t);
+// A year or a month (evs, starting at from) as a story, told with its posters: one statement per page; click (or →, ←)
+// to step, Esc to leave. now: it is still running; goal: the year's film goal.
+function jOpenRecap(evs, { from, month = false, now = false, goal = 0 }) {
+  const day = e => new Date(e.at * 1000), sum = list => list.reduce((a, e) => a + (e.runtime_sec || 0), 0);
+  const year = String(from.getFullYear());
+  const long = (d, form = { month: 'long', day: 'numeric' }) => d.toLocaleDateString(T.locale, form);
+  const cssVar = (el, name, v) => { el.style.setProperty(name, v); return el; };
+  const span = month ? long(from, { year: 'numeric', month: 'long' }) : year;
+  const big = (...t) => h('p.jr-big', null, t);
+  const kick = t => h('p.jr-kick', null, t);
+  const huge = t => h('p.jr-huge', null, t);
+  const small = t => h('p.jr-small', null, t);
+  // a number that counts up when its page opens
+  const figure = (n, label) => { const b = h('b', null, num(n)); b._n = n; return h('div', null, b, h('span', null, label)); };
+
+  const titles = jTitles(evs), pictured = titles.filter(g => g.e.image_id || g.e.poster);
+  const facesOf = (list, n) => { const gs = jTitles(list); return [...gs.filter(g => g.e.image_id || g.e.poster), ...gs.filter(g => !g.e.image_id && !g.e.poster)].slice(0, n); };
+  const poster = (g, cap, sub) => h('figure', null, jArt(g.e), cap && h('figcaption', null, h('b', null, cap), sub && h('span', null, sub)));
+  const posters = (gs, cls = '', cap = () => []) => cssVar(h('div.jr-posters' + cls, null, gs.map(g => poster(g, ...cap(g)))), '--n', gs.length);
+  // the words on one side, the posters on the other (under each other on a phone)
+  const split = (words, art) => [h('div.jr-split', null, h('div.jr-words', null, words), art)];
+  const bars = (rows, on) => { // rows: [label, value, text]
+    const mx = Math.max(1, ...rows.map(r => r[1]));
+    return h('ol.jr-rows', null, rows.map(([label, v, text]) => h('li' + (label === on ? '.on' : ''), null, h('span', null, label), h('b', null, text), h('i', { 'aria-hidden': 'true', style: { width: Math.max(1, v / mx * 100) + '%' } }))));
+  };
+  // the wall behind the first and the last page, when there are enough pictures for one
+  const wall = () => {
+    if (pictured.length < 8) return null;
+    const some = pictured.slice(0, 40);
+    return h('div.jr-wall', { 'aria-hidden': 'true' }, h('div', null, Array.from({ length: 40 }, (_, i) => jArt(some[(i + Math.floor(i / some.length) * 3) % some.length].e))));
+  };
+
+  const films = evs.filter(e => e.kind === 'movie'), eps = evs.filter(e => e.kind === 'episode'), secs = sum(evs);
+  // one row per value with the viewings behind it: most titles first, then most time
+  const rank = (list, keyOf) => {
+    const m = new Map();
+    for (const e of list) for (const k of new Set([].concat(keyOf(e) ?? []))) if (k !== '') m.set(k, [...(m.get(k) || []), e]);
+    return [...m].map(([key, l]) => ({ key, label: String(key), evs: l, n: jTitles(l).length })).sort((a, b) => b.n - a.n || sum(b.evs) - sum(a.evs));
+  };
+  // a series counts once per viewing day in the genres, so a binge does not drown out the films
+  const genreBase = [...films, ...new Map(eps.map(e => [jTitleKey(e) + '|' + day(e).toDateString(), e])).values()];
+  const genres = rank(genreBase, e => e.genres).sort((a, b) => b.evs.length - a.evs.length), topGenre = genres[0], share = x => Math.round(x.evs.length / genreBase.length * 100);
+  const hourly = Array(24).fill(0), daily = Array(7).fill(0), monthly = Array(12).fill(0);
+  for (const e of evs) { const d = day(e); hourly[d.getHours()]++; daily[(d.getDay() + 6) % 7]++; monthly[d.getMonth()]++; }
+  const most = a => a.indexOf(Math.max(...a)), peak = most(hourly), busiest = most(daily), bk = most(monthly);
+  const late = evs.filter(e => day(e).getHours() < 5);
+  const top = [...titles].sort((a, b) => b.evs.length - a.evs.length || b.last - a.last).slice(0, 5);
+  const seen = g => g.kind === 'episode' ? T.jrEpCount(g.evs.length) : T.jrTimes(g.evs.length);
+  const days = new Map(); // 'month-day' → its viewings
+  for (const e of evs) { const d = day(e), k = d.getMonth() + '-' + d.getDate(); days.set(k, [...(days.get(k) || []), e]); }
+  const marathon = [...days.values()].reduce((a, b) => b.length > a.length || (b.length === a.length && b[0].at < a[0].at) ? b : a);
+  const inOrder = [...evs].sort((a, b) => a.at - b.at), first = inOrder[0], latest = inOrder[inOrder.length - 1];
+  const owl = late.length * 100 >= evs.length * 15;
+  const [time, timeUnit] = secs < 3600 ? [Math.round(secs / 60), T.jrMinuteWord] : [Math.round(secs / 3600), T.jrHourWord];
+  const decades = rank(evs, e => e.year ? Math.floor(e.year / 10) * 10 : []).map(x => ({ ...x, label: `${x.key}–${String(x.key + 9).slice(2)}`, n: x.evs.length }));
+  const topDecade = decades.length && decades.reduce((a, b) => b.n > a.n ? b : a);
+  const oldest = titles.filter(g => g.kind === 'movie' && g.e.year).sort((a, b) => a.e.year - b.e.year)[0];
+  const people = [['directors', T.jrDirector], ['cast', T.jrActor]].map(([id, label]) => [rank(evs, e => e[id])[0], label]).filter(([p]) => p?.n >= 2);
+  const best = jTitles(films.filter(e => e.rating >= 4)).sort((a, b) => b.e.rating - a.e.rating || b.last - a.last).slice(0, 5);
+
+  const calendar = () => h('div.jr-cal', { 'aria-hidden': 'true' }, Array.from({ length: 12 }, (_, m) => h('div' + (m === bk ? '.on' : ''), null,
+    h('span', null, long(new Date(from.getFullYear(), m, 1), { month: 'short' })),
+    Array.from({ length: new Date(from.getFullYear(), m + 1, 0).getDate() }, (_, d) => { const n = days.get(m + '-' + (d + 1))?.length || 0; return h('i' + (n ? n > 2 ? '.many' : '.some' : '')); }))));
+  // a month is small enough for a wall calendar: the day's poster on its square
+  const monthCalendar = () => h('div.jr-month', { 'aria-hidden': 'true' },
+    Array.from({ length: 7 }, (_, i) => h('span', null, long(new Date(2024, 0, 1 + i), { weekday: 'narrow' }))),
+    Array.from({ length: (from.getDay() + 6) % 7 }, () => h('div.off')),
+    Array.from({ length: new Date(from.getFullYear(), from.getMonth() + 1, 0).getDate() }, (_, d) => {
+      const l = days.get(from.getMonth() + '-' + (d + 1));
+      return h('div' + (l === marathon ? '.on' : l ? '.some' : ''), null, l && jArt(facesOf(l, 1)[0].e), h('b', null, d + 1));
+    }));
+  const clock = () => { const mx = Math.max(1, ...hourly); return h('div.jr-clock', { 'aria-hidden': 'true' }, hourly.map((n, i) => h('div' + (i === peak ? '.on' : ''), null,
+    h('i', { style: { height: (n ? Math.max(4, n / mx * 100) : 1) + '%' } }), h('span', null, i % 6 ? '' : i)))); };
+  const summary = () => h('dl.jr-sum', null, [
+    [T.jrTotal, [films.length && T.jNFilms(films.length), eps.length && T.jrEpCount(eps.length)].filter(Boolean).join(' · ')],
+    time > 0 && [T.jrTime, num(time) + ' ' + timeUnit(time)],
+    topGenre && [T.jTopGenre, topGenre.label],
+    top[0].evs.length > 1 && [T.jrTitles, top[0].name],
+    people[0] && [people[0][1], people[0][0].label],
+  ].filter(Boolean).map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v))));
+
+  const pages = [
+    () => [wall(), month ? h('p.jr-year.month', null, long(from, { month: 'long' })) : h('p.jr-year', null, year), big(month ? T.jrIntroMonth : T.jrIntro), small(matchMedia('(pointer: coarse)').matches ? T.jrTapTouch : T.jrTap)],
+    () => [kick(T.jrTotal),
+      h('div.jr-figures', null, films.length > 0 && figure(films.length, T.jrFilmWord(films.length)), eps.length > 0 && figure(eps.length, T.jrEpWord(eps.length)), time > 0 && figure(time, timeUnit(time))),
+      secs >= 86400 && small(T.jDays(num(secs / 86400, 1))), goal > 0 && small(T.jGoal + ': ' + T.jGoalOf(num(films.length), num(goal))),
+      pictured.length >= 4 && posters(pictured.slice(0, 8).reverse(), '.strip')],
+    !month && titles.length > 1 && jTitleKey(first) !== jTitleKey(latest) && (() => [kick(T.jrBookends), h('div.jr-ends', null, [[first, T.jrFirst], [latest, now ? T.jrLatest : T.jrLast]].map(([e, label]) =>
+      h('div', null, jArt(e), h('div', null, h('p.jr-small', null, label), h('p.jr-name', null, e.series_title || e.title), h('p.jr-small', null, long(day(e)))))))]),
+    topGenre && (() => split([kick(T.jTopGenre), huge(topGenre.label), big(T.jShare(share(topGenre))),
+      genres.length > 1 && bars(genres.slice(0, 4).map(x => [x.label, x.evs.length, share(x) + '%']), topGenre.label)], posters(facesOf(topGenre.evs, 3), '.fan'))),
+    month ? () => split([kick(T.jrDays), big(T.jrDaysOn(days.size))], monthCalendar())
+      : () => [kick(T.jrMonth), huge(long(new Date(from.getFullYear(), bk, 1), { month: 'long' })), big(T.jViewings(monthly[bk])), calendar(), small(T.jrDaysOn(days.size))],
+    marathon.length >= 2 && (() => split([kick(T.jrMarathon), huge(long(day(marathon[0]))), big(T.jrOneDay(marathon.length)), sum(marathon) >= 3600 && small(fmtRuntime(sum(marathon)))],
+      posters(facesOf(marathon, 3), '.fan'))),
+    top[0].evs.length > 1 && (() => [kick(T.jrTitles), h('div.jr-first', null, jArt(top[0].e), h('div', null, h('p.jr-huge', null, top[0].name), big(seen(top[0])))),
+      top.length > 1 && posters(top.slice(1), '.rest', g => [g.name, seen(g)])]),
+    people.length > 0 && (() => people.map(([p, label]) => h('div.jr-person', null, h('div', null, kick(label), h('p.jr-name', null, p.label), small(T.jrTitlesN(p.n))), posters(facesOf(p.evs, 3))))),
+    () => [kick(owl ? T.jrOwl : T.jWhen), huge(T.jrAround(peak)), big(T.jrFavDay(long(new Date(2024, 0, 1 + busiest), { weekday: 'long' }))), clock(), late.length > 0 && small(T.jLate(late.length))],
+    !month && topDecade && (() => split([kick(T.jrDecade), huge(topDecade.label),
+      decades.length > 1 ? bars([...decades].sort((a, b) => b.n - a.n).slice(0, 5).sort((a, b) => a.key - b.key).map(x => [x.label, x.n, num(x.n)]), topDecade.label) : big(T.jViewings(topDecade.n)),
+      oldest && small(T.jrOldest(oldest.name, oldest.e.year))], posters(facesOf(topDecade.evs, 3), '.fan'))),
+    best.length > 0 && (() => [kick(T.jrBest), posters(best, '.rest', g => [g.name, '★'.repeat(g.e.rating)])]),
+    () => [wall(), big(month ? T.jrEndMonth : T.jrEnd), summary(), h('p.jr-actions', null, h('button.btn.primary', { onclick: () => show(0) }, T.jrAgain), h('button.btn', { onclick: () => close() }, T.close))],
+  ].filter(Boolean);
+
+  let at = 0, ticking = 0;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const countUp = () => {
+    const all = [...page.querySelectorAll('.jr-figures b')], t0 = performance.now();
+    if (still || !all.length) return;
+    page.setAttribute('aria-busy', 'true');
+    const step = t => {
+      const x = Math.min(1, Math.max(0, (t - t0) / 700));
+      for (const b of all) b.textContent = num(Math.round(b._n * (1 - (1 - x) ** 3)));
+      if (x < 1) ticking = requestAnimationFrame(step); else page.removeAttribute('aria-busy');
+    };
+    step(t0);
+  };
+  const progress = h('div.jr-progress', { 'aria-hidden': 'true' }, pages.map(() => h('i')));
+  const page = h('div.jr-page', { 'aria-live': 'polite' });
+  const box = h('div.jr', { role: 'dialog', 'aria-modal': 'true', 'aria-label': (month ? T.jRecapMonth : T.jRecap) + ' ' + span },
+    progress, h('div.jr-head', null, h('span', null, 'Kinora · ' + span), h('button.jr-x', { 'aria-label': T.close, onclick: () => close() }, '✕')),
+    page, h('div.jr-nav', null, h('button.jr-prev', { 'aria-label': T.jrPrev, onclick: () => show(at - 1) }), h('button.jr-next', { 'aria-label': T.jrNext, onclick: () => show(at + 1) })));
+  const show = i => {
+    if (i < 0 || i >= pages.length) return;
+    at = i;
+    cancelAnimationFrame(ticking); page.removeAttribute('aria-busy');
+    put(page, pages[i]());
+    [...page.children].forEach((el, j) => cssVar(el, '--i', j)); // they come in one after the other
+    page.scrollTop = 0;
+    countUp();
+    [...progress.children].forEach((b, j) => b.classList.toggle('on', j <= i));
+    box.classList.toggle('last', i === pages.length - 1);
+  };
+  // keys while the story is open: Tab stays inside it, Space steps on unless it presses a button of the page itself
+  const key = e => {
+    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+    if (e.key === 'Tab') {
+      const f = [...box.querySelectorAll('button, a[href]')].filter(el => el.offsetParent !== null);
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && (i === -1 || i === f.length - 1)) { e.preventDefault(); f[0].focus(); }
+      return;
     }
-    const top = [...tops.values()].sort((a, b) => b.n - a.n || b.last - a.last).slice(0, 5);
-    const perDay = count(evs, e => new Date(e.at * 1000).toDateString());
-    const marathon = perDay.length && perDay.reduce((b, x) => x[1] > b[1] || (x[1] === b[1] && new Date(x[0]) < new Date(b[0])) ? x : b);
-    const owl = late.length * 100 >= evs.length * 15;
-    const hoursText = secs < 3600 ? T.jMinutes(Math.round(secs / 60)) : T.jHours(Math.round(secs / 3600));
-    const pages = [
-      () => [h('p.jr-year', null, year), big(T.jrIntro), h('p.jr-small', null, matchMedia('(pointer: coarse)').matches ? T.jrTapTouch : T.jrTap)],
-      () => [kick(T.jrTotal), h('p.jr-big', null, h('em', null, T.jrFilms(films.length)), ' ' + T.jrEps(eps.length)),
-        h('p.jr-small', null, T.jrScreen(hoursText)), secs >= 86400 && h('p.jr-small', null, T.jDays(num(secs / 86400, 1))),
-        per === 'year' && state.me.profile?.journal_goal > 0 && h('p.jr-small', null, T.jGoalOf(num(films.length), num(state.me.profile.journal_goal)))],
-      topGenre && (() => [kick(T.jTopGenre), h('p.jr-huge', null, topGenre[0]), big(T.jShare(Math.round(topGenre[1] / genreBase.length * 100))),
-        genres.length > 1 && h('ol.jr-rest', { start: 2 }, genres.slice(1, 4).map(([g]) => h('li', null, g)))]),
-      bEvs.length && (() => {
-        const mx = Math.max(1, ...bucketList.map(([, b]) => b.length));
-        return [kick(T.jrMonth), h('p.jr-huge', null, new Date(from.getFullYear(), bk, 1).toLocaleDateString(T.locale, { month: 'long' })),
-          big(T.jViewings(bEvs.length)),
-          h('div.jr-bars', { 'aria-hidden': 'true' }, bucketList.map(([k, b]) => h('div', null,
-            h('i' + (k === bk ? '.on' : ''), { style: { height: (b.length ? Math.max(4, b.length / mx * 100) : 2) + '%' } }),
-            h('span', null, new Date(2024, k, 1).toLocaleDateString(T.locale, { month: 'narrow' })))))];
-      }),
-      top.length && (() => [kick(T.jrTitles), h('ol.jr-top', null, top.map((t, i) => h('li' + (i ? '' : '.first'), null,
-        h('span.jr-n', null, i + 1),
-        t.e.image_id ? artImg({ id: t.e.image_id, kind: t.series ? 'series' : 'movie', title: t.title, updated_at: t.e.updated_at }, 'poster', '') : h('div.art.noart', null, h('div.ph', null, t.title)),
-        h('div', null, h('b', null, t.title), h('span.muted', null, t.series ? T.jrEpCount(t.n) : T.jrTimes(t.n))))))]),
-      marathon && marathon[1] >= 2 && (() => [kick(T.jrMarathon),
-        h('p.jr-huge', null, new Date(marathon[0]).toLocaleDateString(T.locale, { month: 'long', day: 'numeric' })), big(T.jrOneDay(marathon[1]))]),
-      () => [kick(owl ? T.jrOwl : T.jWhen), h('p.jr-huge', null, T.jrAround(peak)),
-        big(T.jrFavDay(new Date(2024, 0, 1 + busiest).toLocaleDateString(T.locale, { weekday: 'long' }))), late.length > 0 && h('p.jr-small', null, T.jLate(late.length))],
-      decades.length && (() => [kick(T.jrDecade), h('p.jr-huge', null, decades[0][0]), big(T.jViewings(decades[0][1]))]),
-      directors.length && (() => [kick(T.jrDirector), h('p.jr-huge', null, directors[0][0]), big(T.jViewings(directors[0][1]))]),
-      rated.some(e => e.rating >= 4) && (() => [kick(T.jrBest), h('ol.jr-top', null, [...rated].sort((a, b) => b.rating - a.rating || b.at - a.at).slice(0, 5).map((e, i) =>
-        h('li' + (i ? '' : '.first'), null, h('span.jr-n', null, i + 1), jArt(e), h('div', null, h('b', null, e.title), h('span.muted', null, '★'.repeat(e.rating))))))]),
-      () => [big(T.jrEnd), h('p.jr-actions', null, h('button.btn.primary', { onclick: () => show(0) }, '↺ ' + T.jrAgain), h('button.btn', { onclick: () => close() }, T.close))],
-    ].filter(Boolean);
-
-    let at = 0;
-    const bars = h('div.jr-progress', { 'aria-hidden': 'true' }, pages.map(() => h('i')));
-    const page = h('div.jr-page', { 'aria-live': 'polite' });
-    const box = h('div.jr', { role: 'dialog', 'aria-modal': 'true', 'aria-label': T.jRecap + ' ' + year },
-      bars, h('div.jr-head', null, h('span', null, 'Kinora · ' + year), h('button.jr-x', { 'aria-label': T.close, onclick: () => close() }, '✕')),
-      page, h('div.jr-nav', null, h('button.jr-prev', { 'aria-label': T.jrPrev, onclick: () => show(at - 1) }), h('button.jr-next', { 'aria-label': T.jrNext, onclick: () => show(at + 1) })));
-    const show = i => {
-      if (i < 0 || i >= pages.length) return;
-      at = i;
-      page.replaceChildren(...pages[i]().filter(Boolean));
-      page.classList.remove('in'); void page.offsetWidth; page.classList.add('in');
-      [...bars.children].forEach((b, j) => b.classList.toggle('on', j <= i));
-      box.classList.toggle('last', i === pages.length - 1);
-    };
-    // keys while the story is open: Tab stays inside it, Space steps on unless it presses a button of the page itself
-    const key = e => {
-      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
-      if (e.key === 'Tab') {
-        const f = [...box.querySelectorAll('button, a[href]')].filter(el => el.offsetParent !== null);
-        if (!f.length) return;
-        const i = f.indexOf(document.activeElement);
-        if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
-        else if (!e.shiftKey && (i === -1 || i === f.length - 1)) { e.preventDefault(); f[0].focus(); }
-        return;
-      }
-      const own = e.target instanceof Element && e.target.closest('.jr-page a, .jr-page button');
-      if (e.key === 'ArrowRight' || (e.key === ' ' && !own)) { e.preventDefault(); show(at + 1); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); show(at - 1); }
-    };
-    const opener = document.activeElement;
-    let closed = false;
-    const close = () => {
-      if (closed) return; closed = true; box.remove(); document.documentElement.style.overflow = ""; document.removeEventListener('keydown', key);
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-    onCleanup(close);
-    document.addEventListener('keydown', key);
-    document.body.append(box); document.documentElement.style.overflow = "hidden";
-    show(0);
-    box.querySelector('.jr-x').focus();
-  }
+    const own = e.target instanceof Element && e.target.closest('.jr-page a, .jr-page button');
+    if (e.key === 'ArrowRight' || (e.key === ' ' && !own)) { e.preventDefault(); show(at + 1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); show(at - 1); }
+  };
+  const opener = document.activeElement;
+  let closed = false;
+  const close = () => {
+    if (closed) return; closed = true; cancelAnimationFrame(ticking); box.remove(); document.documentElement.style.overflow = ""; document.removeEventListener('keydown', key);
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+  };
+  onCleanup(close);
+  document.addEventListener('keydown', key);
+  document.body.append(box); document.documentElement.style.overflow = "hidden";
+  show(0);
+  box.querySelector('.jr-x').focus();
 }
 
 // ---------------------------------------------------------------- the Napló's pieces: titles, stars, viewings by hand, goals, records, challenges
