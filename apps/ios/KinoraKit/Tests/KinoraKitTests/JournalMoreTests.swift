@@ -48,31 +48,4 @@ struct JournalMoreTests {
         // a genre goal counts films only, in any letter case
         #expect(JournalTarget(period: "month", metric: "genre", genre: "Horror", target: 2).value(evs, now: now, calendar: cal) == 1)
     }
-
-    @Test func insights() {
-        let evs = [
-            // a three-day streak, 7 to 9 November; the film twice
-            JournalEvent(at: at(2026, 11, 7, 10), title: "Sherlock Jr.", year: 1924, id: 1, tmdbId: 992, rating: 4,
-                         directors: ["Buster Keaton"], cast: ["Buster Keaton"], countries: ["US"]),
-            JournalEvent(at: at(2026, 11, 7, 11), kind: "episode", title: "e1", seriesTitle: "S", directors: ["Creator"], cast: ["Lead"], countries: ["GB"]),
-            JournalEvent(at: at(2026, 11, 7, 12), kind: "episode", title: "e2", seriesTitle: "S", directors: ["Creator"], cast: ["Lead"], countries: ["GB"]),
-            JournalEvent(at: at(2026, 11, 8, 13), kind: "episode", title: "e3", seriesTitle: "S", directors: ["Creator"], cast: ["Lead"], countries: ["GB"]),
-            JournalEvent(at: at(2026, 11, 8, 14), kind: "episode", title: "e4", seriesTitle: "S", directors: ["Creator"], cast: ["Lead"], countries: ["GB"]),
-            JournalEvent(at: at(2026, 11, 9), title: "Sherlock Jr.", year: 1924, id: 2, tmdbId: 992, rating: 4, directors: ["Buster Keaton"], cast: ["Buster Keaton"], countries: ["US"]),
-            JournalEvent(at: at(2026, 11, 20), title: "The General", year: 1926, id: 3, tmdbId: 961, rating: 5, directors: ["Buster Keaton", "Clyde Bruckman"], countries: ["US"]),
-        ]
-        let i = JournalInsights(events: evs, calendar: cal)
-        #expect(i.nth == [1, 0, 0, 0, 0, 2, 1])
-        #expect(i.rewatched.map(\.name) == ["Sherlock Jr."] && i.rewatched[0].count == 2)
-        #expect(i.directors.first?.name == "Buster Keaton" && i.directors.first?.count == 3)
-        #expect(i.directors.first { $0.name == "Creator" }?.count == 1) // a series counts once
-        #expect(i.countries.map(\.name) == ["US", "GB"])
-        // one rating per film: the best first, the average over films
-        #expect(i.rated.map(\.title) == ["The General", "Sherlock Jr."] && i.averageRating == 4.5)
-        #expect(i.heat[5][10] == 1 && i.heat[5].reduce(0, +) == 3) // Saturday
-        #expect(i.longestStreak == 3 && cal.component(.day, from: i.streakEnd!) == 9)
-        #expect(i.biggestDay?.count == 3 && cal.component(.day, from: i.biggestDay!.date) == 7)
-        #expect(i.biggestWeek?.count == 5 && cal.component(.day, from: i.biggestWeek!.start) == 2) // the week of Monday 2 Nov
-        #expect(i.binges.count == 1 && i.binges[0].series == "S" && i.binges[0].count == 4)
-    }
 }

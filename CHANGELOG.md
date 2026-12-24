@@ -41,6 +41,10 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
   színész, műfaj, ország, évtized és rekord megnyitja a mögötte lévő címeket, a nézések között keresni is lehet. / The
   Journal is rebuilt in four parts (Overview, Viewings, Statistics, Goals). Every figure, director, actor, genre, country,
   decade and record opens the titles behind it, and viewings can be searched.
+- **iPhone, iPad, Mac, Napló:** az appokban is az új, négyfüles felépítés: minden szám, rendező, színész, műfaj, ország,
+  évtized és rekord megnyitja a mögötte lévő címeket, a nézések szűrhetők és kereshetők. / The apps get the same Journal in
+  four parts: every figure, director, actor, genre, country, decade and record opens the titles behind it, and viewings can
+  be filtered and searched.
 - **Adatbázis:** két új oszlop a profiloknál. Régebbi Kinora a frissített adatbázist csak
   `KINORA_ALLOW_NEWER_DB=1` mellett nyitja meg. / Two new profile columns; an older Kinora opens the upgraded database
   only with `KINORA_ALLOW_NEWER_DB=1`.
