@@ -76,3 +76,54 @@ func TestDownloadByStreamToken(t *testing.T) {
 		t.Fatalf("original by token: %d", resp.StatusCode)
 	}
 }
+
+// TestDownloadWait: the file of a job still in the queue can be waited for (?wait=N) by a downloader that can't
+// poll: it is redirected while the file is not ready, told to come back after the last hop, and gets the file at the end.
+func TestDownloadWait(t *testing.T) {
+	c, st, srv := newTestServerFull(t)
+	defer func(d time.Duration) { downloadHold = d }(downloadHold)
+	downloadHold = 200 * time.Millisecond
+	selectFirstProfile(t, c)
+	var big int64
+	st.DB.QueryRow(`SELECT id FROM items WHERE title='Big Test Movie'`).Scan(&big)
+	var job struct{ Key string }
+	if code := c.do("POST", "/api/items/"+itoa(big)+"/download", map[string]string{"quality": "360p"}, &job); code != http.StatusAccepted {
+		t.Fatalf("download job: %d", code)
+	}
+	file := "/api/downloads/" + job.Key + "/file"
+	noFollow := func(hc *http.Client) *http.Client {
+		return &http.Client{Jar: hc.Jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	mine := &client{t: t, base: c.base, hc: noFollow(c.hc)}
+	anon := &client{t: t, base: c.base, hc: noFollow(http.DefaultClient)}
+
+	// nothing drains the queue yet; clients that don't ask to wait get the answer they always got
+	if resp, _ := mine.raw("GET", file, nil); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("without wait: %d", resp.StatusCode)
+	}
+	if resp, _ := anon.raw("GET", file+"?wait=2", nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %d", resp.StatusCode)
+	}
+	resp, _ := mine.raw("GET", file+"?wait=2", nil)
+	next := resp.Header.Get("Location")
+	if resp.StatusCode != http.StatusTemporaryRedirect || !strings.HasPrefix(next, file+"?wait=1&st=") {
+		t.Fatalf("first hop: %d %q", resp.StatusCode, next)
+	}
+	// the redirect works without the session, and ends
+	if resp, _ := anon.raw("GET", next, nil); resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") == "" {
+		t.Fatalf("last hop: %d", resp.StatusCode)
+	}
+	// a token that came with the request is passed on, not renewed
+	tok := next[strings.Index(next, "&st="):]
+	if resp, _ := anon.raw("GET", file+"?wait=3"+tok, nil); !strings.HasSuffix(resp.Header.Get("Location"), "?wait=2"+tok) {
+		t.Fatalf("token renewed: %q", resp.Header.Get("Location"))
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	downloadHold = 60 * time.Second
+	go srv.Downloads.Run(ctx)
+	if resp, b := c.raw("GET", file+"?wait=5", nil); resp.StatusCode != 200 || len(b) < 1000 || resp.Header.Get("Content-Type") != "video/mp4" {
+		t.Fatalf("waited file: %d, %d bytes", resp.StatusCode, len(b))
+	}
+}

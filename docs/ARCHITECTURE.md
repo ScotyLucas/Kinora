@@ -80,7 +80,8 @@ client ─▶ POST /api/items/{id}/progress …          (user_data; Reap keeps 
 ```
 
 Offline download: `POST /api/items/{id}/download` → `media.Downloader` queue → faststart MP4 in
-`cache/downloads` (kept 7 days) → `GET /api/downloads/{key}/file`. Quality `original` returns the direct
+`cache/downloads` (kept 7 days) → `GET /api/downloads/{key}/file`. With `?wait=N` the request may come before the file is ready: it is held
+(45 s at a time, up to N redirects to itself) until it is, so iOS can fetch it while the app is suspended. Quality `original` returns the direct
 stream URL with `?dl=1`.
 
 ### Acquisition: request → acquire → import

@@ -15,6 +15,8 @@ struct SavedDownload: Codable, Identifiable, Equatable {
     /// The profiles that downloaded it; only they see it (offline too). nil: saved before profiles were
     /// recorded, shown to every profile except kids profiles.
     var profiles: [Int]?
+    /// The server it came from; nil: saved before servers were recorded.
+    var server: String?
     var id: Int { item.id }
 }
 
@@ -45,6 +47,7 @@ final class DownloadStore {
         var chapters: [Chapter]?
         /// The profile that started it.
         var profile: Int?
+        var server: String?
     }
 
     static let shared = DownloadStore()
@@ -67,16 +70,19 @@ final class DownloadStore {
         values.isExcludedFromBackup = true
         try? d.setResourceValues(values)
         dir = d
-        let config = URLSessionConfiguration.background(withIdentifier: "kinora.downloads")
+        let config = URLSessionConfiguration.background(withIdentifier: Self.sessionID)
         config.sessionSendsLaunchEvents = true
         config.isDiscretionary = false
         config.allowsCellularAccess = true
+        config.timeoutIntervalForRequest = 120 // the server is silent for up to 45 seconds while a file is prepared
+        config.httpMaximumConnectionsPerHost = 12 // waiting requests must not block the ready ones
         session = URLSession(configuration: config, delegate: bridge, delegateQueue: nil)
         bridge.dir = d
         bridge.store = self
         load()
         session.getAllTasks { tasks in
-            let running = Set(tasks.compactMap { $0.taskDescription.flatMap(Int.init) })
+            let running = Dictionary(tasks.compactMap { t in t.taskDescription.flatMap(Int.init).map { ($0, t.countOfBytesReceived > 0) } },
+                                     uniquingKeysWith: { $0 || $1 })
             Task { @MainActor in self.resume(running: running) }
         }
         // Network back, or the app in front again: interrupted downloads continue.
@@ -85,7 +91,10 @@ final class DownloadStore {
             MainActor.assumeIsolated { DownloadStore.shared.retryInterrupted() }
         }
         center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { DownloadStore.shared.retryInterrupted() }
+            MainActor.assumeIsolated {
+                DownloadStore.shared.retryInterrupted()
+                DownloadStore.shared.requestMissing()
+            }
         }
     }
 
@@ -124,7 +133,7 @@ final class DownloadStore {
     /// Playback info for a saved title, with subtitles pointing at the local files.
     func localInfo(for item: Item) -> PlaybackInfo? {
         guard let d = download(for: item.id), FileManager.default.fileExists(atPath: fileURL(d).path) else { return nil }
-        let subs = d.subtitles.map { t in
+        let subs = d.subtitles.filter(\.isOnDevice).map { t in
             var t = t
             t.url = dir.appendingPathComponent(t.url).absoluteString
             return t
@@ -145,6 +154,8 @@ final class DownloadStore {
     func attach(_ client: KinoraClient) {
         self.client = client
         if pending.values.contains(where: { phases[$0.item.id].isPreparing }) { poll() }
+        requestMissing()
+        fetchMissingSubtitles(client)
     }
 
     /// Why a new download can't start: the space limit is reached or the device is almost full.
@@ -175,6 +186,7 @@ final class DownloadStore {
         let job = try await client.createDownload(item.id, quality: quality)
         var p = Pending(item: item, key: job.key, quality: quality)
         p.profile = profileID
+        p.server = await client.server.id
         p.subtitles = (try? await client.subtitleStreams(item.id)) ?? []
         // Skip markers and chapters for offline use; a stream session the request opened is stopped.
         if let info = try? await client.playback(item.id, PlaybackRequest(start: 0)) {
@@ -184,12 +196,17 @@ final class DownloadStore {
         }
         pending[item.id] = p
         persist()
-        if job.isDone { transfer(p) } else { phases[item.id] = .preparing(job.progress ?? 0); poll() }
+        phases[item.id] = job.isDone ? .transferring(0) : .preparing(job.progress ?? 0)
+        await request(p)
+        if !job.isDone { poll() }
     }
 
     /// Queues every episode of a season that is not saved or on its way yet; returns how many started.
     @discardableResult
     func startAll(_ episodes: [Item], quality: String, client: KinoraClient) async throws -> Int {
+        // Leaving the app right after the tap must not stop the list halfway.
+        let background = UIApplication.shared.beginBackgroundTask(withName: "kinora.startAll")
+        defer { UIApplication.shared.endBackgroundTask(background) }
         var started = 0
         for ep in episodes where download(for: ep.id) == nil && phases[ep.id] == nil {
             do { try await start(ep, quality: quality, client: client); started += 1 }
@@ -203,10 +220,14 @@ final class DownloadStore {
         if AppSettings.deleteWatchedDownloads { delete(id) }
     }
 
-    func cancel(_ id: Int) {
+    private func cancelTasks(_ id: Int) {
         session.getAllTasks { tasks in
             tasks.filter { $0.taskDescription == String(id) }.forEach { $0.cancel() }
         }
+    }
+
+    func cancel(_ id: Int) {
+        cancelTasks(id)
         pending[id] = nil
         phases[id] = nil
         dropResumeData(id)
@@ -243,7 +264,10 @@ final class DownloadStore {
                             continue
                         }
                         if job.isDone { self.transfer(p) }
-                        else if job.isFailed { self.phases[p.item.id] = .failed(job.error ?? L("Sikertelen átkódolás.")) }
+                        else if job.isFailed {
+                            self.phases[p.item.id] = .failed(job.error ?? L("Sikertelen átkódolás."))
+                            self.cancelTasks(p.item.id)
+                        }
                         else { self.phases[p.item.id] = .preparing(job.progress ?? 0) }
                     }
                 }
@@ -253,46 +277,108 @@ final class DownloadStore {
         }
     }
 
+    /// The file is ready: fetched now, unless its waiting request is receiving it already.
     private func transfer(_ p: Pending) {
-        guard let client else { return }
-        phases[p.item.id] = .transferring(0)
+        let id = p.item.id
+        phases[id] = .transferring(0)
         Task {
-            guard let req = await client.downloadRequest(p.key) else {
-                phases[p.item.id] = .failed(L("A szerver nem érhető el."))
-                return
-            }
-            // Subtitles are small: fetch them now with the session token.
-            var subs: [SubtitleTrack] = []
-            for t in p.subtitles {
-                // Already saved on an earlier attempt (the track then points at the local file).
-                if FileManager.default.fileExists(atPath: dir.appendingPathComponent(t.url).path) {
-                    subs.append(t)
-                    continue
-                }
-                guard let data = try? await client.data(t.url) else { continue }
-                let name = "\(p.item.id).\(t.idx).vtt"
-                try? data.write(to: dir.appendingPathComponent(name))
-                var local = t
-                local.url = name
-                subs.append(local)
-            }
-            pending[p.item.id]?.subtitles = subs
-            persist()
-            var request = req
-            request.allowsCellularAccess = !AppSettings.downloadsWifiOnly
-            let task = session.downloadTask(with: request)
-            task.taskDescription = String(p.item.id)
-            task.resume()
+            // The waiting request is answered within a second, and a small file is here by now.
+            try? await Task.sleep(for: .seconds(3))
+            let tasks = await session.allTasks.filter { $0.taskDescription == String(id) }
+            if tasks.contains(where: { $0.countOfBytesReceived > 0 }) { return }
+            guard pending[id] != nil else { return }
+            tasks.forEach { $0.cancel() } // still waiting, maybe put off by the system
+            await request(p)
         }
     }
 
-    private func resume(running: Set<Int>) {
+    /// Hands the file to the system's downloader, ready or not. The server answers when it is, so the
+    /// download goes on without the app, which can't ask while it is suspended.
+    private func request(_ p: Pending) async {
+        let id = p.item.id
+        guard let client, var request = await client.downloadRequest(p.key) else {
+            if pending[id] != nil { phases[id] = .failed(L("A szerver nem érhető el.")) }
+            return
+        }
+        guard pending[id] != nil else { return }
+        request.allowsCellularAccess = !AppSettings.downloadsWifiOnly
+        enqueue(id, request)
+        Task { await fetchSubtitles(id) }
+    }
+
+    private func enqueue(_ id: Int, _ request: URLRequest, after delay: TimeInterval = 0) {
+        let task = session.downloadTask(with: request)
+        task.taskDescription = String(id)
+        if delay > 0 { task.earliestBeginDate = Date(timeIntervalSinceNow: delay) }
+        task.resume()
+    }
+
+    /// Requests the files that are being prepared and that nothing waits for (started by an older version
+    /// of the app, or dropped by the system when the app was force quit).
+    private func requestMissing() {
+        guard client != nil else { return }
+        Task {
+            let asked = Set(await session.allTasks.compactMap { $0.taskDescription.flatMap(Int.init) })
+            for p in pending.values where phases[p.item.id].isPreparing && !asked.contains(p.item.id) { await request(p) }
+        }
+    }
+
+    /// The file wasn't ready, or the wait for it broke off: asked for again later. The request is the one that
+    /// ended, because the app may run in the background here, without a signed-in client.
+    fileprivate func notReady(_ id: Int, _ request: URLRequest?, after delay: TimeInterval) {
+        guard pending[id] != nil, let request else { return }
+        if !phases[id].isPreparing { phases[id] = .preparing(0) }
+        enqueue(id, request, after: delay)
+        if client != nil { poll() }
+    }
+
+    /// Subtitles are small and come with the session token, next to the video. Those that didn't make it
+    /// before the app was suspended are fetched when it runs again, also when the video is saved by then.
+    private func fetchSubtitles(_ id: Int) async {
+        guard let client else { return }
+        for t in pending[id]?.subtitles ?? savedAny(id)?.subtitles ?? [] where !t.isOnDevice {
+            guard let data = try? await client.data(t.url) else { continue }
+            let name = "\(id).\(t.idx).vtt"
+            func place(_ tracks: inout [SubtitleTrack]) {
+                if let i = tracks.firstIndex(where: { $0.idx == t.idx }) { tracks[i].url = name }
+            }
+            if pending[id] != nil { place(&pending[id]!.subtitles) }
+            else if let i = saved.firstIndex(where: { $0.id == id }) { place(&saved[i].subtitles) }
+            else { return } // cancelled or deleted meanwhile
+            try? data.write(to: dir.appendingPathComponent(name))
+        }
+        persist()
+    }
+
+    private func fetchMissingSubtitles(_ client: KinoraClient) {
+        Task {
+            let server = await client.server.id
+            for d in saved where d.server == server && d.subtitles.contains(where: { !$0.isOnDevice }) { await fetchSubtitles(d.id) }
+        }
+    }
+
+    // MARK: - background launches
+
+    static let sessionID = "kinora.downloads"
+    private var backgroundDone: (() -> Void)?
+
+    func handleBackgroundEvents(_ done: @escaping () -> Void) { backgroundDone = done }
+
+    fileprivate func eventsDelivered() {
+        backgroundDone?()
+        backgroundDone = nil
+    }
+
+    private func resume(running: [Int: Bool]) {
         for (id, _) in pending where phases[id] == nil {
             // A transfer the system still runs, one broken off earlier, or a job to check again on the server.
-            if running.contains(id) { phases[id] = .transferring(0) }
+            // A running one without a byte yet is still waiting for the server.
+            if let receiving = running[id] { phases[id] = receiving ? .transferring(0) : .preparing(0) }
             else if hasResumeData(id) { phases[id] = .interrupted(0) }
             else { phases[id] = .preparing(0) }
         }
+        if client != nil { poll() }
+        requestMissing()
         retryInterrupted()
     }
 
@@ -353,7 +439,7 @@ final class DownloadStore {
         saved.removeAll { $0.id == id }
         saved.insert(SavedDownload(item: p.item, quality: p.quality, size: size, savedAt: .now,
                                    subtitles: p.subtitles, segments: p.segments, chapters: p.chapters,
-                                   profiles: p.profile == nil ? nil : owners), at: 0)
+                                   profiles: p.profile == nil ? nil : owners, server: p.server), at: 0)
         pending[id] = nil
         phases[id] = nil
         persist()
@@ -369,8 +455,10 @@ final class DownloadStore {
     /// The connection broke (or the system stopped the transfer). Kept with its resume data and
     /// tried again: at once (the system may have woken the app in the background just for this),
     /// then whenever the network comes back or the app returns to the front.
-    fileprivate func interrupted(_ id: Int, resumeData: Data?) {
+    fileprivate func interrupted(_ id: Int, resumeData: Data?, request: URLRequest?) {
         guard pending[id] != nil else { return }
+        // Nothing had arrived: the wait for the file broke off, not its transfer.
+        if resumeData == nil, phases[id] == nil || phases[id].isPreparing { return notReady(id, request, after: 15) }
         var fraction = 0.0
         switch phases[id] {
         case .transferring(let f)?, .interrupted(let f)?: fraction = f
@@ -443,7 +531,8 @@ private final class SessionBridge: NSObject, URLSessionDownloadDelegate, @unchec
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData _: Int64,
                     totalBytesWritten written: Int64, totalBytesExpectedToWrite total: Int64) {
-        guard let id = downloadTask.taskDescription.flatMap(Int.init), total > 0 else { return }
+        guard let id = downloadTask.taskDescription.flatMap(Int.init), total > 0,
+              let code = (downloadTask.response as? HTTPURLResponse)?.statusCode, code == 200 || code == 206 else { return }
         let f = Double(written) / Double(total)
         Task { @MainActor [weak store] in store?.progressed(id, f) }
     }
@@ -452,6 +541,12 @@ private final class SessionBridge: NSObject, URLSessionDownloadDelegate, @unchec
         guard let id = downloadTask.taskDescription.flatMap(Int.init), let dir else { return }
         let code = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 || code == 206 else {
+            let retryAfter = (downloadTask.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
+            if let delay = DownloadWait.retryDelay(status: code, retryAfter: retryAfter) {
+                let request = downloadTask.originalRequest
+                Task { @MainActor [weak store] in store?.notReady(id, request, after: delay) }
+                return
+            }
             Task { @MainActor [weak store] in store?.failed(id, L("A szerver hibát adott ({0}).", code)) }
             return
         }
@@ -471,6 +566,17 @@ private final class SessionBridge: NSObject, URLSessionDownloadDelegate, @unchec
         let data = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data
         // Cancelled by the user (no resume data); the system cancelling it, e.g. after a force quit, leaves some.
         if (error as? URLError)?.code == .cancelled && data == nil { return }
-        Task { @MainActor [weak store] in store?.interrupted(id, resumeData: data) }
+        let request = task.originalRequest
+        Task { @MainActor [weak store] in store?.interrupted(id, resumeData: data, request: request) }
     }
+
+    /// Everything that happened while the app was suspended is handled; it may be suspended again.
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        Task { @MainActor [weak store] in store?.eventsDelivered() }
+    }
+}
+
+private extension SubtitleTrack {
+    /// Fetched: `url` is the file name next to the video, no longer the path on the server.
+    var isOnDevice: Bool { !url.contains("/") }
 }

@@ -277,6 +277,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
+    /// The system started or woke the app because downloads ended, or a file wasn't ready yet.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        guard identifier == DownloadStore.sessionID else { return completionHandler() }
+        DownloadStore.shared.handleBackgroundEvents(completionHandler)
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         PushManager.shared.tokenReceived(deviceToken)
     }

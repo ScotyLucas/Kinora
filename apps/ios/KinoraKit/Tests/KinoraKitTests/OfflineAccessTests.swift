@@ -22,3 +22,16 @@ import Testing
         #expect(OfflineAccess.afterDelete(owners: nil, profileID: 1) == nil)
     }
 }
+
+@Suite struct DownloadWaitTests {
+    @Test func notReadyIsAskedAgain() {
+        #expect(DownloadWait.retryDelay(status: 503, retryAfter: "5") == 5)
+        #expect(DownloadWait.retryDelay(status: 409, retryAfter: nil) == 60) // a server that can't hold the request
+        #expect(DownloadWait.retryDelay(status: 504, retryAfter: "soon") == 60)
+        #expect(DownloadWait.retryDelay(status: 503, retryAfter: "86400") == 600)
+    }
+
+    @Test(arguments: [401, 404, 410, 422, 500]) func realErrorsFail(status: Int) {
+        #expect(DownloadWait.retryDelay(status: status, retryAfter: "5") == nil)
+    }
+}

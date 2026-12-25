@@ -345,11 +345,77 @@ func (s *Server) handleDownloads(w http.ResponseWriter, r *http.Request, c *reqC
 	writeJSON(w, http.StatusOK, map[string]any{"jobs": out, "qualities": media.Qualities})
 }
 
+// A client whose app is suspended can't poll for the end of a transcode, but the system's background
+// downloader (iOS) can hold a request open. With ?wait=N the file request is answered when the file is
+// ready. Each hold is short, because proxies cut silent connections after 60-100 seconds; then the client
+// is redirected to the same file with one hop less, and after the last one told to come back (503).
+const maxDownloadHops = 15
+
+// downloadHold is how long one hop waits; a variable for the tests.
+var downloadHold = 45 * time.Second
+
+// awaitDownload returns the job once it is finished, failed or gone, or as it is when the hold is over.
+func (s *Server) awaitDownload(r *http.Request, key string) (media.Job, bool) {
+	end := time.NewTimer(downloadHold)
+	defer end.Stop()
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		j, _, found := s.Downloads.Get(key)
+		if !found || (j.Status != "queued" && j.Status != "running") {
+			return j, found
+		}
+		select {
+		case <-r.Context().Done():
+			return j, true
+		case <-s.bgCtx.Done(): // shutting down
+			return j, true
+		case <-end.C:
+			return j, true
+		case <-tick.C:
+		}
+	}
+}
+
+// downloadNotReady sends the client on to the next hop, or away for a while after the last one.
+func (s *Server) downloadNotReady(w http.ResponseWriter, r *http.Request, c *reqCtx, j media.Job, hops int) {
+	w.Header().Set("Cache-Control", "no-store")
+	if hops <= 1 {
+		w.Header().Set("Retry-After", "5")
+		writeErr(w, http.StatusServiceUnavailable, "a letöltés még nem készült el")
+		return
+	}
+	// Clients may drop the Authorization header on a redirect. A token that came with the request is
+	// passed on as it is, so waiting never extends its life.
+	tok := r.URL.Query().Get("st")
+	if !c.ViaStreamToken {
+		tok = s.mintStreamToken(c, j.ItemID)
+	}
+	http.Redirect(w, r, withStreamToken(fmt.Sprintf("/api/downloads/%s/file?wait=%d", j.Key, hops-1), tok), http.StatusTemporaryRedirect)
+}
+
 func (s *Server) handleDownloadFile(w http.ResponseWriter, r *http.Request, c *reqCtx) {
 	j, path, found := s.Downloads.Get(r.PathValue("key"))
 	// a stream token opens only the downloads of its own title
 	if !found || !j.HasUser(c.User.ID) || !s.st.ItemVisible(j.ItemID, c.Profile) || !c.tokenAllows(j.ItemID) {
 		writeErr(w, http.StatusNotFound, "a letöltés nem található")
+		return
+	}
+	if hops := min(queryInt(r, "wait", 0), maxDownloadHops); hops > 0 && j.Status != "done" {
+		if j, found = s.awaitDownload(r, j.Key); r.Context().Err() != nil {
+			return
+		}
+		if !found {
+			writeErr(w, http.StatusNotFound, "a letöltés nem található")
+			return
+		}
+		if j.Status == "queued" || j.Status == "running" {
+			s.downloadNotReady(w, r, c, j, hops)
+			return
+		}
+	}
+	if j.Status == "error" && r.URL.Query().Has("wait") {
+		writeErr(w, http.StatusUnprocessableEntity, "a letöltés átkódolása nem sikerült")
 		return
 	}
 	if j.Status != "done" {

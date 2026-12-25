@@ -27,6 +27,20 @@ public struct DownloadList: Codable, Sendable {
     public var qualities: [DownloadQuality]?
 }
 
+/// What to do with an answer that is not the file.
+public enum DownloadWait {
+    /// Seconds until the file should be asked for again; nil: the download failed.
+    /// 503 is a server that held the request as long as it could, 409 one that can't hold it,
+    /// the rest are proxies that gave up on the server.
+    public static func retryDelay(status: Int, retryAfter: String?) -> TimeInterval? {
+        switch status {
+        case 409, 502, 503, 504, 524:
+            min(600, max(1, retryAfter.flatMap(TimeInterval.init) ?? 60))
+        default: nil
+        }
+    }
+}
+
 struct DownloadBody: Codable, Sendable {
     var quality: String
     var audioIdx: Int?
@@ -47,9 +61,10 @@ extension KinoraClient {
         try await get("/api/downloads")
     }
 
-    /// The finished file, fetched with this client's session token.
+    /// The file, fetched with this client's session token. It can be asked for before it is ready: the server
+    /// holds the request until then (`wait` is the number of holds; servers without it answer 409 at once).
     public func downloadRequest(_ key: String) -> URLRequest? {
-        let path = "/api/downloads/" + (key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key) + "/file"
+        let path = "/api/downloads/" + (key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key) + "/file?wait=15"
         guard let url = url(path) else { return nil }
         var r = URLRequest(url: url)
         if let token { r.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
