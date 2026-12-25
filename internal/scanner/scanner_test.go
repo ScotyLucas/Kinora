@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -204,6 +205,8 @@ func TestUnavailableRootDeletesNothing(t *testing.T) {
 	if _, err := sc.ScanNow(ctx, lib.ID); err == nil {
 		t.Fatal("scan of unavailable root must fail")
 	}
+	root := filepath.Join(media, "Movies")
+	wantOffline(t, sc, OfflineRoot{Path: root})
 	// share mounted but empty mountpoint
 	os.MkdirAll(filepath.Join(media, "Movies"), 0o755)
 	if _, err := sc.ScanNow(ctx, lib.ID); err == nil {
@@ -211,6 +214,34 @@ func TestUnavailableRootDeletesNothing(t *testing.T) {
 	}
 	if after := count(t, st, `SELECT COUNT(*) FROM items WHERE missing=0`); after != before {
 		t.Fatalf("items changed: %d → %d", before, after)
+	}
+	wantOffline(t, sc, OfflineRoot{Path: root, Empty: true})
+
+	// the share is back: the warning goes away
+	os.Remove(root)
+	os.Rename(root+".offline", root)
+	if _, err := sc.ScanNow(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantOffline(t, sc)
+
+	// a file deleted on its own is marked missing, but its folder is not reported
+	var file string
+	if err := st.DB.QueryRow(`SELECT path FROM items WHERE kind='movie' AND missing=0 LIMIT 1`).Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(file)
+	if s, err := sc.ScanNow(ctx, lib.ID); err != nil || s.Removed != 1 {
+		t.Fatalf("scan after a deleted file: %+v %v", s, err)
+	}
+	wantOffline(t, sc)
+}
+
+// wantOffline checks the folders the only scanned library reports as unreachable.
+func wantOffline(t *testing.T, sc *Scanner, want ...OfflineRoot) {
+	t.Helper()
+	if got := sc.Statuses()[0].Offline; !slices.Equal(got, want) {
+		t.Fatalf("offline folders: %+v, want %+v", got, want)
 	}
 }
 
@@ -255,6 +286,11 @@ func TestLibraryOfSeveralFolders(t *testing.T) {
 	os.MkdirAll(second, 0o755)
 	if _, err := sc.ScanNow(ctx, lib.ID); err == nil {
 		t.Fatal("scan with a suddenly empty folder must fail")
+	}
+	for _, s := range sc.Statuses() {
+		if s.LibraryID == lib.ID && !slices.Equal(s.Offline, []OfflineRoot{{Path: second, Empty: true}}) {
+			t.Fatalf("only the second folder is offline, got %+v", s.Offline)
+		}
 	}
 	if got := count(t, st, `SELECT COUNT(*) FROM items WHERE library_id=? AND missing=0`, lib.ID); got != want {
 		t.Fatalf("items changed: %d → %d", want, got)

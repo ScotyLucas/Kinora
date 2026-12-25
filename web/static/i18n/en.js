@@ -1286,10 +1286,8 @@
   "statMovies": "movies",
   "statSeries": "series",
   "statEpisodes": "episodes",
-  "missingFiles": {
-    "other": "{0} files are missing right now (not deleted – if they come back, watched status is kept).",
-    "one": "{0} file is missing right now (not deleted – if they come back, watched status is kept)."
-  },
+  "folderOffline": "Library folder not reachable: {0}. Check that the disk or share is connected. The library and watched status are kept.",
+  "folderEmpty": "Library folder is empty although it had files: {0}. Check that the disk or share is connected. The library and watched status are kept.",
   "none": "None.",
   "backupTitle": "Backup",
   "noScans": "No scan has run yet.",

@@ -1280,10 +1280,8 @@
   "statMovies": "Filme",
   "statSeries": "Serien",
   "statEpisodes": "Folgen",
-  "missingFiles": {
-    "other": "{0} Dateien fehlen gerade (nicht gelöscht – kommen sie zurück, bleibt der Gesehen-Status erhalten).",
-    "one": "{0} Datei fehlt gerade (nicht gelöscht – kommen sie zurück, bleibt der Gesehen-Status erhalten)."
-  },
+  "folderOffline": "Mediathekordner nicht erreichbar: {0}. Prüfe, ob das Laufwerk oder die Freigabe verbunden ist. Die Mediathek und der Gesehen-Status bleiben erhalten.",
+  "folderEmpty": "Mediathekordner ist leer, obwohl Dateien darin waren: {0}. Prüfe, ob das Laufwerk oder die Freigabe verbunden ist. Die Mediathek und der Gesehen-Status bleiben erhalten.",
   "none": "Keine.",
   "backupTitle": "Sicherung",
   "noScans": "Es lief noch kein Scan.",

@@ -4240,7 +4240,7 @@ async function adminDash(body) {
             try { await POST('/api/admin/update-channel', { channel }); await POST('/api/admin/update-check'); } catch {}
             if (!dead) { clearTimeout(t); render(); }
           }))),
-      d.library.missing > 0 && h('p.a-warn', null, T.missingFiles(d.library.missing)),
+      (d.scans || []).flatMap(s => s.offline || []).map(o => h('p.a-warn', null, (o.empty ? T.folderEmpty : T.folderOffline)(o.path))),
       d.party_reports > 0 && h('p.a-warn', null, T.aReportsOpen(d.party_reports), ' ', h('a', { href: '#/admin/reports' }, T.aReports + ' →')),
       aSec(T.activeTranscodes, null, null, d.transcodes.length
         ? aTable([T.title, T.aColMode, T.encoder, T.time], d.transcodes.map(s => h('tr', null, tdl('', T.title, h('b', null, s.title)), tdl('', T.aColMode, s.mode), tdl('.mono.small', T.encoder, s.encoder), tdl('', T.time, fmtTime(s.seconds)))), '.a-stack')

@@ -60,6 +60,15 @@ type Status struct {
 	Error     string `json:"error,omitempty"`
 	LastError string `json:"last_error,omitempty"` // last per-file problem (probe failure…)
 	StartedAt int64  `json:"started_at"`
+	// Offline lists the library folders the last scan could not use; kept while the next scan runs.
+	Offline []OfflineRoot `json:"offline,omitempty"`
+}
+
+// OfflineRoot is a library folder that cannot be read, or is empty although files are known in it
+// (the mount point of an unmounted disk or share).
+type OfflineRoot struct {
+	Path  string `json:"path"`
+	Empty bool   `json:"empty,omitempty"`
 }
 
 // Scanner scans libraries.
@@ -118,7 +127,11 @@ func (sc *Scanner) Trigger(ctx context.Context, libID int64) bool {
 	}
 	cctx, cancel := context.WithCancel(ctx)
 	sc.cancels[libID] = cancel
-	sc.status[libID] = &Status{LibraryID: libID, Running: true, Phase: "walk", StartedAt: time.Now().Unix()}
+	var offline []OfflineRoot
+	if prev := sc.status[libID]; prev != nil {
+		offline = prev.Offline
+	}
+	sc.status[libID] = &Status{LibraryID: libID, Running: true, Phase: "walk", StartedAt: time.Now().Unix(), Offline: offline}
 	sc.wg.Add(1)
 	sc.mu.Unlock()
 	go func() {
@@ -253,13 +266,23 @@ func (sc *Scanner) scan(ctx context.Context, libID int64) error {
 	if err != nil {
 		return err
 	}
+	setOffline := func(off []OfflineRoot) { sc.update(libID, func(s *Status) { s.Offline = off }) }
 	roots := make([]string, 0, len(lib.Paths))
+	var offline []OfflineRoot
+	var rootErr error
 	for _, p := range lib.Paths {
 		root := filepath.Clean(p)
 		if _, err := os.ReadDir(root); err != nil {
-			return fmt.Errorf("%w (%s: %v)", ErrRootUnavailable, root, err)
+			offline = append(offline, OfflineRoot{Path: root})
+			if rootErr == nil {
+				rootErr = fmt.Errorf("%w (%s: %v)", ErrRootUnavailable, root, err)
+			}
 		}
 		roots = append(roots, root)
+	}
+	if rootErr != nil {
+		setOffline(offline)
+		return rootErr
 	}
 	known, err := sc.st.KnownFiles(libID)
 	if err != nil {
@@ -320,6 +343,7 @@ func (sc *Scanner) scan(ctx context.Context, libID int64) error {
 		}
 		for _, u := range unreadable {
 			if u == root {
+				setOffline([]OfflineRoot{{Path: root}})
 				return fmt.Errorf("%w (%s)", ErrRootUnavailable, root)
 			}
 		}
@@ -333,9 +357,14 @@ func (sc *Scanner) scan(ctx context.Context, libID int64) error {
 			}
 		}
 		if present > 0 {
+			for _, root := range roots {
+				offline = append(offline, OfflineRoot{Path: root, Empty: true})
+			}
+			setOffline(offline)
 			return fmt.Errorf("a(z) %s mappa üres, pedig %d ismert fájl volt benne – lehet, hogy a hálózati megosztás nincs csatolva; semmit nem jelöltem hiányzónak", strings.Join(roots, ", "), present)
 		}
 	}
+	var emptyErr error
 	for _, root := range roots {
 		if perRoot[root] > 0 {
 			continue
@@ -347,8 +376,15 @@ func (sc *Scanner) scan(ctx context.Context, libID int64) error {
 			}
 		}
 		if present > 0 {
-			return fmt.Errorf("a(z) %s mappa üres, pedig %d ismert fájl volt benne – lehet, hogy a hálózati megosztás nincs csatolva; semmit nem jelöltem hiányzónak", root, present)
+			offline = append(offline, OfflineRoot{Path: root, Empty: true})
+			if emptyErr == nil {
+				emptyErr = fmt.Errorf("a(z) %s mappa üres, pedig %d ismert fájl volt benne – lehet, hogy a hálózati megosztás nincs csatolva; semmit nem jelöltem hiányzónak", root, present)
+			}
 		}
+	}
+	setOffline(offline) // clears the warning once every folder is back
+	if emptyErr != nil {
+		return emptyErr
 	}
 
 	// listings & sidecar signatures (one ReadDir per folder that has videos)

@@ -7,6 +7,9 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 
 - **Keresés:** a könyvtár keresője nem különbözteti meg az ékezeteket és a nagybetűket, és a szavak sorrendje sem számít
   („aranyelet” → „Aranyélet”). / Library search ignores accents, case and word order.
+- **Web, Irányítópult:** az egyenként hiányzó fájlok száma lekerült; figyelmeztetés akkor jelenik meg, ha egy könyvtár
+  egész mappája nem érhető el vagy hirtelen kiürült. / The dashboard no longer counts single missing files; it warns when
+  a whole library folder is unreachable or suddenly empty.
 - **Web, vissza gomb:** a lista ott folytatódik, ahol a néző tartott. / Back returns to where a list was left.
 - **Web, sorozat oldala:** az epizódok a cím után jönnek, és egy évad egy gombbal megnézettnek jelölhető. / Episodes come
   right after the title, and a season is marked watched with one button.
