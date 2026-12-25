@@ -457,8 +457,9 @@ final class DownloadStore {
     /// then whenever the network comes back or the app returns to the front.
     fileprivate func interrupted(_ id: Int, resumeData: Data?, request: URLRequest?) {
         guard pending[id] != nil else { return }
-        // Nothing had arrived: the wait for the file broke off, not its transfer.
-        if resumeData == nil, phases[id] == nil || phases[id].isPreparing { return notReady(id, request, after: 15) }
+        // Nothing had arrived: the wait for the file broke off, not its transfer. Without a signed-in client
+        // (woken in the background) the same request is all there is to start over with.
+        if resumeData == nil, client == nil || phases[id] == nil || phases[id].isPreparing { return notReady(id, request, after: 15) }
         var fraction = 0.0
         switch phases[id] {
         case .transferring(let f)?, .interrupted(let f)?: fraction = f

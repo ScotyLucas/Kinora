@@ -27,7 +27,7 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
   profilt követi (Apple TV-n a méret állítható), és három magától induló rész után „Még nézed?” kérdés. / Mark a season
   watched, cast on library titles, subtitle size and background follow the profile (size can be set on Apple TV), and
   "Still watching?" after three episodes that started by themselves.
-- **iPhone és iPad, letöltések:** egyszerre több rész letöltése akkor is végigmegy, ha közben kilépsz az alkalmazásból.
+- **iPhone, iPad és Mac, letöltések:** egyszerre több rész letöltése akkor is végigmegy, ha közben kilépsz az alkalmazásból.
   Teljes sebességgel a szerver és az alkalmazás frissítése után; régebbi szerverrel a várakozó részek később indulnak. /
   Downloading several episodes at once goes on after leaving the app. Works best with both the server and the app
   updated; with an older server the waiting episodes start later.
