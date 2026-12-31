@@ -153,3 +153,20 @@ func (s *Store) Stats() LibraryStats {
 		FROM items`).Scan(&st.Movies, &st.Series, &st.Episodes, &st.Files, &st.Missing, &st.Bytes)
 	return st
 }
+
+// LibraryBytes is the size of the files of each library, by library id.
+func (s *Store) LibraryBytes() map[int64]int64 {
+	out := map[int64]int64{}
+	rows, err := s.DB.Query(`SELECT library_id, COALESCE(SUM(size),0) FROM items WHERE kind IN ('movie','episode') AND missing=0 GROUP BY library_id`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, n int64
+		if rows.Scan(&id, &n) == nil {
+			out[id] = n
+		}
+	}
+	return out
+}

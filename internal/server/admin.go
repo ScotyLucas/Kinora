@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ScotyLucas/kinora/internal/meta"
@@ -28,6 +29,8 @@ type adminUser struct {
 	Profiles int `json:"profiles"`
 	// NeedsPassword: an imported account whose password link was not used yet
 	NeedsPassword bool `json:"needs_password"`
+	// ProfileNames lists the household profiles of the account, in their usual order
+	ProfileNames []string `json:"profile_names"`
 }
 
 func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, c *reqCtx) {
@@ -39,7 +42,11 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, c *reqCtx) 
 	out := []adminUser{}
 	for _, u := range users {
 		ps, _ := s.st.Profiles(u.ID)
-		out = append(out, adminUser{u, len(ps), !u.HasPassword()})
+		names := []string{}
+		for _, p := range ps {
+			names = append(names, p.Name)
+		}
+		out = append(out, adminUser{u, len(ps), !u.HasPassword(), names})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -214,6 +221,10 @@ func maskSecret(v string) string {
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+	s.writeSettings(w, "")
+}
+
+func (s *Server) writeSettings(w http.ResponseWriter, undo string) {
 	vals := map[string]string{}
 	env := map[string]string{}
 	for _, k := range settingKeys {
@@ -229,7 +240,11 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, c *reqCt
 			env[k] = SettingEnv[k]
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"values": vals, "env": env, "jellyfin_compat_addr": JFCompatAddr})
+	res := map[string]any{"values": vals, "env": env, "jellyfin_compat_addr": JFCompatAddr}
+	if undo != "" {
+		res["undo"] = undo // POST /api/admin/settings/undo/{undo} puts the old values back
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleSettingsPatch(w http.ResponseWriter, r *http.Request, c *reqCtx) {
@@ -238,6 +253,7 @@ func (s *Server) handleSettingsPatch(w http.ResponseWriter, r *http.Request, c *
 		return
 	}
 	var changed []string
+	before := map[string]string{}
 	oldLang := s.st.Setting("metadata_lang")
 	for _, k := range settingKeys {
 		v, present := in[k]
@@ -302,6 +318,9 @@ func (s *Server) handleSettingsPatch(w http.ResponseWriter, r *http.Request, c *
 				return
 			}
 		}
+		if old := s.st.Setting(k); old != v {
+			before[k] = old
+		}
 		if err := s.st.SetSetting(k, v); err != nil {
 			s.internalErr(w, r, err)
 			return
@@ -311,6 +330,69 @@ func (s *Server) handleSettingsPatch(w http.ResponseWriter, r *http.Request, c *
 	if len(changed) > 0 {
 		s.log.Info("settings changed", "keys", strings.Join(changed, ","))
 	}
+	s.metaLangChanged(oldLang)
+	s.writeSettings(w, s.undo.keep(before))
+}
+
+// settingsUndo remembers what the last saves replaced, so the admin page can offer "undo" after every change:
+// the page cannot put an API key back by itself, it only ever sees the masked one.
+type settingsUndo struct {
+	mu   sync.Mutex
+	ids  []string
+	vals map[string]map[string]string
+}
+
+const maxUndo = 20
+
+func (u *settingsUndo) keep(before map[string]string) string {
+	if len(before) == 0 {
+		return ""
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.vals == nil {
+		u.vals = map[string]map[string]string{}
+	}
+	id := store.RandomToken(8)
+	u.ids, u.vals[id] = append(u.ids, id), before
+	if len(u.ids) > maxUndo {
+		delete(u.vals, u.ids[0])
+		u.ids = u.ids[1:]
+	}
+	return id
+}
+
+func (u *settingsUndo) take(id string) map[string]string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	v := u.vals[id]
+	delete(u.vals, id)
+	return v
+}
+
+// handleSettingsUndo puts back the values a save replaced.
+func (s *Server) handleSettingsUndo(w http.ResponseWriter, r *http.Request, c *reqCtx) {
+	before := s.undo.take(r.PathValue("id"))
+	if before == nil {
+		writeErr(w, http.StatusNotFound, "ezt a módosítást már nem lehet visszavonni")
+		return
+	}
+	oldLang := s.st.Setting("metadata_lang")
+	for k, v := range before {
+		if s.st.Overridden(k) {
+			continue
+		}
+		if err := s.st.SetSetting(k, v); err != nil {
+			s.internalErr(w, r, err)
+			return
+		}
+	}
+	s.log.Info("settings change undone", "user", c.User.Username)
+	s.metaLangChanged(oldLang)
+	s.writeSettings(w, "")
+}
+
+func (s *Server) metaLangChanged(oldLang string) {
 	if s.st.Setting("metadata_lang") != oldLang && s.Meta.Enabled() {
 		// re-fetch matched titles in the new language; a refresh already running picks it up when it ends
 		go func() {
@@ -320,7 +402,6 @@ func (s *Server) handleSettingsPatch(w http.ResponseWriter, r *http.Request, c *
 			}
 		}()
 	}
-	s.handleSettings(w, r, c)
 }
 
 // handleKeyTest checks whether an API key works. The key in the body is the one in the form

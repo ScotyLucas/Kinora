@@ -28,38 +28,12 @@ type liveAnswer struct {
 
 var webCaps = map[string]any{"video": []string{"h264"}, "audio": []string{"aac"}, "containers": []string{"mp4"}}
 
-// playable returns a film the given caps play directly, and one the server has to repackage or convert.
-func playable(t *testing.T, c *client) (direct, hls int64) {
-	t.Helper()
-	var l struct{ Items []struct{ ID int64 } }
-	c.do("GET", "/api/items?kind=movie&limit=50", nil, &l)
-	for _, it := range l.Items {
-		var r struct{ Mode, Session string }
-		if c.do("POST", fmt.Sprintf("/api/items/%d/playback", it.ID), map[string]any{"caps": webCaps}, &r) != 200 {
-			continue
-		}
-		if r.Mode == "direct" && direct == 0 {
-			direct = it.ID
-		} else if r.Mode != "direct" && hls == 0 {
-			hls = it.ID
-		}
-		if r.Session != "" {
-			c.do("DELETE", "/api/hls/"+r.Session, nil, nil)
-		}
-		if direct > 0 && hls > 0 {
-			return
-		}
-	}
-	t.Skip("the test media has no direct and converted film")
-	return
-}
-
 func liveNow(c *client) (l liveAnswer) { c.do("GET", "/api/admin/live", nil, &l); return }
 
 func TestLivePlaybacks(t *testing.T) {
-	c, _, srv := newTestServerFull(t)
-	direct, conv := playable(t, c)
-	srv.plays.list = map[string]*playback{}
+	c, st, srv := newTestServerFull(t)
+	selectFirstProfile(t, c)
+	direct, conv := itemID(st, "Big Test Movie"), itemID(st, "Space Drama")
 	if l := liveNow(c); len(l.Plays) != 0 {
 		t.Fatalf("nobody watches yet: %+v", l.Plays)
 	}

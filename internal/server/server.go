@@ -69,6 +69,7 @@ type Server struct {
 	extraOrigins  map[string]bool
 	legacy        legacyJS
 
+	undo  settingsUndo
 	plays *playTracker     // who watches what (playing.go)
 	host  *hostmon.Monitor // load and free space of the machine; RunHost samples it
 
