@@ -247,6 +247,11 @@ func (s *Server) handleItemAction(w http.ResponseWriter, r *http.Request, c *req
 		Stars    *int     `json:"stars"`
 		Position *float64 `json:"position"`
 		Ended    bool     `json:"ended"`
+		// what the player tells about itself with the position (playing.go); older apps leave these out
+		Closed   bool     `json:"closed"`
+		Paused   *bool    `json:"paused"`
+		Stalls   *int     `json:"stalls"`
+		Buffered *float64 `json:"buffered"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -284,9 +289,14 @@ func (s *Server) handleItemAction(w http.ResponseWriter, r *http.Request, c *req
 		if !in.Ended {
 			s.Media.TouchItem(c.User.ID, it.ID)
 		}
+		stopped := s.plays.progress(c.DeviceID, it.ID, playReport{Position: pos, Ended: in.Ended, Closed: in.Closed, Paused: in.Paused, Stalls: in.Stalls, Buffered: in.Buffered})
 		played, err = s.st.ReportProgress(pid, it, pos, in.Ended)
 		if err == nil {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "played": played})
+			res := map[string]any{"ok": true, "played": played}
+			if stopped {
+				res["stopped"] = true // an admin stopped this playback; the player should close
+			}
+			writeJSON(w, http.StatusOK, res)
 			return
 		}
 	default:

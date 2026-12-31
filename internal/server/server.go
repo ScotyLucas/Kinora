@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/ScotyLucas/kinora/internal/acquire"
+	"github.com/ScotyLucas/kinora/internal/hostmon"
 	"github.com/ScotyLucas/kinora/internal/intro"
 	"github.com/ScotyLucas/kinora/internal/media"
 	"github.com/ScotyLucas/kinora/internal/meta"
@@ -67,6 +68,9 @@ type Server struct {
 	streamKey     []byte
 	extraOrigins  map[string]bool
 	legacy        legacyJS
+
+	plays *playTracker     // who watches what (playing.go)
+	host  *hostmon.Monitor // load and free space of the machine; RunHost samples it
 
 	Deps
 	bgCtx      context.Context
@@ -119,6 +123,8 @@ func New(cfg Config, st *store.Store, log *slog.Logger, deps Deps) *Server {
 			}
 		}, log)
 	}
+	s.host = hostmon.New(s.hostFolders)
+	s.plays = newPlayTracker(cfg.DataDir, s.host)
 	s.routes()
 	return s
 }
@@ -476,9 +482,13 @@ func (s *Server) Background(ctx context.Context) {
 		case <-t.C:
 			s.st.PurgeSessions()
 			s.qc.purge()
+			s.plays.sweep(time.Now())
 		}
 	}
 }
+
+// RunHost samples the machine's load until ctx ends.
+func (s *Server) RunHost(ctx context.Context) { s.host.Run(ctx) }
 
 // Shutdown stops background subsystems (ffmpeg processes, scanners, parties).
 func (s *Server) Shutdown(ctx context.Context) {

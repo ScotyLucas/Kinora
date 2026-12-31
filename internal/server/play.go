@@ -57,6 +57,10 @@ func (s *Server) handlePlayback(w http.ResponseWriter, r *http.Request, c *reqCt
 	if it == nil {
 		return
 	}
+	if s.plays.held(c.DeviceID, it.ID) {
+		writeErr(w, http.StatusConflict, "a lejátszást az adminisztrátor leállította")
+		return
+	}
 	if req.PrevSession != "" {
 		if old := s.Media.Get(req.PrevSession, c.User.ID); old != nil {
 			s.Media.Stop(old.ID)
@@ -101,6 +105,7 @@ func (s *Server) handlePlayback(w http.ResponseWriter, r *http.Request, c *reqCt
 	if d.Mode == "direct" {
 		resp["url"] = withStreamToken(fmt.Sprintf("/api/stream/%d", it.ID), tok)
 		resp["encoder"] = ""
+		s.plays.start(c, clientIP(r), it, &d, "", "")
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}
@@ -131,6 +136,8 @@ func (s *Server) handlePlayback(w http.ResponseWriter, r *http.Request, c *reqCt
 		resp["bitrate"] = d.Bitrate
 		resp["width"] = d.Width
 	}
+	label, _ := resp["encoder_label"].(string)
+	s.plays.start(c, clientIP(r), it, &d, sess.ID, label)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -194,6 +201,14 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, c *reqCtx)
 		w.Header().Set("Content-Disposition", contentDisposition("attachment", downloadName(it, "")+ext))
 	}
 	w.Header().Set("Cache-Control", "private, no-transform")
+	if r.URL.Query().Get("dl") != "1" && r.Method == http.MethodGet { // a download is not watching
+		p, goOn := s.plays.stream(c, clientIP(r), it)
+		if !goOn {
+			writeErr(w, http.StatusForbidden, "a lejátszást az adminisztrátor leállította")
+			return
+		}
+		w = &playWriter{ResponseWriter: w, t: s.plays, p: p}
+	}
 	http.ServeContent(w, r, "", st.ModTime(), f)
 }
 
@@ -256,6 +271,9 @@ func (s *Server) handleHLS(w http.ResponseWriter, r *http.Request, c *reqCtx) {
 		w.Header().Set("Content-Type", "video/mp2t")
 	} else {
 		w.Header().Set("Content-Type", "video/mp4")
+	}
+	if pl := s.plays.bySession(sess.ID); pl != nil {
+		w = &playWriter{ResponseWriter: w, t: s.plays, p: pl}
 	}
 	http.ServeFile(w, r, p)
 }

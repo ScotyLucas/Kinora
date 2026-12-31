@@ -3381,6 +3381,7 @@ async function viewPlayer(id, q) {
     if (audioIdx == null) audioIdx = r.audio_idx;
     if (hls) { hls.destroy(); hls = null; }
     video.removeAttribute('src');
+    playedOnce = false; // the next stream loads first: that is not a stall
     const autoplay = opts.paused ? false : true;
     if (casting) {
       castEnded = false;
@@ -3864,7 +3865,12 @@ async function viewPlayer(id, q) {
   // a stall that lasts while the playlist still has more to load: kick hls.js (buffering resumed, loading restarted here)
   let stallT = null;
   const unstall = () => { clearTimeout(stallT); stallT = null; };
+  // out of data in the middle of playing: a seek or the first loading is not a stall
+  let stalls = 0, stallMark = null, playedOnce = false, seekedAt = 0;
+  video.addEventListener('seeking', () => { seekedAt = Date.now(); clearTimeout(stallMark); });
   video.addEventListener('waiting', () => {
+    clearTimeout(stallMark);
+    if (playedOnce && !video.seeking && Date.now() - seekedAt > 3000) stallMark = setTimeout(() => { if (!video.paused && !dead) stalls++; }, 700);
     put(mid, spinner); party?.buffering(true);
     unstall();
     if (!hls) return;
@@ -3876,7 +3882,7 @@ async function viewPlayer(id, q) {
       hls.startLoad(video.currentTime);
     }, 4000);
   });
-  video.addEventListener('playing', () => { unstall(); if (mid.firstChild === spinner) put(mid); party?.buffering(false); });
+  video.addEventListener('playing', () => { playedOnce = true; clearTimeout(stallMark); unstall(); if (mid.firstChild === spinner) put(mid); party?.buffering(false); });
   video.addEventListener('canplay', () => { if (mid.firstChild === spinner && !video.paused) put(mid); party?.buffering(false); });
   video.addEventListener('loadeddata', () => { if (video.paused && mid.firstChild === spinner) put(mid); });
   video.addEventListener('timeupdate', () => {
@@ -3955,9 +3961,19 @@ async function viewPlayer(id, q) {
   }
 
   // ---------------------------------------------------------------- progress & next episode
-  async function report(ended) {
+  // the admin's playback page shows the last four: did it stall, how much is loaded ahead
+  const bufferedAhead = () => {
+    const b = video.buffered, at = video.currentTime;
+    for (let i = 0; i < b.length; i++) if (b.start(i) <= at + .5 && b.end(i) >= at) return Math.max(0, b.end(i) - at);
+    return 0;
+  };
+  async function report(ended, closed) {
     if (!item || (!ended && pos() < 1)) return;
-    try { await POST(`/api/items/${id}/progress`, { position: pos(), ended: !!ended }, { keepalive: true, quiet: true }); } catch { /* offline */ }
+    const body = { position: pos(), ended: !!ended, closed: !!closed, paused: isPaused() };
+    if (!casting) { body.stalls = stalls; body.buffered = Math.round(bufferedAhead()); }
+    let r = null;
+    try { r = await POST(`/api/items/${id}/progress`, body, { keepalive: true, quiet: true }); } catch { /* offline */ }
+    if (r && r.stopped && !exiting && !dead) { toast(T.playStopped, true); exit(); }
   }
   // ---------------------------------------------------------------- skip intro / recap / credits
   function currentSeg() {
@@ -4051,7 +4067,7 @@ async function viewPlayer(id, q) {
   async function exit() {
     if (exiting) return;
     exiting = true;
-    await report();
+    await report(false, true);
     if (partyCode) { location.replace('#/home'); return; } // leaving a party lands on home, and back does not rejoin
     if (history.length > 1) history.back(); else go('#/item/' + id);
   }
@@ -4061,7 +4077,8 @@ async function viewPlayer(id, q) {
     APP?.keepAwake(false);
     document.removeEventListener('keydown', keys);
     clearUpNext(); clearTimeout(idleT);
-    if (!exiting) report();
+    clearTimeout(stallMark);
+    if (!exiting) report(false, true);
     if (castBtn) removeEventListener('kinora-cast', onCast);
     if (casting) { castApi.cmd('stop'); clearInterval(castPoll); casting = false; }
     APP?.refresh?.(); // the app's widgets and Android TV's Play next row show where this was left

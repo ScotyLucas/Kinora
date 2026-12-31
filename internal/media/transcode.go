@@ -659,6 +659,30 @@ func (s *Session) TranscodedSeconds() float64 {
 	return total
 }
 
+// Stats says how a session's ffmpeg does. Speed is how many seconds of video it makes in a second (0 when it
+// has finished, or has nothing yet).
+type Stats struct {
+	Encoder string
+	Decode  string
+	Running bool
+	Speed   float64
+}
+
+// Stats returns the state of any user's session, without counting as a sign of life.
+func (m *Manager) Stats(id string) (Stats, bool) {
+	m.mu.Lock()
+	s := m.sess[id]
+	m.mu.Unlock()
+	if s == nil {
+		return Stats{}, false
+	}
+	st := Stats{Encoder: s.Encoder, Decode: s.Decode, Running: !s.Finished()}
+	if secs := time.Since(s.Started).Seconds(); st.Running && secs > 1 {
+		st.Speed = s.TranscodedSeconds() / secs
+	}
+	return st, true
+}
+
 // tailBuffer keeps the last max bytes written (ffmpeg stderr).
 type tailBuffer struct {
 	mu  sync.Mutex

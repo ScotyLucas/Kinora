@@ -127,6 +127,7 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request, c *req
 		s.internalErr(w, r, err)
 		return
 	}
+	s.plays.forget(id)
 	ok(w)
 }
 

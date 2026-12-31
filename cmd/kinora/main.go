@@ -258,6 +258,7 @@ func run(ctx context.Context, cfg server.Config, log *slog.Logger) error {
 		Subs: media.NewSubtitles(cfg.CacheDir), Downloads: dl, Party: hub, Meta: fetcher, Intro: analyzer, Trickplay: thumbs})
 	srv.ApplyStartupBranding()
 	safe.Go(ctx, log, "housekeeping", srv.Background)
+	safe.Go(ctx, log, "hostmon", srv.RunHost) // load of the machine for the admin's playback page
 	safe.Go(ctx, log, "discovery", srv.RunDiscovery)
 	safe.Go(ctx, log, "scanner", sc.Run)
 	safe.Go(ctx, log, "acquire", srv.Acquire.Run) // built-in acquisition: follows downloads, imports finished ones
