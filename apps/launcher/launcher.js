@@ -105,7 +105,7 @@
   }
 
   // ------------------------------------------------------------------ server accent colour
-  // The admin's accent (Admin → Branding) of the last server colours the launcher too.
+  // The admin's accent (Admin → Settings → Appearance) of the last server colours the launcher too.
   function applyAccent(accent) {
     var st = document.documentElement.style;
     if (!accent || !/^#[0-9a-fA-F]{6}$/.test(accent)) { st.removeProperty('--amber'); st.removeProperty('--amber-ink'); return; }

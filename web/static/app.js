@@ -3,7 +3,7 @@
 
 // ===================================================================== strings
 // Every user-visible text lives in a language file: the built-in ones are i18n/<code>.js, the ones an admin
-// imported or edited (Admin → Languages) come from /i18n/custom.js and override a built-in language key by key.
+// imported or edited (Admin → Settings → Languages) come from /i18n/custom.js and override a built-in language key by key.
 // Language files are pure data: "{0}", "{1}"… are arguments, "{0:00}" pads a number to two digits, and an
 // object with "one"/"other"/"=0"… keys picks a plural form by the first argument. Hungarian is the base
 // language; any other falls back to English, then to Hungarian.
@@ -390,7 +390,7 @@ async function routeView(p0, p1, p2, q) {
     case 'discover': return p1 === 'person' ? await viewDiscPerson(+p2) : p1 === 'collection' ? await viewDiscCollection(+p2) : await viewDiscover(q);
     case 'requests': return await viewRequests();
     case 'party': return await viewPartyJoin(p1);
-    case 'admin': return await viewAdmin(p1 || 'dash');
+    case 'admin': return await viewAdmin(p1 || 'dash', p2);
     case 'account': return await viewAccount();
     case 'journal': return await viewJournal(q);
     case 'person': return await viewPerson(+p1);
@@ -430,7 +430,7 @@ function spatialNav(e) {
   if (player && !document.querySelector('.modal-back') && !(TV && !player.classList.contains('idle') && a && a !== document.body && a !== player.querySelector('video') && player.contains(a))) return;
   const scope = document.querySelector('.modal-back .modal') || document.querySelector('.menu-pop.floating') ||
     (TV && (document.querySelector('.menu-pop:not(.hidden)') || (player && (player.querySelector('.p-pop:not(.hidden)') || player)))) || document;
-  const focusables = [...scope.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+  const focusables = [...scope.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])')]
     .filter(el => el !== a && !el.disabled && el.offsetParent !== null && !el.closest('.hidden, [inert]'));
   if (!a || a === document.body || !scope.contains(a)) {
     const first = scope.querySelector('.card, .who-item') || focusables[0];
@@ -514,16 +514,16 @@ function shell(active, ...content) {
   document.addEventListener('click', closeMenu);
   document.addEventListener('keydown', escMenu);
   onCleanup(() => { document.removeEventListener('click', closeMenu); document.removeEventListener('keydown', escMenu); });
-  const top = h('header.top' + (active === 'home' ? '' : '.solid'), null,
+  const top = h('header.top' + (active === 'home' ? '' : '.solid') + (active === 'admin' ? '.top-admin' : ''), null,
     brandMark('a'),
-    h('nav.nav', { 'aria-label': T.mainMenu },
+    active === 'admin' ? adminTopNav() : h('nav.nav', { 'aria-label': T.mainMenu },
       h('a' + (active === 'home' ? '.on' : ''), { href: '#/home' }, T.home),
       libsNav,
       h('a' + (active === 'collections' ? '.on' : ''), { href: '#/collections' }, T.collections),
       me.can_request && h('a' + (active === 'discover' ? '.on' : ''), { href: '#/discover' }, T.discover),
       DEV && h('a' + (active === 'downloads' ? '.on' : ''), { href: '#/downloads' }, T.downloads),
-      me.user.is_admin && h('a' + (active === 'admin' ? '.on' : ''), { href: '#/admin' }, T.admin)),
-    searchField(searchInput, 'search-box'),
+      me.user.is_admin && h('a', { href: '#/admin' }, T.admin)),
+    active === 'admin' ? h('a.a-exit', { href: '#/home' }, icon('back'), h('span', null, T.adBack)) : searchField(searchInput, 'search-box'),
     h('div.menu', null, avatarBtn, menuPop));
   if (active === 'home') { // over the hero the bar is see-through; once scrolled it gets a fill so rows don't show through it
     const onScroll = () => top.classList.toggle('solid', window.scrollY > 24);
@@ -630,7 +630,7 @@ function applyBranding() {
   setAccent(b.accent);
 }
 
-// The admin's accent (Admin → Branding) with the colours derived from it: the ink on top of it
+// The admin's accent (Admin → Settings → Appearance) with the colours derived from it: the ink on top of it
 // (dark on a light accent, near-white on a dark one) and the dimmed variant.
 function setAccent(accent) {
   const st = document.documentElement.style;
@@ -823,7 +823,7 @@ const WIZ_STEPS = {
   },
 
   // built-in requests and downloads: one download client and one Torznab/Newznab indexer (Jackett, Prowlarr…);
-  // the rest (built-in tracker definitions, quality profiles, FlareSolverr, folders) is on Admin → Downloads
+  // the rest (built-in tracker definitions, quality profiles, FlareSolverr, folders) is on Admin → Acquisition
   async downloads(body) {
     const s = await GET('/api/admin/acquire/settings');
     const enabled = h('input.switch', { type: 'checkbox', role: 'switch', checked: !!s.enabled });
@@ -875,7 +875,7 @@ const WIZ_STEPS = {
         h('div.grid2', null, field(T.acqName, iName), field(T.acqKind, iKind)), field(T.acqUrl, iUrl, T.acqUrlHint), field(T.acqApiKey, iKey), iOut,
         h('div.a-form-foot', null, acqTestButton('/api/admin/acquire/indexers/test', indexer, iOut), iSave))),
       h('div.form-row', null, h('label.switch-row', null, h('span', null, T.acqEnable), enabled), h('div.hint', null, T.wizDlEnableHint)),
-      h('p.small', null, h('a', { href: '#/admin/acqsettings' }, T.wizDlMore)));
+      h('p.small', null, h('a', { href: '#/admin/acquire/sources' }, T.wizDlMore)));
     return async () => { if (enabled.checked !== !!s.enabled) await api('PUT', '/api/admin/acquire/settings', { enabled: enabled.checked }); };
   },
 
@@ -904,10 +904,10 @@ const WIZ_STEPS = {
       !ok && href && [' ', h('a.small', { href }, T.wizSetLater)]);
     const dl = st.downloads;
     put(body, h('ul.wiz-list.wiz-sum', null,
-      row(st.libraries > 0, st.libraries > 0 ? T.wizSumLibs(st.libraries, st.movies, st.series, st.episodes) : T.wizSumNoLibs, '#/admin/libraries'),
-      row(st.metadata.tmdb, st.metadata.tmdb ? T.wizSumTmdb : T.wizSumNoTmdb, '#/admin/metadata'),
+      row(st.libraries > 0, st.libraries > 0 ? T.wizSumLibs(st.libraries, st.movies, st.series, st.episodes) : T.wizSumNoLibs, '#/admin/library'),
+      row(st.metadata.tmdb, st.metadata.tmdb ? T.wizSumTmdb : T.wizSumNoTmdb, '#/admin/library/data'),
       row(true, st.encoder.hardware ? T.wizSumHw(srv(st.encoder.label)) : T.wizSumSw(srv(st.encoder.label))),
-      row(dl.clients > 0 && dl.indexers > 0 && dl.enabled, dl.clients || dl.indexers ? T.wizSumDl(dl.clients, dl.indexers) + (dl.enabled ? '' : ' · ' + T.wizSumDlOff) : T.wizSumNoDl, '#/admin/acqsettings'),
+      row(dl.clients > 0 && dl.indexers > 0 && dl.enabled, dl.clients || dl.indexers ? T.wizSumDl(dl.clients, dl.indexers) + (dl.enabled ? '' : ' · ' + T.wizSumDlOff) : T.wizSumNoDl, '#/admin/acquire/sources'),
       row(!!st.remote.public_url || st.remote.tailscale, st.remote.public_url ? T.wizSumPublic(st.remote.public_url) : st.remote.tailscale ? T.wizSumTailscale : T.wizSumLocal, '#/admin/connect')),
       h('p.muted.small', null, T.wizSumLater));
     return null;
@@ -1190,7 +1190,7 @@ async function viewHome() {
   if (!data.rows.length) {
     const admin = state.me.user.is_admin;
     main.append(h('div.empty', { class: 'pt9' }, h('h1', null, T.homeEmptyTitle), h('p', null, admin ? T.homeEmptyAdmin : T.homeEmptyUser),
-      admin && h('a.btn.primary', { href: '#/admin/libraries' }, T.addLibrary)));
+      admin && h('a.btn.primary', { href: '#/admin/library' }, T.addLibrary)));
     return;
   }
   let hero = null;
@@ -1502,7 +1502,7 @@ async function fillScores(url, ratingsSlot, boxSlot, compact, onRatings) {
   try { s = await GET(url); } catch { return; }
   const strip = scoreStrip(s.ratings);
   if (ratingsSlot) {
-    const hint = !s.omdb && state.me.user.is_admin && !compact && !APP && h('p.muted.small.score-hint', null, h('a', { href: '#/admin/metadata' }, T.scoresOmdbHint));
+    const hint = !s.omdb && state.me.user.is_admin && !compact && !APP && h('p.muted.small.score-hint', null, h('a', { href: '#/admin/library/data' }, T.scoresOmdbHint));
     put(ratingsSlot, strip, hint);
     ratingsSlot.hidden = !strip && !hint;
   }
@@ -4211,75 +4211,203 @@ function partyClient(code, player, stage, p) {
 }
 
 // ===================================================================== admin
-async function viewAdmin(tab) {
+// Six pages: what goes on now, the library, the people, the acquisition, the playbacks, the settings.
+// Rarer lists and forms open under them ("#/admin/people/devices"). Every change saves at once and the
+// message bar at the bottom offers to undo it; what cannot be undone asks first.
+const ADMIN_PAGES = () => [['dash', T.aDash], ['library', T.aGroupLibrary], ['people', T.adPeople], ['acquire', T.aGroupAcquire], ['playback', T.adPlayback], ['settings', T.aSettings]];
+// the addresses of the earlier fifteen pages: bookmarks, the wizard, hints elsewhere and the apps still use them
+const ADMIN_OLD = { libraries: 'library', metadata: 'library/data', transcode: 'playback/encoder', users: 'people', invites: 'people/invites', devices: 'people/devices',
+  reports: 'people/reports', requests: 'acquire/requests', acqrequests: 'acquire/requests', acqqueue: 'acquire/queue', acqsettings: 'acquire/sources',
+  connect: 'settings/connect', languages: 'settings/languages', import: 'settings/import' };
+let aLevel = 'h1'; // the heading of aHead: h2 where an older page is shown inside the settings page
+
+async function viewAdmin(tab, sub) {
   if (!state.me.user.is_admin) return go('#/home');
-  const main = shell('admin');
-  const tabs = [['dash', T.aDash], ['libraries', T.aLibs], ['users', T.aUsers], ['invites', T.aInvites], ['transcode', T.aTranscode], ['metadata', T.aMeta], ['connect', T.aConnect], ['devices', T.aDevices], ['reports', T.aReports], ['languages', T.aLangs], ['settings', T.aSettings], ['import', T.aImport], ['acqrequests', T.aAcqRequests], ['acqqueue', T.aAcqQueue], ['acqsettings', T.aAcqSettings]];
-  const label = Object.fromEntries(tabs);
-  const groups = [['library', T.aGroupLibrary, ['dash', 'libraries', 'transcode', 'metadata']], ['access', T.aGroupAccess, ['users', 'invites', 'devices', 'reports', 'connect']], ['acquire', T.aGroupAcquire, ['acqrequests', 'acqqueue', 'acqsettings']], ['system', T.aGroupSystem, ['languages', 'settings', 'import']]];
-  const fn = { dash: adminDash, libraries: adminLibs, users: adminUsers, invites: adminInvites, transcode: adminTranscode, metadata: adminMeta, connect: adminConnect, devices: adminDevices, reports: adminReports, languages: adminLangs, settings: adminSettings, import: adminImport, acqrequests: adminAcqRequests, acqqueue: adminAcqQueue, acqsettings: adminAcqSettings }[tab];
+  if (ADMIN_OLD[tab]) {
+    history.replaceState(history.state, '', '#/admin/' + ADMIN_OLD[tab]);
+    [tab, sub] = ADMIN_OLD[tab].split('/');
+  }
+  const pages = ADMIN_PAGES(), label = Object.fromEntries(pages);
+  const fn = { dash: adminDash, library: adminLibs, people: adminPeople, acquire: adminAcquire, playback: adminPlayback, settings: adminSettings }[tab];
   if (!fn) return go('#/admin/dash');
+  const inner = { people: { invites: adminInvites, devices: adminDevices, reports: adminReports }, acquire: { requests: adminAcqRequests, queue: adminAcqQueue, sources: adminAcqSettings } }[tab];
+  const page = inner && inner[sub];
+  state.adminPage = tab;
+  document.title = label[tab] + ' – ' + T.appName;
+  aArts.clear();
+  const main = shell('admin');
   const body = h('div.a-body', { 'aria-busy': 'true' }, aSkeleton());
-  const cur = (groups.find(g => g[2].includes(tab)) || groups[0])[0];
-  const link = k => h('a' + (k === tab ? '.on' : ''), { href: '#/admin/' + k, 'aria-current': k === tab && 'page' }, label[k]);
-  main.append(h('div.admin', null, h('div.admin-side', null, adminSideNav(groups, cur, link), adminPhoneNav(groups, cur, link)), body));
-  // phones: the second row scrolls; bring the current page into view
-  const strip = main.querySelector('.admin-mitems'), on = strip.querySelector('a.on');
-  if (on && strip.scrollWidth > strip.clientWidth) strip.scrollLeft += on.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - on.offsetWidth) / 2;
-  try { await fn(body); }
-  catch (e) {
+  aLevel = 'h1';
+  main.append(h('div.admin', null,
+    page && h('a.a-back', { href: '#/admin/' + tab }, icon('back'), label[tab]), body,
+    h('div.a-msg', { role: 'status' })));
+  try {
+    if (page) await page(body); else await fn(body, sub);
+  } catch (e) {
     if (e.status === 401 || e.status === 428) return;
     put(body, aHead(label[tab]), h('div.a-error', { role: 'alert' }, h('p', null, T.aLoadFailed), e.message && h('p.muted.small', null, e.message), h('button.btn', { onclick: () => route() }, T.retry)));
   } finally { body.removeAttribute('aria-busy'); }
 }
 
-// Wide screens: a ruled list of collapsible groups. The current page's group always stays open;
-// which of the others are folded is remembered in the browser.
-const ADMIN_FOLDED = 'kinora-admin-folded';
-function adminSideNav(groups, cur, link) {
-  let folded;
-  try { folded = new Set(JSON.parse(localStorage.getItem(ADMIN_FOLDED) || '[]')); } catch { folded = new Set(); }
-  const save = () => localStorage.setItem(ADMIN_FOLDED, JSON.stringify([...folded]));
-  return h('nav.admin-nav', { 'aria-label': T.admin }, h('div.admin-nav-title', null, T.admin), groups.map(([id, title, ks]) => {
-    const here = id === cur, open = here || !folded.has(id);
-    const items = h('div.admin-nav-items', { id: 'anav-' + id, inert: !open }, h('div', null, ks.map(link)));
-    const grp = h('div.admin-grp' + (open ? '.open' : '') + (here ? '.cur' : ''), null,
-      h('button.admin-nav-h', { type: 'button', 'aria-expanded': String(open), 'aria-controls': 'anav-' + id, 'aria-disabled': here && 'true',
-        onclick: () => {
-          if (here) return;
-          const now = !grp.classList.toggle('open');
-          if (now) folded.add(id); else folded.delete(id);
-          items.inert = now; grp.querySelector('.admin-nav-h').setAttribute('aria-expanded', String(!now)); save();
-        } }, h('span', null, title), h('span.admin-nav-n', null, ks.length), icon('chevDown')), // the current group's chevron is hidden but keeps the counts aligned
-      items);
-    return grp;
-  }));
+// The top line of the admin: its pages in place of the libraries, and the way back in place of the search.
+const adminTopNav = () => h('nav.nav', { 'aria-label': T.admin }, ADMIN_PAGES().map(([k, l]) => h('a' + (k === state.adminPage ? '.on' : ''), { href: '#/admin/' + k, 'aria-current': k === state.adminPage && 'page' }, l)));
+
+// The message bar: what has just been saved, with a way back when there is one.
+let aMsgT = null;
+function aSaid(text, undo) {
+  const box = $('.a-msg');
+  clearTimeout(aMsgT);
+  if (!box) return toast(text); // the page was left meanwhile
+  const clear = () => { clearTimeout(aMsgT); put(box); };
+  put(box, h('div.a-msg-in', null, h('span', null, text),
+    undo ? h('button.btn', { type: 'button', onclick: async e => { e.currentTarget.disabled = true; clear(); try { await undo(); aSaid(T.adUndone); } catch { /* api() showed why */ } } }, T.adUndo)
+      : h('button.btn.ghost', { type: 'button', onclick: clear }, T.adOk)));
+  aMsgT = setTimeout(clear, undo ? 20000 : 6000);
 }
 
-// Phones: two rows instead of one fifteen-item strip: the groups above, the chosen group's pages below.
-function adminPhoneNav(groups, cur, link) {
-  const items = h('div.admin-mitems');
-  const btns = groups.map(([id, title, ks]) => h('button.admin-mgrp-b', { type: 'button', 'aria-pressed': String(id === cur), onclick: () => pick(id) }, title));
-  function pick(id) {
-    groups.forEach(([g], i) => btns[i].setAttribute('aria-pressed', String(g === id)));
-    put(items, groups.find(g => g[0] === id)[2].map(link));
-    items.scrollLeft = 0;
-  }
-  put(items, groups.find(g => g[0] === cur)[2].map(link));
-  const strip = h('div.admin-mgrp', null, btns);
-  // the current group may sit past the right edge: bring it into view
-  requestAnimationFrame(() => { const on = btns[groups.findIndex(g => g[0] === cur)]; if (on) strip.scrollLeft = on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2; });
-  return h('nav.admin-mnav', { 'aria-label': T.admin }, strip, items);
+// Saves settings at once. after(values) runs with the stored values, also after an undo.
+async function aSave(patch, text, after, opts) {
+  const r = await api('PATCH', '/api/admin/settings', patch, opts);
+  if (after) after(r.values);
+  if (r.undo) aSaid(text, async () => { const b = await POST('/api/admin/settings/undo/' + r.undo); if (after) after(b.values); });
+  return r;
+}
+
+// A part of a page that follows live data: repainted only when its data changed, and the keyboard
+// (or the remote) stays on the button it was on.
+function aPart(tag, render) {
+  const el = h(tag);
+  let last;
+  return { el, show(data) {
+    const now = JSON.stringify(data);
+    if (now === last) return;
+    last = now;
+    const f = document.activeElement, key = f && el.contains(f) ? f.getAttribute('data-k') : null;
+    put(el, render(data));
+    if (key) { const again = [...el.querySelectorAll('[data-k]')].find(x => x.getAttribute('data-k') === key); if (again) again.focus({ preventScroll: true }); }
+  }, again() { last = undefined; } };
+}
+
+// Polls while the page is open; a blip (restart, Wi-Fi) only delays the next answer.
+async function aPoll(every, load, paint) {
+  let t = null, dead = false, turn = 0;
+  onCleanup(() => { dead = true; clearTimeout(t); });
+  const run = async first => {
+    clearTimeout(t);
+    const my = ++turn;
+    let d;
+    try { d = await load(first); } catch (e) { if (first) throw e; }
+    if (dead || my !== turn) return;
+    if (d) paint(d);
+    t = setTimeout(run, every);
+  };
+  await run(true);
+  return () => run(false);
+}
+
+// ------------------------------------------------------------------ pieces of the admin pages
+const aH2 = (title, side) => h('div.a-h2', null, h('h2', null, title), side);
+// a picture of a title; without one its name stands in the frame
+// (slot: a live list paints it again and again, so the loaded picture is kept and only moved)
+const aArts = new Map();
+function aArt(it, wide = true, slot = '') {
+  const key = slot && slot + it.id;
+  if (key && aArts.has(key)) return aArts.get(key);
+  const box = h('div.a-art' + (wide ? '.wide' : ''));
+  const plate = h('div.a-plate', null, it.series_title || it.title);
+  const img = h('img', { alt: '', loading: 'lazy', decoding: 'async', src: imgURL(it, !wide ? 'poster' : it.kind === 'episode' ? 'thumb' : 'backdrop') });
+  img.addEventListener('error', () => {
+    if (it.kind === 'episode' && it.series_id && !img.dataset.again) { img.dataset.again = '1'; img.src = `/api/images/${it.series_id}/backdrop`; }
+    else img.replaceWith(plate);
+  });
+  box.append(img);
+  if (key) aArts.set(key, box);
+  return box;
+}
+const aTitle = it => it.kind === 'episode' && it.series_title ? it.series_title + (it.season_num != null && it.episode_num != null ? ', ' + T.ep(it.season_num, it.episode_num) : '') : it.title;
+// name, value, bar, a line of detail; hot = close to its limit
+function aMeter(name, val, pct, sub, hot) {
+  const p = Math.max(0, Math.min(100, pct || 0));
+  return h('div.a-meter' + (hot ? '.hot' : ''), null, h('div.a-meter-h', null, h('span', null, name), h('b', null, val)),
+    h('div.bar', { role: 'progressbar', 'aria-label': name, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(p) }, h('i', { style: { width: p + '%' } })),
+    sub && h('span.a-sub', null, sub));
+}
+const aHealth = (kind, text) => h('span.a-health.' + kind, null, text);
+const aWhen = ts => {
+  const d = new Date(ts * 1000), time = d.toLocaleTimeString(T.locale, { hour: '2-digit', minute: '2-digit' });
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ts * 1000).setHours(0, 0, 0, 0)) / 864e5);
+  return days === 0 ? T.adToday(time) : days === 1 ? T.adYesterday(time) : d.toLocaleDateString(T.locale, { month: 'short', day: 'numeric' }) + ' ' + time;
+};
+const aMbit = bytesPerSec => { const m = bytesPerSec * 8 / 1e6; return T.adMbit(num(m, m > 0 && m < 10 ? 1 : 0)); };
+const aBits = bps => T.adMbit(num(bps / 1e6, bps < 1e7 ? 1 : 0));
+
+// one switch row; flip(on) saves. It goes back by itself when the save fails.
+function aSwitch(label, sub, on, flip, locked) {
+  const el = h('input.switch', { type: 'checkbox', role: 'switch', checked: on, disabled: !!locked, onchange: async () => {
+    el.disabled = true;
+    try { await flip(el.checked); } catch { el.checked = !el.checked; } finally { el.disabled = !!locked; }
+  } });
+  return h('label.a-switch', null, h('span', null, h('b', null, label), sub && h('span.a-sub', null, sub), locked && h('span.a-sub', null, T.envLocked(locked))), el);
+}
+function aToggle(s, key, label, sub, after) {
+  const row = aSwitch(label, sub, s.values[key] !== '0',
+    async on => { await aSave({ [key]: on ? '1' : '0' }, T.adSaved(label), v => { s.values = v; row.querySelector('input').checked = v[key] !== '0'; if (after) after(); }); }, s.env[key]);
+  return row;
+}
+
+// settings whose value is an API key the server can test (service name for /api/admin/keytest)
+const KEY_TEST = { tmdb_key: 'tmdb', omdb_key: 'omdb', opensubtitles_key: 'opensubtitles' };
+const KEY_STATE = { ok: 'keyStateOk', invalid: 'keyStateInvalid', login: 'keyStateLogin', limit: 'keyStateLimit', network: 'keyStateNetwork', missing: 'keyStateMissing', error: 'keyStateError' };
+
+// a text setting: saved when the field is left (or Enter); a refused value stays there with the reason under it
+function aText(s, key, label, { type = 'text', hint, oninput, attrs } = {}) {
+  const locked = s.env[key], svc = KEY_TEST[key];
+  const note = h('span.a-sub', { 'aria-live': 'polite' });
+  const say = (cls, text) => { note.className = 'a-sub' + (cls ? ' ' + cls : ''); note.textContent = text || ''; };
+  const calm = () => say('', locked ? T.envLocked(locked) : hint);
+  const el = h('input', { type, value: s.values[key] ?? '', disabled: !!locked, autocomplete: 'off', placeholder: svc ? T.adNotSet : null, ...attrs });
+  const test = async () => {
+    if (!el.value.trim()) return calm();
+    say('', T.keyTesting);
+    try {
+      const r = await POST('/api/admin/keytest', { service: svc, key: el.value }, { quiet: true });
+      say(r.ok ? 'ok' : r.state === 'limit' || r.state === 'network' ? '' : 'bad', (T[KEY_STATE[r.state]] || T.keyStateError) + (r.detail && !r.ok ? ' (' + srv(r.detail) + ')' : ''));
+    } catch (e) { say('bad', e.message); }
+  };
+  const take = v => { s.values = v; el.value = v[key] ?? ''; if (oninput) oninput(el.value); if (svc) test(); };
+  el.addEventListener('input', () => {
+    const m = svc && /[?&](?:apikey|api_key)=([^&#\s]+)/i.exec(el.value); // a whole example URL pasted: keep only the key
+    if (m) el.value = decodeURIComponent(m[1]);
+    calm();
+    if (oninput) oninput(el.value);
+  });
+  el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); el.blur(); el.focus(); } });
+  el.addEventListener('change', async () => {
+    if (el.value === (s.values[key] ?? '')) return;
+    try { await aSave({ [key]: el.value }, T.adSaved(label), take, { quiet: true }); if (!svc) calm(); }
+    catch (e) { say('bad', e.message); }
+  });
+  calm();
+  return h('label.field.a-field', null, h('span', null, label), svc ? h('div.key-row', null, el, h('button.btn', { type: 'button', onclick: test }, T.keyTest)) : el, note);
+}
+function aSelect(s, key, label, opts, hint, after) {
+  const locked = s.env[key];
+  const el = h('select', { disabled: !!locked, onchange: async () => {
+    try { await aSave({ [key]: el.value }, T.adSaved(label), v => { s.values = v; el.value = v[key] || opts[0][0]; if (after) after(); }); }
+    catch { el.value = s.values[key] || opts[0][0]; }
+  } }, opts.map(([v, l]) => h('option', { value: v }, l)));
+  el.value = s.values[key] || opts[0][0];
+  return h('label.field.a-field', null, h('span', null, label), el, h('span.a-sub', null, locked ? T.envLocked(locked) : hint));
 }
 
 // shared admin building blocks: page head, sections, tables, states
-const aHead = (title, lede, ...acts) => h('header.a-head', null, h('div.a-head-t', null, h('h1', null, title), lede && h('p.a-lede', null, lede)),
+const aHead = (title, lede, ...acts) => h('header.a-head', null, h('div.a-head-t', null, h(aLevel, null, title), lede && h('p.a-lede', null, lede)),
   acts.filter(Boolean).length > 0 && h('div.a-acts', null, acts));
 // a stacked section: heading (with an optional hint and actions) above its content
 const aSec = (title, hint, acts, ...kids) => h('section.a-sec', null,
-  h('div.a-sec-h', null, h('div', null, h('h2', null, title), hint && h('p.a-hint', null, hint)), acts && h('div.a-acts', null, acts)), ...kids);
+  h('div.a-sec-h', null, h('div', null, h(aLevel === 'h1' ? 'h2' : 'h3', null, title), hint && h('p.a-hint', null, hint)), acts && h('div.a-acts', null, acts)), ...kids);
 // a settings section: title and explanation on the left, the controls on the right
-const aSplit = (title, hint, ...kids) => h('section.a-split', null, h('div.a-split-h', null, h('h2', null, title), hint && h('p.a-hint', null, hint)), h('div.a-split-b', null, ...kids));
+const aSplit = (title, hint, ...kids) => h('section.a-split', null, h('div.a-split-h', null, h(aLevel === 'h1' ? 'h2' : 'h3', null, title), hint && h('p.a-hint', null, hint)), h('div.a-split-b', null, ...kids));
 // a table with a header row; ".a-stack" turns rows into labelled blocks on phones
 const aTable = (cols, rows, cls = '') => h('div.scroll-x', null, h('table.tbl.a-tbl' + cls, null,
   h('thead', null, h('tr', null, cols.map(c => h('th', null, c)))), h('tbody', null, rows)));
@@ -4288,63 +4416,283 @@ const aBar = (done, total) => h('div.bar', null, h('i', { style: { width: (total
 const aSkeleton = () => h('div.a-skel', { role: 'status', 'aria-label': T.loading }, h('i.w30'), h('i.w60'), h('i'), h('i'), h('i.w80'));
 const emptyNote = (title, hint, action) => h('div.empty-note', null, h('p', null, title), hint && h('p.muted.small', null, hint), action);
 
-async function adminDash(body) {
-  let t, dead = false;
-  // a new install whose first-run wizard was not finished: offer to continue it (or to put it away)
-  const wiz = await GET('/api/admin/setup/status', { quiet: true }).catch(() => null);
-  let wizNote = wiz && wiz.pending && h('div.wiz-note', null,
-    h('div', null, h('b', null, T.wizDashTitle), h('p.muted.small', null, T.wizDashHint)),
-    h('div.row-gap', null, h('a.btn.primary', { href: '#/setup/' + WIZ[0] }, T.wizDashContinue),
-      h('button.btn.ghost', { onclick: async () => { await POST('/api/admin/setup/finish', {}); wizNote.remove(); wizNote = null; } }, T.wizDashDismiss)));
-  const render = async first => {
-    let d;
-    try { d = await GET('/api/admin/dashboard', { quiet: !first }); }
-    catch (e) { if (first) throw e; if (!dead) t = setTimeout(render, 5000); return; } // a blip (restart, Wi-Fi) only delays the refresh
-    if (!state.libs) state.libs = await GET('/api/libraries', { quiet: true }).catch(() => null); // the scan table names the libraries
-    if (dead) return;
-    if (updWait) { // an update started here: the new version answering ends the wait
-      const a = parseVer(d.version), b = parseVer(updWait.target);
-      if (a && b && a.every((x, i) => x === b[i])) { updWait = null; toast(T.updDone(d.version)); setTimeout(() => location.reload(), 1500); }
-      else if (Date.now() - updWait.since > 10 * 60e3) { updWait = null; toast(T.updSlow, true); } // a Docker image pull can be slow
-    }
-    const up = d.uptime_sec, uptime = up < 60 ? T.uptimeUnder1 : up < 3600 ? T.min(Math.floor(up / 60)) : up > 86400 ? T.uptimeDH(Math.floor(up / 86400), Math.floor(up / 3600) % 24) : T.uptimeHM(Math.floor(up / 3600), Math.floor(up / 60) % 60);
-    const stat = (v, l) => h('div.stat', null, h('b', { title: String(v) }, v), h('span', null, l));
-    const group = (title, stats, foot) => h('div.a-ledger-g', null, h('h2.a-eyebrow', null, title), h('div.a-stats', null, stats), foot);
-    put(body, aHead(T.aDash, T.aLedeDash), wizNote || null,
-      h('div.a-ledger', null,
-        group(T.aGroupLibrary, [stat(d.library.movies, T.statMovies), stat(d.library.series, T.statSeries), stat(d.library.episodes, T.statEpisodes), stat(fmtBytes(d.library.bytes), T.size)]),
-        group(T.aServer, [stat(d.transcodes.length, T.activeTranscodes), stat(d.parties.rooms, T.parties), stat(uptime, T.uptime)],
-          verLine(d.version, d.update, async btn => {
-            btn.disabled = true;
-            try { await POST('/api/admin/update-check'); } catch {}
-            if (!dead) { clearTimeout(t); render(); }
-          }, async btn => {
-            if (!await confirmBox(T.updConfirm(d.update.latest), T.updNow, h('p.muted', null, T.updConfirmBody))) return;
-            btn.disabled = true;
-            try { await POST('/api/admin/update-apply'); updWait = { target: d.update.latest, since: Date.now() }; }
-            catch { /* api() already showed the error */ }
-            if (!dead) { clearTimeout(t); render(); }
-          }, async (sel, channel) => {
-            sel.disabled = true;
-            try { await POST('/api/admin/update-channel', { channel }); await POST('/api/admin/update-check'); } catch {}
-            if (!dead) { clearTimeout(t); render(); }
-          }))),
-      (d.scans || []).flatMap(s => s.offline || []).map(o => h('p.a-warn', null, (o.empty ? T.folderEmpty : T.folderOffline)(o.path))),
-      d.party_reports > 0 && h('p.a-warn', null, T.aReportsOpen(d.party_reports), ' ', h('a', { href: '#/admin/reports' }, T.aReports + ' →')),
-      aSec(T.activeTranscodes, null, null, d.transcodes.length
-        ? aTable([T.title, T.aColMode, T.encoder, T.time], d.transcodes.map(s => h('tr', null, tdl('', T.title, h('b', null, s.title)), tdl('', T.aColMode, s.mode), tdl('.mono.small', T.encoder, s.encoder), tdl('', T.time, fmtTime(s.seconds)))), '.a-stack')
-        : h('p.a-quiet', null, T.noActiveTranscodes)),
-      aSec(T.scans, null, h('a.btn.ghost', { href: '#/admin/libraries' }, T.aLibs + ' →'), scanTable(d.scans)),
-      aSec(T.selectedEnc, null, h('a.btn.ghost', { href: '#/admin/transcode' }, T.aTranscode + ' →'),
-        h('p', null, h('b', null, srv(d.encoder_selected.label))), h('p.muted.small', null, T.tonemap + ': ' + (d.tonemap ? T.yes : T.no))));
-    t = setTimeout(render, 5000);
-  };
-  onCleanup(() => { dead = true; clearTimeout(t); });
-  await render(true);
+// ------------------------------------------------------------------ who is watching (/api/admin/live)
+const aWho = v => v.profile || v.user || '–';
+const aDevice = v => v.device || T.platforms[v.platform] || v.platform || '';
+const aNet = v => ({ lan: T.adNetLan, tailscale: 'Tailscale', remote: T.adNetRemote })[v.network] || '';
+const aMode = v => v.mode === 'direct' ? T.adModeDirect : v.mode === 'transcode' ? T.adModeTranscode
+  : (v.output && v.output.audio_copy) ? T.adModeRepack : T.adModeAudio;
+const aHeight = w => w >= 3000 ? '4K' : w >= 1800 ? '1080p' : w >= 1200 ? '720p' : w >= 1 ? '480p' : '';
+const aCodec = c => ({ h264: 'H.264', hevc: 'HEVC', h265: 'HEVC', av1: 'AV1', vp9: 'VP9', vp8: 'VP8', mpeg2video: 'MPEG-2', aac: 'AAC', ac3: 'Dolby Digital', eac3: 'Dolby Digital Plus', dts: 'DTS', truehd: 'TrueHD', flac: 'FLAC', opus: 'Opus', mp3: 'MP3' })[c] || (c || '').toUpperCase();
+const aOutCodec = enc => /hevc|265/.test(enc || '') ? 'HEVC' : /av1/.test(enc || '') ? 'AV1' : 'H.264';
+const aSource = v => [v.item.year, [aHeight(v.source.width), v.source.hdr].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+const aSpeed = o => o && o.running && o.speed > 0 ? T.adSpeed(num(o.speed, 1)) : '';
+function aOut(v) {
+  const rate = v.source.bitrate > 0 ? aBits(v.source.bitrate) : '';
+  if (v.mode === 'direct') return [T.adOutOriginal, rate].filter(Boolean).join(', ');
+  if (v.output.video_copy) return [T.adOutPicture, rate].filter(Boolean).join(', ');
+  return [[aHeight(v.output.width), aOutCodec(v.output.encoder)].filter(Boolean).join(' '), v.output.bitrate > 0 && aBits(v.output.bitrate), aSpeed(v.output)].filter(Boolean).join(', ');
 }
-// The version footer of the dashboard: the running version, and next to it whether GitHub has a newer release.
-// the update the dashboard started ({ target, since }); kept across re-renders and admin page changes
+function aState(v) {
+  if (v.paused) return aHealth('off', T.adPaused);
+  if (v.position == null) return aHealth('off', T.adStarting); // nothing heard from the player yet
+  if (v.stalls_recent > 0) return aHealth('bad', T.adStallsNow(v.stalls_recent));
+  if (v.output && !v.output.video_copy && v.output.running && v.output.speed > 0 && v.output.speed < 1) return aHealth('bad', T.adTooSlow);
+  if (v.stalls == null) return aHealth('off', T.adNoStallData);
+  return aHealth('ok', T.adSmooth);
+}
+const aPos = v => v.position == null ? '' : fmtTime(v.position) + (v.duration ? ' / ' + fmtTime(v.duration) : '');
+const aLast = log => log && log.length ? T.adLastPlay(log[0].profile || log[0].user, aLogTitle(log[0]), aWhen(log[0].at)) : '';
+const aLogTitle = e => aTitle({ kind: e.kind, title: e.title, series_title: e.series, season_num: e.season, episode_num: e.episode });
+
+// the machine: five figures, only the ones the system tells
+const tempDisk = host => (host.disks || []).find(d => (d.roles || []).includes('temp'));
+function aLoad(host, plays) {
+  const out = [];
+  if (host.cpu) out.push(['cpu', T.adCpu, Math.round(host.cpu.percent) + '%', host.cpu.percent, [T.adCores(host.cpu.cores), host.cpu.temp_c && Math.round(host.cpu.temp_c) + ' °C'].filter(Boolean).join(', ')]);
+  if (host.gpu) out.push(['gpu', T.adGpu, Math.round(host.gpu.percent) + '%', host.gpu.percent, host.gpu.temp_c ? Math.round(host.gpu.temp_c) + ' °C' : '']);
+  if (host.memory) out.push(['mem', T.adMemory, fmtBytes(host.memory.used), host.memory.used / host.memory.total * 100, T.adOf(fmtBytes(host.memory.total))]);
+  if (host.net) {
+    const far = plays.filter(v => v.network === 'remote' || v.network === 'tailscale').reduce((n, v) => n + v.send_rate, 0);
+    // there is no "full" for the network, so its bar only shows whether anything goes out (100 Mb/s = full width)
+    out.push(['net', T.adNetOut, aMbit(host.net.out), Math.min(100, host.net.out * 8 / 1e6), far > 0 ? T.adNetFar(aMbit(far)) : T.adNetIn(aMbit(host.net.in))]);
+  }
+  return out;
+}
+function aDiskMeter(d) {
+  const name = [d.roles.includes('temp') && T.adDiskTemp, (d.names || []).join(', '), d.roles.includes('data') && T.adDiskData].filter(Boolean).join(' + ');
+  const used = (1 - d.free / d.total) * 100, busy = d.busy != null;
+  const hot = busy ? d.busy >= 90 : used >= 95;
+  return aMeter(name, busy ? T.adBusy(Math.round(d.busy)) : T.adFull(Math.round(used)), busy ? d.busy : used,
+    [busy && hot && T.adDiskHot, d.path, T.adFree(fmtBytes(d.free))].filter(Boolean).join(', '), hot);
+}
+
+async function adminDash(body) {
+  // a new install whose first-run wizard was not finished: offer to continue it (or to put it away)
+  let wiz = await GET('/api/admin/setup/status', { quiet: true }).catch(() => null);
+  const gone = new Set(); // cards dealt with: they must not come back until the next answer
+  const hero = aPart('section.a-now', ({ v, more, last }) => v ? [
+    h('div.a-now-art', { 'aria-hidden': 'true' }, aArt(v.item, true, 'now')),
+    h('div.a-now-b', null, h('span.a-now-k', null, T.adNowPlaying), h('h1', null, v.item.series_title || v.item.title),
+      h('p.a-now-meta', null, [v.item.kind === 'episode' && v.item.season_num != null ? T.ep(v.item.season_num, v.item.episode_num) + ' ' + v.item.title : '', aSource(v), v.position != null && T.adAt(fmtTime(v.position))].filter(Boolean).join('  ·  ')),
+      h('p', null, h('b', null, T.adWatches(aWho(v))), [aDevice(v), aNet(v)].filter(Boolean).map(x => ', ' + x).join('')),
+      h('p', null, aMode(v) + ': ' + aOut(v)), h('p', null, aState(v)),
+      h('div.actions', null, h('a.btn.primary', { href: '#/admin/playback', 'data-k': 'plays' }, more > 0 ? T.adAllPlays(more + 1) : T.adPlayDetails)))]
+    : h('div.a-idle', null, h('h1', null, T.adNobody), last && h('p', null, last), h('a.btn', { href: '#/admin/playback', 'data-k': 'plays' }, T.adRecent)));
+  const others = aPart('section.a-others', list => list.map(v => h('a.a-other', { href: '#/admin/playback', 'data-k': v.id }, aArt(v.item, true, 'other'),
+    h('span', null, h('b', null, aTitle(v.item)), h('span', null, [aWho(v), aDevice(v)].filter(Boolean).join(', ')), h('span.a-sub', null, [aMode(v), aNet(v)].filter(Boolean).join(', '))))));
+  const load = aPart('div.a-fig', rows => rows.map(([, name, val, pct, sub, hot]) => aMeter(name, val, pct, sub, hot || pct >= 90 && name !== T.adNetOut)));
+  const loadSec = h('section.a-block', null, aH2(T.adServerNow, h('a', { href: '#/admin/playback' }, T.adLoadMore)), load.el);
+  const todo = aPart('section.a-block', cards => [aH2(cards.length ? T.adTodo(cards.length) : T.adTodoNone),
+    cards.length ? h('div.a-cards', null, cards.map(c => cardOf[c.type](c))) : h('p.a-quiet', null, T.adTodoNoneSub)]);
+  const libBox = aPart('div', l => [aH2(T.adInLibrary, h('a', { href: '#/admin/library' }, T.aGroupLibrary)), h('div.a-nums', null,
+    [[num(l.movies, 0), T.statMovies], [num(l.series, 0), T.statSeries], [num(l.episodes, 0), T.statEpisodes], [fmtBytes(l.bytes), T.adOnDisk]].map(([n, x]) => h('div', null, h('b', null, n), h('span', null, x))))]);
+  const bg = aPart('div', ({ jobs, line }) => [aH2(T.adBackground), jobs.length ? jobs.map(j => aMeter(j.name, j.val, j.pct, j.sub)) : h('p.a-quiet', null, T.adNoJobs), h('p.a-sub.a-verline', null, line)]);
+  put(body, hero.el, others.el, loadSec, todo.el, h('section.a-block.a-two', null, libBox.el, bg.el));
+
+  const act = (label, cls, fn, k) => h('button.btn' + cls, { type: 'button', 'data-k': k, onclick: async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try { await fn(); } catch { /* api() showed why */ } finally { b.disabled = false; }
+  } }, label);
+  const drop = (c, text) => { gone.add(c.key); aSaid(text); again(); };
+  const cardOf = {
+    request: ({ key, r }) => h('article.a-card', null, h('div.a-art.poster', null, r.poster ? h('img', { src: r.poster, alt: '', loading: 'lazy' }) : h('div.a-plate', null, r.title)),
+      h('h3', null, r.title), h('p.a-sub', null, T.adAsked(r.user_name || '–', ago(Date.now() / 1000 - r.created_at))),
+      h('div.a-card-acts', null, act(T.reqApprove, '.primary', async () => { await POST(`/api/admin/acquire/requests/${r.id}/approve`, {}); drop({ key }, T.reqApprovedToast(r.title)); }, key + 'y'),
+        act(T.reqDeny, '.ghost', () => denyRequest(r, () => drop({ key }, T.adDenied(r.title))), key + 'n'))),
+    grab: ({ key, g }) => h('article.a-card', null, h('div.a-plate', null, T.adStuck), h('h3', null, g.title), h('p.a-sub', null, srv(g.error) || g.release_title),
+      h('div.a-card-acts', null, act(T.retry, '', async () => { await POST(`/api/admin/acquire/grabs/${g.id}/retry`); drop({ key }, T.adRetried(g.title)); }, key + 'y'),
+        h('a.btn.ghost', { href: '#/admin/acquire' }, T.adLook))),
+    report: ({ key, p }) => h('article.a-card', null, h('div.a-plate.quote', null, T.adQuote(p.text)), h('h3', null, T.adReported), h('p.a-sub', null, T.adReportedBy(p.sender_name, p.reporter_name)),
+      h('div.a-card-acts', null, act(T.aReportClose, '', async () => { await api('DELETE', '/api/admin/party-reports/' + p.id); drop({ key }, T.aReportClosed); }, key + 'y'),
+        h('a.btn.ghost', { href: '#/admin/people/reports' }, T.adLook))),
+    folder: ({ key, o }) => h('article.a-card', null, h('div.a-plate', null, T.adFolderGone, h('small.mono', null, o.path)), h('h3', null, o.name), h('p.a-sub', null, o.empty ? T.adFolderEmpty : T.adFolderHint),
+      h('div.a-card-acts', null, act(T.retry, '', async () => { await POST(`/api/libraries/${o.id}/scan`); aSaid(T.adLookingAgain(o.path)); again(); }, key + 'y'))),
+    update: ({ u }) => h('article.a-card', null, h('div.a-plate', null, 'Kinora ' + u), h('h3', null, T.adUpdate), h('p.a-sub', null, T.adUpdateSub),
+      h('div.a-card-acts', null, h('a.btn', { href: '#/admin/settings/system' }, T.adLook))),
+    wizard: () => h('article.a-card', null, h('div.a-plate', null, T.wizReopenTitle), h('h3', null, T.wizDashTitle), h('p.a-sub', null, T.wizDashHint),
+      h('div.a-card-acts', null, h('a.btn.primary', { href: '#/setup/' + WIZ[0] }, T.wizDashContinue),
+        act(T.wizDashDismiss, '.ghost', async () => { await POST('/api/admin/setup/finish', {}); wiz = null; again(); }, 'wizn'))),
+  };
+  let slow = null, slowAt = 0;
+  const again = () => { slowAt = 0; refresh(); };
+  const refresh = await aPoll(5000, async first => {
+    if (!slow || Date.now() - slowAt > 15000) {
+      const q = { quiet: true };
+      const [reqs, queue, rep, tp] = await Promise.all([GET('/api/admin/acquire/requests', q).catch(() => []), GET('/api/admin/acquire/queue', q).catch(() => []),
+        GET('/api/admin/party-reports', q).catch(() => ({ reports: [] })), GET('/api/admin/trickplay', q).catch(() => null)]);
+      slow = { reqs, queue, rep: rep.reports || [], tp }; slowAt = Date.now();
+    }
+    if (!state.libs) state.libs = await GET('/api/libraries', { quiet: true }).catch(() => null);
+    const [d, live] = await Promise.all([GET('/api/admin/dashboard', { quiet: !first }), GET('/api/admin/live?log=1', { quiet: !first })]);
+    return { d, live };
+  }, ({ d, live }) => {
+    updateAnswered(d);
+    const plays = live.plays, libName = id => ((state.libs || []).find(l => l.id === id) || {}).name || '#' + id;
+    hero.show({ v: plays[0], more: plays.length - 1, last: aLast(live.log) });
+    hero.el.classList.toggle('idle', !plays.length);
+    others.show(plays.slice(1, 7));
+    others.el.hidden = plays.length < 2;
+    const rows = aLoad(live.host, plays), td = tempDisk(live.host);
+    if (td) rows.push(['disk', T.adDiskTempShort, td.busy != null ? Math.round(td.busy) + '%' : fmtBytes(td.free), td.busy != null ? td.busy : (1 - td.free / td.total) * 100, td.busy != null && td.busy >= 90 ? T.adDiskHot : T.adFree(fmtBytes(td.free))]);
+    load.show(rows);
+    loadSec.hidden = !rows.length;
+    const all = [
+      ...(wiz && wiz.pending ? [{ type: 'wizard', key: 'wiz' }] : []),
+      ...(d.scans || []).flatMap(s => (s.running ? [] : s.offline || []).map(o => ({ type: 'folder', key: 'f' + o.path, o: { ...o, id: s.library_id, name: libName(s.library_id) } }))),
+      ...slow.reqs.filter(r => r.status === 'pending').map(r => ({ type: 'request', key: 'r' + r.id, r })),
+      ...slow.queue.filter(g => g.status === 'failed').map(g => ({ type: 'grab', key: 'g' + g.id, g })),
+      ...slow.rep.map(p => ({ type: 'report', key: 'p' + p.id, p })),
+      ...(d.update && d.update.available ? [{ type: 'update', key: 'u', u: d.update.latest }] : []),
+    ];
+    for (const k of [...gone]) if (!all.some(c => c.key === k)) gone.delete(k); // really gone: should it come back, show it
+    todo.show(all.filter(c => !gone.has(c.key)));
+    libBox.show(d.library);
+    bg.show({ jobs: aJobs(d, live, slow), line: [T.adVersion(d.version), T.adUp(aUptime(d.uptime_sec)), d.parties.rooms > 0 && T.adParties(d.parties.rooms)].filter(Boolean).join(' ') });
+  });
+}
+const aUptime = up => up < 60 ? T.uptimeUnder1 : up < 3600 ? T.min(Math.floor(up / 60)) : up > 86400 ? T.uptimeDH(Math.floor(up / 86400), Math.floor(up / 3600) % 24) : T.uptimeHM(Math.floor(up / 3600), Math.floor(up / 60) % 60);
+// what else keeps the server busy: downloads, scans, downloads for devices, timeline pictures
+function aJobs(d, live, { queue, tp, seg }) {
+  const libName = id => ((state.libs || []).find(l => l.id === id) || {}).name || '#' + id;
+  const watching = live.plays.some(v => v.output && !v.paused);
+  return [
+    ...queue.filter(g => g.status === 'downloading' || g.status === 'importing').slice(0, 6).map(g => ({ name: T.adJobGrab(g.title), pct: g.progress * 100, val: num(g.progress * 100, 0) + '%' + (g.speed > 0 ? ', ' + fmtSpeed(g.speed) : ''), sub: g.eta > 0 ? T.adLeft(fmtRuntime(g.eta)) : acqStateLabel(g.status) })),
+    ...(d.scans || []).filter(s => s.running).map(s => ({ name: T.adJobScan(libName(s.library_id)), pct: s.total ? s.done / s.total * 100 : 0, val: `${s.done} / ${s.total}`, sub: T.phase[s.phase] })),
+    ...live.downloads.map(j => ({ name: T.adJobDevice(j.title), pct: j.progress * 100, val: j.status === 'queued' ? T.adQueued : num(j.progress * 100, 0) + '%', sub: [j.user, j.quality].filter(Boolean).join(', ') })),
+    ...(tp && tp.queue > 0 ? [{ name: T.aTrickplay, pct: tp.ready / (tp.ready + tp.queue) * 100, val: watching ? T.adWaits : `${tp.ready} / ${tp.ready + tp.queue}`, sub: T.adTpLeft(tp.queue) }] : []),
+    ...(seg && seg.queue > 0 ? [{ name: T.aSegments, pct: seg.stats && seg.stats.episodes ? seg.stats.analysed / seg.stats.episodes * 100 : 0, val: watching ? T.adWaits : seg.stats ? `${seg.stats.analysed} / ${seg.stats.episodes}` : '', sub: seg.running || T.adTpLeft(seg.queue) }] : []),
+  ];
+}
+// the reason dialog of a refused request, shared by the overview, the pipeline and the request list
+function denyRequest(r, done) {
+  const note = h('input', { type: 'text', placeholder: T.reqDenyNotePh });
+  modal(T.reqDenyAsk(r.title), field(T.reqDenyNote, note), close => [h('button.btn', { onclick: close }, T.cancel),
+    h('button.btn.danger', { onclick: async () => { await POST(`/api/admin/acquire/requests/${r.id}/deny`, { note: note.value }); close(); done(); } }, T.reqDeny)]);
+}
+
+// ------------------------------------------------------------------ playback page
+async function adminPlayback(body, sub) {
+  let sel = '', sure = '', extra = null, extraAt = 0, last = null;
+  const settings = await GET('/api/admin/settings');
+  const head = aPart('header.a-head', ({ n, kinds }) => h('div.a-head-t', null, h('h1', null, n ? T.adPlaysN(n) : T.adNobody), h('p.a-lede', null, (n ? kinds + ' ' : T.adIdleLede + ' ') + T.adRefresh)));
+  const set = (id, on) => { sel = on || sel; sure = id; paint(last); };
+  const list = aPart('section.a-block', ({ plays, sel, sure, lastLine }) => [aH2(T.adWhoNow), plays.length ? plays.map(v => h('article.a-view' + (v.id === sel && plays.length > 1 ? '.on' : ''), null,
+    aArt(v.item, true, 'row'),
+    h('div', null, h('h3', null, aTitle(v.item)), h('span.a-sub', null, [aSource(v), aCodec(v.source.video_codec)].filter(Boolean).join(', ')),
+      v.duration > 0 && v.position != null && h('div.bar', { role: 'progressbar', 'aria-label': aTitle(v.item), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(v.position / v.duration * 100) }, h('i', { style: { width: v.position / v.duration * 100 + '%' } })),
+      h('span.a-sub', null, aPos(v))),
+    h('div', null, h('b', null, aWho(v)), h('span', null, aDevice(v)), h('span.a-sub', null, [v.app_version && 'Kinora ' + v.app_version, aNet(v)].filter(Boolean).join(', '))),
+    h('div', null, h('b', null, aMode(v)), h('span.a-sub', null, aOut(v)), aState(v)),
+    h('div.a-view-acts', null, sure === v.id
+      ? [h('button.btn.danger', { type: 'button', 'data-k': v.id + 'a', onclick: () => stop(v) }, T.adStopSure), h('button.btn.ghost', { type: 'button', 'data-k': v.id + 'b', onclick: () => set('') }, T.cancel)]
+      : [plays.length > 1 && h('button.btn', { type: 'button', 'data-k': v.id + 'p', 'aria-pressed': String(v.id === sel), onclick: () => set('', v.id) }, T.adPath),
+        h('button.btn.ghost', { type: 'button', 'data-k': v.id + 'a', onclick: () => set(v.id) }, T.adStop)]))) : h('p.a-idle-note', null, T.adIdleNote, lastLine && ' ' + lastLine)]);
+  const stop = async v => {
+    sure = '';
+    try { await api('DELETE', '/api/admin/live/' + encodeURIComponent(v.id)); aSaid(T.adStopped(aWho(v))); } catch { /* api() showed why */ }
+    again();
+  };
+  // from the file to the screen: one step for each thing the server does to it
+  const path = aPart('section.a-block', v => {
+    if (!v) return null;
+    const o = v.output, step = (pic, name, sub) => h('li', null, pic, h('b', null, name), h('span.a-sub', null, sub));
+    const word = (big, foot) => h('div.a-plate', null, big, foot && h('small', null, foot));
+    const steps = [step(aArt(v.item, true, 'file'), T.adStepFile, [aCodec(v.source.video_codec), aHeight(v.source.width), v.source.hdr, aCodec(v.source.audio_codec), (v.source.container || '').toUpperCase()].filter(Boolean).join(', '))];
+    if (o && !o.video_copy) {
+      if (o.tonemap) steps.push(step(word(v.source.hdr || 'HDR', '→ SDR'), T.adStepTone, T.adStepToneSub));
+      if (o.burn_subtitle) steps.push(step(word(T.adStepSubWord), T.adStepSub, T.adStepSubSub));
+      steps.push(step(word(srv(o.encoder_label || o.encoder || ''), aSpeed(o)), T.adStepEncode, [aOutCodec(o.encoder), aHeight(o.width), o.bitrate > 0 && aBits(o.bitrate)].filter(Boolean).join(', ')));
+    } else if (o && o.audio_copy === false && v.source.audio_codec) steps.push(step(word(aCodec(v.source.audio_codec), '→ AAC'), T.adModeAudio, T.adStepAudioSub));
+    else if (o) steps.push(step(word((v.source.container || '').toUpperCase(), '→ HLS'), T.adModeRepack, T.adStepRepackSub));
+    steps.push(step(aArt(v.item, true, 'screen'), T.adStepPlayer, v.buffered != null ? T.adAhead(Math.round(v.buffered)) : aDevice(v)));
+    const why = (v.reasons || []).map(srv).join('; ');
+    return [aH2(T.adPathOf(aTitle(v.item))), why && h('p.a-why', null, why[0].toUpperCase() + why.slice(1) + '.'), h('ol.a-path', null, steps)];
+  });
+  const machine = aPart('div', rows => [aH2(T.adMachine), rows.length ? rows.map(([, name, val, pct, sub]) => aMeter(name, val, pct, sub, pct >= 90 && name !== T.adNetOut)) : h('p.a-quiet', null, T.adNoLoad)]);
+  const disks = aPart('div', l => [aH2(T.adDisks), l.map(aDiskMeter)]);
+  const hour = aPart('div', pts => {
+    const have = pts.filter(p => p.busy != null), t = p => new Date(p.at * 1000).toLocaleTimeString(T.locale, { hour: '2-digit', minute: '2-digit' });
+    const max = have.reduce((a, b) => b.busy > a.busy ? b : a), now = have[have.length - 1];
+    return [aH2(T.adHour), h('div.a-hour', { role: 'img', 'aria-label': T.adHourLabel(Math.round(now.busy), Math.round(max.busy), t(max)) },
+      pts.map(p => h('span' + (p.busy >= 90 ? '.hot' : ''), { title: t(p) + (p.busy != null ? ', ' + Math.round(p.busy) + '%' : '') }, h('i', { style: { height: (p.busy || 0) + '%' } })))),
+    h('div.a-hour-x', { 'aria-hidden': 'true' }, h('span', null, t(pts[0])), h('span', null, t(pts[Math.floor(pts.length / 2)])), h('span', null, T.adNow)), h('p.a-sub', null, T.adHourHint)];
+  });
+  const log = aPart('div', rows => [aH2(T.adRecent), rows.length ? aTable([T.adColWhen, T.adColWho, T.adColWhat, T.adColHow, T.adColStall], rows.map(e => h('tr', null,
+    tdl('.nowrap', T.adColWhen, aWhen(e.at)), tdl('', T.adColWho, [e.profile || e.user, e.device || T.platforms[e.platform]].filter(Boolean).join(', ')), tdl('', T.adColWhat, h('b', null, aLogTitle(e))),
+    tdl('', T.adColHow, aMode({ mode: e.mode, output: e })), tdl('', T.adColStall, e.stopped && [h('span', null, T.adLogStopped), h('br')],
+      e.stalls == null ? h('span.muted', null, T.adNoData) : e.stalls ? h('span.bad', null, T.adStallsN(e.stalls) + (e.temp_busy >= 80 ? ', ' + T.adStallDisk(Math.round(e.temp_busy)) : '')) : T.adNoStall))), '.a-stack') : h('p.a-quiet', null, T.adLogEmpty)]);
+  const jobs = aPart('section.a-block', l => [aH2(T.adAlso, h('a', { href: '#/admin/acquire' }, T.adDownloads)), l.length ? h('div.a-fig', null, l.map(j => aMeter(j.name, j.val, j.pct, j.sub))) : h('p.a-quiet', null, T.adNoJobs)]);
+  const enc = h('section.a-block.a-two.wide-first', { id: 'a-encoder' });
+  const hourLog = h('section.a-block.a-two', null, hour.el, log.el);
+  put(body, head.el, list.el, path.el, h('section.a-block.a-two', null, machine.el, disks.el), hourLog, jobs.el, enc);
+
+  const paint = d => {
+    if (!d) return;
+    last = d;
+    const { live, dash } = d, plays = live.plays;
+    if (!plays.some(v => v.id === sel)) sel = plays.length ? plays[0].id : '';
+    if (!plays.some(v => v.id === sure)) sure = '';
+    const count = {};
+    for (const v of plays) count[aMode(v)] = (count[aMode(v)] || 0) + 1;
+    head.show({ n: plays.length, kinds: Object.entries(count).map(([k, n]) => n + ' × ' + k).join(', ') + '.' });
+    list.show({ plays, sel, sure, lastLine: aLast(live.log) });
+    path.show(plays.find(v => v.id === sel) || null);
+    path.el.hidden = !plays.length;
+    machine.show(aLoad(live.host, plays));
+    disks.show(live.host.disks);
+    const pts = live.host.temp_history || [];
+    hour.el.hidden = !pts.some(p => p.busy != null);
+    hourLog.classList.toggle('one', hour.el.hidden);
+    if (!hour.el.hidden) hour.show(pts);
+    log.show(live.log);
+    jobs.show(aJobs(dash, live, extra));
+  };
+  const again = await aPoll(5000, async first => {
+    if (!extra || Date.now() - extraAt > 15000) {
+      const q = { quiet: true };
+      const [queue, tp, seg] = await Promise.all([GET('/api/admin/acquire/queue', q).catch(() => []), GET('/api/admin/trickplay', q).catch(() => null), GET('/api/admin/segments', q).catch(() => null)]);
+      extra = { queue, tp, seg }; extraAt = Date.now();
+    }
+    if (!state.libs) state.libs = await GET('/api/libraries', { quiet: true }).catch(() => null);
+    const [dash, live] = await Promise.all([GET('/api/admin/dashboard', { quiet: !first }), GET('/api/admin/live', { quiet: !first })]);
+    return { dash, live };
+  }, paint);
+
+  // which encoder: the self-test's times side by side, the shorter bar is the faster one
+  const paintEnc = d => {
+    const res = d.encoders || [], ok = res.filter(e => e.ok && (e.codec || 'h264') === 'h264').sort((a, b) => a.ms - b.ms), bad = res.filter(e => !e.ok), other = res.filter(e => e.ok && (e.codec || 'h264') !== 'h264');
+    const max = Math.max(1, ...ok.map(e => e.ms)), used = d.encoder_selected.name, locked = settings.env.encoder;
+    const again = async () => paintEnc(await GET('/api/admin/dashboard'));
+    const pick = async e => { try { await aSave({ encoder: e.name }, T.adEncSaved(srv(e.label)), v => { settings.values = v; again(); }); } catch { /* api() showed why */ } };
+    const test = h('button.btn', { type: 'button', onclick: async () => {
+      test.disabled = true; test.textContent = T.hwTesting;
+      try { const r = await POST('/api/admin/hwtest'); aSaid(T.adTested(r.results.filter(x => x.ok).length, r.results.filter(x => !x.ok).length)); await again(); } catch { test.disabled = false; test.textContent = T.hwTest; }
+    } }, T.hwTest);
+    put(enc, h('div', null, aH2(T.adFastest, test), h('p', null, T.adFastestHint),
+      ok.map(e => h('button.a-enc' + (e.name === used ? '.on' : ''), { type: 'button', disabled: !!locked, 'aria-pressed': String(e.name === used), onclick: () => pick(e) },
+        h('span.a-meter-h', null, h('span', null, srv(e.label)), h('b', null, e.ms + ' ms' + (e.name === used ? ', ' + T.adInUse : ''))), h('span.bar', null, h('i', { style: { width: e.ms / max * 100 + '%' } })))),
+      other.length > 0 && h('p.a-sub', null, T.adAlsoCodecs(other.map(e => srv(e.label)).join(', '))),
+      bad.length > 0 && h('details.a-opt', null, h('summary', null, T.adEncBad(bad.length)), h('div.a-opt-b', null, bad.map(e => h('p', null, h('b', null, srv(e.label)), ': ', srv(e.error) || T.encFailed))))),
+    h('div', null, aH2(T.adUse),
+      aSelect(settings, 'encoder', T.encSetting, [['auto', T.encAuto], ...ok.map(e => [e.name, srv(e.label)])], '', again),
+      aSelect(settings, 'video_codec', T.codecSetting, [['auto', T.codecAuto], ['h264', T.codecH264]], T.codecSettingHint),
+      h('p.a-sub', null, T.tonemap + ': ' + (d.tonemap ? T.yes : T.no)), h('p', null, T.adDirectNote)));
+  };
+  paintEnc(last.dash);
+  if (sub === 'encoder') enc.scrollIntoView();
+}
+
+// the update the settings page started ({ target, since }); kept across admin page changes
 let updWait = null;
+// the new version answering ends the wait
+function updateAnswered(d) {
+  if (!updWait) return;
+  const a = parseVer(d.version), b = parseVer(updWait.target);
+  if (a && b && a.every((x, i) => x === b[i])) { updWait = null; toast(T.updDone(d.version)); setTimeout(() => location.reload(), 1500); }
+  else if (Date.now() - updWait.since > 10 * 60e3) { updWait = null; toast(T.updSlow, true); } // a Docker image pull can be slow
+}
+// The version line: the running version, and next to it whether GitHub has a newer release.
 const parseVer = v => { const m = /(\d+)\.(\d+)\.(\d+)/.exec(v || ''); return m && m.slice(1).map(Number); };
 function verLine(version, u, onCheck, onApply, onChannel) {
   const day = s => new Date(s * 1000).toLocaleDateString(T.locale);
@@ -4377,40 +4725,80 @@ function verLine(version, u, onCheck, onApply, onChannel) {
   line.append(' ', again);
   return line;
 }
-function scanTable(scans) {
-  if (!scans || !scans.length) return h('p.a-quiet', null, T.noScans);
-  const libName = id => (state.libs || []).find(l => l.id === id)?.name || '#' + id;
-  return aTable([T.aColLibrary, T.status, T.aColProblems], scans.map(s => h('tr', null, tdl('', T.aColLibrary, h('b', null, libName(s.library_id))),
-    tdl('.td-progress', T.status, s.running ? h('div', null, `${T.phase[s.phase]} – ${s.done}/${s.total}`, aBar(s.done, s.total)) : s.error ? h('span.bad', null, T.scanErr + ': ' + srv(s.error)) : T.scanSummary(s.changed, s.removed, s.moved, num(s.took_ms / 1000, 1))),
-    tdl('', T.aColProblems, s.errors ? h('span.bad', { title: srv(s.last_error) }, T.badFiles(s.errors)) : h('span.muted', null, '–')))), '.a-stack');
-}
 
-async function adminLibs(body) {
-  let t, dead = false;
+async function adminLibs(body, sub) {
+  let dead = false;
   if (!state.installMode) state.installMode = (await GET('/api/admin/browse?path=/').catch(() => ({}))).mode || '';
-  const render = async () => {
-    const [libs, scans] = await Promise.all([GET('/api/libraries'), GET('/api/admin/scan')]);
-    if (dead) return;
+  onCleanup(() => { dead = true; });
+  const settings = await GET('/api/admin/settings');
+  const newest = {}; // library → its latest titles, asked for once and again after a scan
+  const head = aPart('header.a-head', ({ l, any }) => [h('div.a-head-t', null, h('h1', null, any ? T.adLibHead(num(l.movies, 0), num(l.series, 0)) : T.aLibs), !any && h('p.a-lede', null, T.aLedeLibs)),
+    h('div.a-acts', null, any && h('button.btn', { type: 'button', 'data-k': 'all', onclick: async () => { for (const x of state.libs) await POST(`/api/libraries/${x.id}/scan`); aSaid(T.adScanAll); again(); } }, T.adScanAllBtn),
+      h('button.btn' + (any ? '' : '.primary'), { type: 'button', 'data-k': 'add', onclick: addLib }, icon('plus'), T.addLibrary))]);
+  const rows = aPart('div', libs => libs.map(({ l, s, bytes, items }) => {
+    const off = s && !s.running ? s.offline || [] : [], busy = !!(s && s.running);
+    const scan = async () => { await POST(`/api/libraries/${l.id}/scan`); again(); };
+    return h('section.a-lib', null, h('div.a-lib-i', null, h('h2', null, l.name),
+      h('span', null, [T.titlesN(l.count), T.kinds[l.kind], bytes > 0 && fmtBytes(bytes)].filter(Boolean).join(', ')),
+      (l.paths || [l.path]).map(p => h('span.a-sub.mono', null, p)),
+      off.map(o => aHealth('bad', (o.empty ? T.folderEmpty : T.folderOffline)(o.path))),
+      busy ? aMeter(T.phase[s.phase] || T.scan, `${s.done} / ${s.total}`, s.total ? s.done / s.total * 100 : 0)
+        : h('span.a-sub', null, s && s.error ? srv(s.error) : l.last_scan_at ? T.lastScan + ': ' + ago(Date.now() / 1000 - l.last_scan_at) : T.never),
+      s && s.errors > 0 && h('span.a-sub.bad', { title: srv(s.last_error) }, `${T.badFiles(s.errors)}: ${srv(s.last_error)}`),
+      h('div.row-gap', null, h('button.btn', { type: 'button', 'data-k': 's' + l.id, disabled: busy, onclick: scan }, off.length ? T.retry : T.scan),
+        h('button.btn.ghost', { type: 'button', 'data-k': 'e' + l.id, onclick: () => editLib(l) }, T.edit),
+        h('button.btn.ghost.icon-only', { type: 'button', 'data-k': 'm' + l.id, 'aria-label': T.moreActions, title: T.moreActions, 'aria-haspopup': 'menu', onclick: e => popMenu(e.currentTarget, [
+          [T.permCheck, async () => permDialog(await GET('/api/admin/permcheck?library=' + l.id))],
+          [T.delete, async () => { if (await confirmBox(T.confirmDelete(l.name), T.delete, h('p.muted', null, T.adLibDelete))) { await api('DELETE', '/api/libraries/' + l.id); state.libs = null; again(); } }]]) }, icon('more', true)))),
+    items && items.length ? h('div.a-strip', { tabindex: 0, role: 'group', 'aria-label': T.adNewest(l.name) }, items.map(it => h('a', { href: '#/item/' + it.id, tabindex: -1 }, artImg(it, 'poster'), h('b', null, it.title), h('span.a-sub', null, ago(Date.now() / 1000 - it.added_at)))),
+      l.count > items.length && h('a.a-strip-more', { href: '#/library/' + l.id }, T.adMoreN(num(l.count - items.length, 0)))) : h('p.a-quiet', null, T.adLibNothing));
+  }));
+  const meta = aPart('div.a-metarow', m => {
+    const st = m.status;
+    return [h('span', null, !m.enabled ? T.metaNeedsKey : st.running ? [T.metaRunning(st.done, st.total), st.relang > 0 && T.metaRelang(st.relang), st.translate > 0 && T.metaTranslate(st.translate)].filter(Boolean).join(' · ') : st.finished_at ? T.metaDone(st.matched, st.no_match) : T.refreshMetaHint, st.last_error && h('span.a-sub.bad', null, srv(st.last_error))),
+      st.running && aBar(st.done, st.total),
+      h('div.row-gap', null, h('button.btn', { type: 'button', 'data-k': 'ref', disabled: !m.enabled || st.running, onclick: () => refresh(false) }, T.refreshMeta),
+        st.no_match > 0 && h('button.btn.ghost', { type: 'button', 'data-k': 'nom', disabled: !m.enabled || st.running, onclick: () => refresh(true) }, T.adRetryNoMatch))];
+  });
+  const refresh = async all => { try { await POST('/api/admin/metadata/refresh', { retry_no_match: all }); again(); } catch { /* api() showed why */ } };
+  const prep = aPart('div', ({ seg, tp }) => [aH2(T.adPrepare),
+    aToggle(settings, 'intro_detection', T.segDetection, [seg && seg.stats && T.segStats(seg.stats.episodes, seg.stats.analysed, seg.stats.with_intro, seg.stats.with_credits, seg.stats.manual), seg && !seg.available && srv(seg.backend), seg && seg.last_error && srv(seg.last_error)].filter(Boolean).join(' · ') || T.segHint),
+    aText(settings, 'intro_window_min', T.segWindow, { type: 'number', attrs: { min: 2, max: 30 } }),
+    aToggle(settings, 'trickplay', T.tpEnabled, [tp && T.tpStats(tp.ready || 0, tp.queue || 0), tp && !tp.available && T.tpNoFfmpeg, tp && tp.last_error && srv(tp.last_error)].filter(Boolean).join(' · ')),
+    h('p.a-sub', null, T.tpHint)]);
+  const data = h('section.a-block.a-two', { id: 'a-data' }, h('div', null, aH2(T.adTexts),
+    aText(settings, 'tmdb_key', T.tmdbKey, { hint: T.metaHint }), aText(settings, 'omdb_key', T.omdbKey, { hint: T.omdbKeyHint }),
+    aSelect(settings, 'metadata_lang', T.metaLang, [['hu-HU', T.langNames.hun], ['en-US', T.langNames.eng], ['de-DE', T.langNames.ger]], T.metaLangHint),
+    aText(settings, 'watch_region', T.watchRegion, { hint: T.watchRegionHint, attrs: { maxlength: 2 } }),
+    meta.el, aText(settings, 'opensubtitles_key', T.osKey, { hint: T.osHint }), h('div.grid2.a-form', null, aText(settings, 'opensubtitles_user', T.osUser, { hint: T.osUserHint }), aText(settings, 'opensubtitles_pass', T.osPass, { type: 'password', attrs: { autocomplete: 'new-password' } }))),
+  prep.el);
+  put(body, head.el, rows.el, data);
+
+  let extra = null, extraAt = 0, running = new Set();
+  const poll = await aPoll(4000, async first => {
+    const q = { quiet: !first };
+    if (!extra || Date.now() - extraAt > 12000) {
+      const [seg, tp, d] = await Promise.all([GET('/api/admin/segments', { quiet: true }).catch(() => null), GET('/api/admin/trickplay', { quiet: true }).catch(() => null), GET('/api/admin/dashboard', q)]);
+      extra = { seg, tp, d }; extraAt = Date.now();
+    }
+    const [libs, scans, m] = await Promise.all([GET('/api/libraries', q), GET('/api/admin/scan', q), GET('/api/admin/metadata', q)]);
+    const now = new Set(scans.filter(s => s.running).map(s => s.library_id));
+    await Promise.all(libs.map(async l => {
+      if (newest[l.id] && !(running.has(l.id) && !now.has(l.id))) return; // known, and no scan has just ended
+      newest[l.id] = (await GET(`/api/items?library=${l.id}&kind=${l.kind === 'shows' ? 'series' : 'movie'}&sort=added&order=desc&limit=14`, { quiet: true }).catch(() => ({}))).items || [];
+    }));
+    running = now;
+    return { libs, scans, m };
+  }, ({ libs, scans, m }) => {
     state.libs = libs;
-    const scanOf = id => scans.find(s => s.library_id === id);
-    put(body, aHead(T.aLibs, T.aLedeLibs, libs.length > 0 && h('button.btn.primary', { onclick: addLib }, icon('plus'), T.addLibrary)),
-      libs.length ? aTable([T.libName, T.libPath, T.libKind, T.lastScan, ''], libs.map(l => {
-        const s = scanOf(l.id);
-        return h('tr', null, tdl('', T.libName, h('b', null, l.name), h('div.small.muted', null, T.titlesN(l.count))), tdl('.mono.path', T.libPath, (l.paths || [l.path]).map(p => h('div', null, p))), tdl('.nowrap', T.libKind, T.kinds[l.kind]),
-          tdl('.td-progress', T.lastScan, s && s.running ? h('div', null, `${T.phase[s.phase]} – ${s.done}/${s.total}`, aBar(s.done, s.total))
-            : s && s.error ? h('span.bad', null, srv(s.error)) : l.last_scan_at ? ago(Date.now() / 1000 - l.last_scan_at) : T.never,
-            s && s.errors ? h('div.small.bad', { title: srv(s.last_error) }, `${T.badFiles(s.errors)}: ${srv(s.last_error)}`) : null),
-          h('td.acts', null, h('div.row-gap', null, h('button.btn', { disabled: !!(s && s.running), onclick: async () => { await POST(`/api/libraries/${l.id}/scan`); render(); } }, T.scan),
-            h('button.btn', { onclick: () => editLib(l) }, T.edit),
-            h('button.btn.ghost.icon-only', { 'aria-label': T.moreActions, title: T.moreActions, 'aria-haspopup': 'menu', onclick: e => popMenu(e.currentTarget, [
-              [T.permCheck, async () => permDialog(await GET('/api/admin/permcheck?library=' + l.id))],
-              [T.delete, async () => { if (await confirmBox(T.confirmDelete(l.name))) { await api('DELETE', '/api/libraries/' + l.id); state.libs = null; render(); } }]]) }, icon('more', true)))));
-      }), '.a-stack.a-acts-below.a-libs') : emptyNote(T.homeEmptyAdmin, null, h('button.btn.primary', { onclick: addLib }, icon('plus'), T.addLibrary)));
-    clearTimeout(t);
-    if (scans.some(s => s.running)) t = setTimeout(render, 1500);
-  };
-  onCleanup(() => { dead = true; clearTimeout(t); });
-  await render();
+    const f = document.activeElement;
+    head.show({ l: extra.d.library, any: libs.length > 0 });
+    rows.show(libs.map(l => ({ l, s: scans.find(s => s.library_id === l.id), bytes: (extra.d.library_bytes || {})[l.id], items: newest[l.id] })));
+    meta.show(m);
+    if (!(f && f.matches('input:not(.switch)') && prep.el.contains(f))) prep.show({ seg: extra.seg, tp: extra.tp });
+  });
+  function again() { if (!dead) { extraAt = 0; poll(); } }
+  if (sub === 'data') data.scrollIntoView();
 
   // the folders of a library: one row per folder (browse, remove) and "add folder"
   function folderRows(initial, onPick) {
@@ -4439,7 +4827,7 @@ async function adminLibs(body) {
       h('button.btn.primary', { onclick: async () => {
         try { await api('PATCH', '/api/libraries/' + l.id, { name: name.value, paths: folders.values() }, { quiet: true }); }
         catch (e) { if (e.body && e.body.perm) permDialog(e.body.perm); else toast(e.message, true); return; }
-        close(); state.libs = null; toast(T.saved); render();
+        close(); state.libs = null; aSaid(T.adSaved(name.value)); again();
       } }, T.save)]);
   }
 
@@ -4452,7 +4840,7 @@ async function adminLibs(body) {
       h('button.btn.primary', { onclick: async () => {
         try { await POST('/api/libraries', { name: name.value, paths: folders.values(), kind: kind.value }, { quiet: true }); }
         catch (e) { if (e.body && e.body.perm) permDialog(e.body.perm); else toast(e.message, true); return; }
-        close(); state.libs = null; render();
+        close(); state.libs = null; again();
       } }, T.addLibrary)]);
   }
 }
@@ -4493,42 +4881,80 @@ async function folderPicker(start, onPick) {
   await load(start || '').catch(() => load(''));
 }
 
-async function adminUsers(body) {
-  const [users, libs] = await Promise.all([GET('/api/admin/users'), GET('/api/libraries')]);
+// ------------------------------------------------------------------ people: accounts, what they may see, invites, devices, reports
+async function adminPeople(body) {
+  let [users, libs, devs, invs, rep, live] = await Promise.all([GET('/api/admin/users'), GET('/api/libraries'), GET('/api/admin/devices'), GET('/api/admin/invites'), GET('/api/admin/party-reports'), GET('/api/admin/live?log=1', { quiet: true }).catch(() => ({ plays: [] }))]);
+  devs = devs.devices; rep = rep.reports;
   state.libs = libs;
   const me = state.me.user.id;
-  const libText = u => u.is_admin || !u.libraries ? h('span.muted', null, T.aLibsAll)
-    : u.libraries.length ? libs.filter(l => u.libraries.includes(l.id)).map(l => l.name).join(', ') || T.aLibsNone
-      : h('span.badge.amber', null, T.aLibsNone);
-  put(body, aHead(T.aUsers, T.aLedeUsers, h('button.btn.primary', { onclick: newUser }, icon('plus'), T.newUser)),
-    aTable([T.aColUser, T.aColProfiles, T.aColRole, T.aColLibs, ''], users.map(u => h('tr', null,
-      tdl('', null, h('div.u-cell', null, h('span.u-ini', { 'aria-hidden': 'true' }, (u.username[0] || '?').toUpperCase()), h('b', null, u.username), u.id === me && h('span.muted', null, ' ' + T.you), u.needs_password && h('span.badge.amber', { title: T.needsPasswordHint }, T.needsPassword))),
-      tdl('.muted', T.aColProfiles, T.profilesN(u.profiles)),
-      tdl('', T.aColRole, u.is_admin ? h('span.badge.amber', null, T.isAdmin) : h('span.muted', null, T.aRoleUser)),
-      tdl('', T.aColLibs, libText(u)),
-      h('td.acts', null, h('div.row-gap', null,
-        h('button.btn', { onclick: () => resetPw(u) }, T.resetPw),
-        u.id !== me && h('button.btn', { onclick: () => pwLink(u) }, T.pwLink),
-        !u.is_admin && h('button.btn', { onclick: () => editLibs(u) }, T.aColLibs),
-        u.id !== me && h('button.btn', { onclick: async () => { await api('PATCH', '/api/admin/users/' + u.id, { is_admin: !u.is_admin }); adminUsers(body); } }, u.is_admin ? T.revokeAdmin : T.grantAdmin),
-        u.id !== me && h('button.btn.danger', { onclick: async () => { if (await confirmBox(T.confirmDelete(u.username))) { await api('DELETE', '/api/admin/users/' + u.id); adminUsers(body); } } }, T.delete))))), '.a-stack.a-acts-below.a-users'));
+  let sel = users.some(u => u.id === state.adminUser) ? state.adminUser : users[0].id, deleting = false;
+  const covers = {};
+  for (const l of libs) GET(`/api/items?library=${l.id}&sort=added&order=desc&limit=1`, { quiet: true }).then(r => { covers[l.id] = r.items && r.items[0]; paint(); }).catch(() => {});
+  const seen = u => Math.max(0, ...devs.filter(d => d.user_id === u.id).map(d => d.last_seen));
+  const now = u => live.plays.filter(v => v.user_id === u.id);
+  const activity = u => { const p = now(u); return p.length ? T.adWatching(aTitle(p[0].item)) : seen(u) ? T.lastActive + ': ' + ago(Date.now() / 1000 - seen(u)) : T.adNeverIn; };
+  const reload = async () => { users = await GET('/api/admin/users'); if (!users.some(u => u.id === sel)) sel = users[0].id; paint(); };
+  const patch = async (u, change, back, text) => {
+    await api('PATCH', '/api/admin/users/' + u.id, change);
+    aSaid(text, async () => { await api('PATCH', '/api/admin/users/' + u.id, back); await reload(); });
+    await reload();
+  };
+  const box = h('div');
+  const paint = () => {
+    const f = document.activeElement, key = f && box.contains(f) ? f.getAttribute('data-k') : null;
+    const u = users.find(x => x.id === sel), all = u.is_admin || !u.libraries, sees = l => all || u.libraries.includes(l.id), mine = devs.filter(d => d.user_id === u.id);
+    const flip = async l => {
+      const next = libs.filter(x => x.id === l.id ? !sees(l) : sees(x)).map(x => x.id);
+      await patch(u, { libraries: next.length === libs.length ? null : next }, { libraries: u.libraries || null }, (sees(l) ? T.adLibHidden : T.adLibShown)(u.username, l.name));
+    };
+    put(box, h('section.a-faces', { 'aria-label': T.aUsers }, users.map(x => h('button.a-face' + (x.id === sel ? '.on' : ''), { type: 'button', 'data-k': 'u' + x.id, 'aria-pressed': String(x.id === sel), onclick: () => { sel = state.adminUser = x.id; deleting = false; paint(); } },
+      h('span.u-ini', { 'aria-hidden': 'true' }, (x.username[0] || '?').toUpperCase()), h('span', null, h('b', null, x.username, x.id === me && h('span.muted', null, ' ' + T.you)),
+        h('span.a-sub', null, x.needs_password ? T.needsPassword : activity(x)))))),
+    h('section.a-block.a-two.wide-first', null,
+      h('div', null, aH2(T.adSees(u.username)), h('div.a-tiles', null, libs.map(l => h('button.a-tile' + (sees(l) ? '.on' : ''), { type: 'button', 'data-k': 'l' + l.id, disabled: u.is_admin, 'aria-pressed': String(sees(l)), onclick: () => flip(l).catch(() => {}) },
+        h('span.a-tile-art', null, covers[l.id] ? aArt(covers[l.id], true, 'cover') : h('span.a-art.wide', null, h('span.a-plate', null, l.name)), sees(l) && h('span.tick', null, icon('check'))),
+        h('b', null, l.name), h('span.a-sub', null, sees(l) ? T.adSeesIt : T.adHidden)))),
+      h('p.a-sub', null, u.is_admin ? T.adAdminSees : u.libraries ? T.adNewLibHidden : T.adNewLibShown),
+      !u.is_admin && u.libraries && h('button.btn', { type: 'button', 'data-k': 'all', onclick: () => patch(u, { libraries: null }, { libraries: u.libraries }, T.adLibAll(u.username)).catch(() => {}) }, T.adShowAll)),
+      h('div', null, aH2(u.username), h('p', null, u.needs_password ? T.needsPasswordHint : activity(u)), h('p.a-sub', null, T.profilesN(u.profiles) + ((u.profile_names || []).length ? ': ' + u.profile_names.join(', ') : '')),
+        h('p.a-sub', null, mine.length ? T.aDevices + ': ' + mine.slice(0, 4).map(d => d.name || T.platforms[d.platform]).join(', ') + (mine.length > 4 ? ' +' + (mine.length - 4) : '') : T.aNoDevices),
+        u.id !== me && aSwitch(T.isAdmin, T.adAdminSub, u.is_admin, on => patch(u, { is_admin: on }, { is_admin: !on }, on ? T.adMadeAdmin(u.username) : T.adNoAdmin(u.username))),
+        !deleting ? [h('div.row-gap.a-user-acts', null, u.id !== me && h('button.btn', { type: 'button', 'data-k': 'link', onclick: () => pwLink(u) }, T.pwLink), h('button.btn', { type: 'button', 'data-k': 'pw', onclick: () => resetPw(u) }, T.resetPw),
+          u.id !== me && h('button.btn.danger', { type: 'button', 'data-k': 'del', onclick: () => { deleting = true; paint(); $('.a-del input').focus(); } }, T.adDelUser)), u.id === me && h('p.a-sub', null, T.adDelSelf)] : delBox(u))));
+    if (key) { const again = [...box.querySelectorAll('[data-k]')].find(x => x.getAttribute('data-k') === key); if (again) again.focus({ preventScroll: true }); }
+  };
+  // deleting takes the history of a whole household with it: the name has to be typed
+  const delBox = u => {
+    const go = h('button.btn.danger', { type: 'submit', disabled: true }, T.adDelFor);
+    const typed = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+    const same = () => typed.value.trim().toLowerCase() === u.username.toLowerCase();
+    typed.addEventListener('input', () => { go.disabled = !same(); });
+    return h('form.a-del', { onsubmit: async e => {
+      e.preventDefault();
+      if (!same()) return;
+      go.disabled = true;
+      try { await api('DELETE', '/api/admin/users/' + u.id); } catch { go.disabled = false; return; }
+      deleting = false; aSaid(T.adDeleted(u.username)); devs = devs.filter(d => d.user_id !== u.id); await reload(); head();
+    } }, h('h3', null, T.adDelAsk(u.username)), h('p.a-sub', null, T.adDelLoses), h('p.a-sub', null, T.adDelNoWay), field(T.adDelType(u.username), typed),
+    h('div.row-gap', null, go, h('button.btn.ghost', { type: 'button', onclick: () => { deleting = false; paint(); } }, T.cancel)));
+  };
+  const top = h('div'), low = h('section.a-block.a-three');
+  const head = () => {
+    put(top, aHead(T.adAccounts(users.length), null, h('button.btn.primary', { type: 'button', onclick: () => inviteDialog(async () => { invs = await GET('/api/admin/invites'); head(); aSaid(T.adInvited); }) }, T.adInvite), h('button.btn', { type: 'button', onclick: newUser }, icon('plus'), T.newUser)));
+    const open = invs.filter(i => i.uses_left > 0);
+    put(low, h('div', null, aH2(T.adInvitesN(open.length)), open.slice(0, 3).map(i => h('div.a-line', null, h('b', null, i.note || i.code), h('span.a-sub', null, [T.usesLeft(i.uses_left), i.expires_at && T.expires + ': ' + new Date(i.expires_at * 1000).toLocaleDateString(T.locale)].filter(Boolean).join(', ')))),
+      h('a.btn', { href: '#/admin/people/invites' }, T.adInvitesAll)),
+    h('div', null, aH2(T.adDevicesN(devs.length)), devs.slice(0, 3).map(d => h('div.a-line', null, h('b', null, d.name || T.platforms[d.platform]), h('span.a-sub', null, [d.username, T.platforms[d.platform], ago(Date.now() / 1000 - d.last_seen)].filter(Boolean).join(', ')))),
+      h('a.btn', { href: '#/admin/people/devices' }, T.adDevicesAll)),
+    h('div', null, aH2(rep.length ? T.aReportsN(rep.length) : T.aReports), rep.length ? rep.slice(0, 2).map(p => h('div.a-line', null, h('b', null, T.adQuote(p.text)), h('span.a-sub', null, T.adReportedBy(p.sender_name, p.reporter_name)))) : h('p.a-quiet', null, T.aNoReports),
+      rep.length > 0 && h('a.btn', { href: '#/admin/people/reports' }, T.adLook)));
+  };
+  head(); paint();
+  put(body, top, box, low);
   function newUser() {
-    const un = h('input', { type: 'text' }), pw = h('input', { type: 'password' }), adm = h('input', { type: 'checkbox' });
+    const un = h('input', { type: 'text' }), pw = h('input', { type: 'password', autocomplete: 'new-password' }), adm = h('input', { type: 'checkbox' });
     modal(T.newUser, h('div', null, field(T.username, un), field(T.password, pw), h('label.check', null, adm, T.isAdmin)), close => [h('button.btn', { onclick: close }, T.cancel),
-      h('button.btn.primary', { onclick: async () => { await POST('/api/admin/users', { username: un.value, password: pw.value, is_admin: adm.checked }); close(); adminUsers(body); } }, T.create)]);
-  }
-  function editLibs(u) {
-    const all = h('input', { type: 'checkbox', checked: !u.libraries });
-    const boxes = libs.map(l => [l, h('input', { type: 'checkbox', checked: !u.libraries || u.libraries.includes(l.id) })]);
-    const sync = () => boxes.forEach(([, b]) => { b.disabled = all.checked; });
-    all.onchange = sync; sync();
-    modal(T.aColLibs + ': ' + u.username, h('div', null, h('p.muted.small', null, T.aLibsLede),
-      h('label.check', null, all, T.aLibsAll), ...boxes.map(([l, b]) => h('label.check', null, b, l.name))),
-    close => [h('button.btn', { onclick: close }, T.cancel),
-      h('button.btn.primary', { onclick: async () => {
-        await api('PATCH', '/api/admin/users/' + u.id, { libraries: all.checked ? null : boxes.filter(([, b]) => b.checked).map(([l]) => l.id) });
-        close(); adminUsers(body);
-      } }, T.save)]);
+      h('button.btn.primary', { onclick: async () => { const u = await POST('/api/admin/users', { username: un.value, password: pw.value, is_admin: adm.checked }); close(); if (u && u.id) sel = u.id; await reload(); head(); } }, T.create)]);
   }
   async function pwLink(u) {
     const r = await POST('/api/admin/users/' + u.id + '/password-link');
@@ -4536,32 +4962,33 @@ async function adminUsers(body) {
     modal(T.pwLink + ': ' + u.username, passwordLinkBox(url, r.expires_at), close => [h('button.btn.primary', { onclick: close }, T.close)]);
   }
   function resetPw(u) {
-    const pw = h('input', { type: 'password' });
+    const pw = h('input', { type: 'password', autocomplete: 'new-password' });
     modal(T.resetPw + ': ' + u.username, field(T.password, pw), close => [h('button.btn', { onclick: close }, T.cancel),
-      h('button.btn.primary', { onclick: async () => { await api('PATCH', '/api/admin/users/' + u.id, { password: pw.value }); close(); toast(T.saved); } }, T.save)]);
+      h('button.btn.primary', { onclick: async () => { await api('PATCH', '/api/admin/users/' + u.id, { password: pw.value }); close(); aSaid(T.adPwSet(u.username)); } }, T.save)]);
   }
+}
+
+function inviteDialog(done) {
+  const note = h('input', { type: 'text', placeholder: T.egNote }), uses = h('input', { type: 'number', value: 1, min: 1, max: 100 }), hours = h('input', { type: 'number', value: 72, min: 0 });
+  modal(T.newInvite, h('div', null, field(T.note, note), h('div.grid2', null, field(T.uses, uses), field(T.validHours, hours))), close => [h('button.btn', { onclick: close }, T.cancel),
+    h('button.btn.primary', { onclick: async () => { await POST('/api/admin/invites', { note: note.value, uses: +uses.value, hours: +hours.value }); close(); done(); } }, T.create)]);
 }
 
 async function adminInvites(body) {
   const invs = await GET('/api/admin/invites');
   const base = (await GET('/api/admin/settings')).values.public_url || location.origin;
   const linkOf = c => base.replace(/\/+$/, '') + '/join/' + c; // a path: chat apps show a preview
-  put(body, aHead(T.aInvites, T.aLedeInvites, invs.length > 0 && h('button.btn.primary', { onclick: newInv }, icon('plus'), T.newInvite)),
+  put(body, aHead(T.aInvites, T.aLedeInvites, invs.length > 0 && h('button.btn.primary', { onclick: () => inviteDialog(() => adminInvites(body)) }, icon('plus'), T.newInvite)),
     invs.length ? h('div.a-list', null, invs.map(i => h('div.entry.a-invite' + (i.uses_left > 0 ? '' : '.spent'), null,
       qrImg(linkOf(i.code)),
       h('div', null, h('div.code', null, i.code), i.note && h('p.a-invite-note', null, i.note),
         h('p.muted.small', null, T.usesLeft(i.uses_left), i.expires_at ? ` · ${T.expires}: ${new Date(i.expires_at * 1000).toLocaleString(T.locale)}` : ''),
         h('div.url-row', null, h('code.mono', null, linkOf(i.code)), h('button.btn', { onclick: () => copyText(linkOf(i.code)) }, T.copy),
-          h('button.btn.danger', { onclick: async () => { await api('DELETE', '/api/admin/invites/' + i.code); adminInvites(body); } }, T.delete))))))
-      : emptyNote(T.noInvites, T.invitesEmptyHint, h('button.btn.primary', { onclick: newInv }, icon('plus'), T.newInvite)));
-  function newInv() {
-    const note = h('input', { type: 'text', placeholder: T.egNote }), uses = h('input', { type: 'number', value: 1, min: 1, max: 100 }), hours = h('input', { type: 'number', value: 72, min: 0 });
-    modal(T.newInvite, h('div', null, field(T.note, note), h('div.grid2', null, field(T.uses, uses), field(T.validHours, hours))), close => [h('button.btn', { onclick: close }, T.cancel),
-      h('button.btn.primary', { onclick: async () => { await POST('/api/admin/invites', { note: note.value, uses: +uses.value, hours: +hours.value }); close(); adminInvites(body); } }, T.create)]);
-  }
+          h('button.btn.danger', { onclick: async () => { if (!await confirmBox(T.confirmDelete(i.note || i.code), T.delete)) return; await api('DELETE', '/api/admin/invites/' + i.code); adminInvites(body); } }, T.delete))))))
+      : emptyNote(T.noInvites, T.invitesEmptyHint, h('button.btn.primary', { onclick: () => inviteDialog(() => adminInvites(body)) }, icon('plus'), T.newInvite)));
 }
 
-// Admin → Import: Jellyfin users and watch state. Preview first (reads Jellyfin, writes nothing), then import.
+// Admin → Settings → Import: Jellyfin users and watch state. Preview first (reads Jellyfin, writes nothing), then import.
 const IMPORT_FORM = 'kinora-jf-import'; // address and path maps are remembered in this browser; the key never is
 async function adminImport(body) {
   let saved = {};
@@ -4744,131 +5171,6 @@ function arrImportSection() {
   return [aSplit(T.arrTitle, T.arrHint, form), out];
 }
 
-// keys: [key, label, kind, options, hint] rows; a string or { h, hint } starts a titled section (two-column layout)
-// settings whose value is an API key the admin page can test (service name for /api/admin/keytest)
-const KEY_TEST = { tmdb_key: 'tmdb', omdb_key: 'omdb', opensubtitles_key: 'opensubtitles' };
-// the last result per field, so it survives the page redrawing itself after a save
-const keyChecks = {};
-const KEY_STATE = { ok: 'keyStateOk', invalid: 'keyStateInvalid', login: 'keyStateLogin', limit: 'keyStateLimit', network: 'keyStateNetwork', missing: 'keyStateMissing', error: 'keyStateError' };
-
-function settingsForm(values, env, keys, onSaved) {
-  const inputs = {};
-  const keyTests = []; // API-key fields re-check themselves after a save
-  const isRow = Array.isArray;
-  const fields = keys.filter(isRow);
-  const row = ([k, label, kind, opts, hint]) => {
-    const locked = env[k];
-    let el;
-    if (kind === 'toggle') {
-      el = inputs[k] = h('input.switch', { type: 'checkbox', role: 'switch', checked: values[k] !== '0', disabled: !!locked });
-      return h('div.form-row', null, h('label.switch-row', null, h('span', null, label), el), hint && h('div.hint', null, hint), locked && h('div.env-lock', null, T.envLocked(locked)));
-    }
-    if (kind === 'select') el = h('select', { disabled: !!locked }, opts.map(([v, l]) => h('option', { value: v, selected: values[k] === v }, l)));
-    else el = h('input', { type: kind || 'text', value: values[k] ?? '', disabled: !!locked });
-    inputs[k] = el;
-    const svc = KEY_TEST[k];
-    if (svc) {
-      // a whole example URL pasted (…&apikey=abcd1234): keep only the key
-      const status = h('div.key-status');
-      const show = c => { status.className = 'key-status' + (c ? ' ' + c.cls : ''); status.textContent = c ? c.text : ''; };
-      show(keyChecks[k]);
-      el.addEventListener('input', () => {
-        const m = /[?&](?:apikey|api_key)=([^&#\s]+)/i.exec(el.value);
-        if (m) el.value = decodeURIComponent(m[1]);
-        delete keyChecks[k]; show(null);
-      });
-      const btn = h('button.btn.small', { type: 'button', onclick: () => runTest() }, T.keyTest);
-      const runTest = async () => {
-        btn.disabled = true; show({ cls: '', text: T.keyTesting });
-        try {
-          const r = await POST('/api/admin/keytest', { service: svc, key: el.value,
-            user: inputs.opensubtitles_user ? inputs.opensubtitles_user.value : '', pass: inputs.opensubtitles_pass ? inputs.opensubtitles_pass.value : '' });
-          keyChecks[k] = { cls: r.ok ? 'ok' : r.state === 'limit' || r.state === 'network' ? 'warn' : 'bad',
-            text: (T[KEY_STATE[r.state]] || T.keyStateError) + (r.detail && !r.ok ? ' (' + srv(r.detail) + ')' : '') };
-        } catch (e) { keyChecks[k] = { cls: 'bad', text: e.message || String(e) }; }
-        finally { btn.disabled = false; show(keyChecks[k]); }
-      };
-      keyTests.push(() => el.value.trim() ? runTest() : (delete keyChecks[k], show(null)));
-      return h('label.field', null, h('span', null, label), h('div.key-row', null, el, btn), status, hint && h('div.hint', null, hint), locked && h('div.env-lock', null, T.envLocked(locked)));
-    }
-    return h('label.field', null, h('span', null, label), el, hint && h('div.hint', null, hint), locked && h('div.env-lock', null, T.envLocked(locked)));
-  };
-  const save = h('button.btn.primary', { disabled: fields.every(([k]) => env[k]), onclick: async () => {
-    const body = {};
-    for (const [k, , kind] of fields) if (!env[k]) body[k] = kind === 'toggle' ? (inputs[k].checked ? '1' : '0') : inputs[k].value;
-    save.disabled = true;
-    try { await api('PATCH', '/api/admin/settings', body); toast(T.saved); await Promise.all(keyTests.map(t => t())); onSaved && onSaved(); } finally { save.disabled = false; }
-  } }, T.save);
-  if (keys.every(isRow)) return h('div.a-form', null, fields.map(row), h('div.a-form-foot', null, save));
-  const groups = [];
-  for (const key of keys) {
-    if (!isRow(key)) groups.push({ ...(typeof key === 'string' ? { h: key } : key), rows: [] });
-    else groups[groups.length - 1].rows.push(row(key));
-  }
-  return h('div.a-form', null, groups.map(g => aSplit(g.h, g.hint, g.rows)), h('div.a-form-foot.split', null, save));
-}
-
-async function adminTranscode(body) {
-  const [d, s] = await Promise.all([GET('/api/admin/dashboard'), GET('/api/admin/settings')]);
-  const missing = r => r.error === 'az ffmpeg nem tartalmazza ezt az encodert';
-  const table = (res, sel) => aTable([T.encoder, T.result, T.time, T.details], res.map(r => h('tr', { class: r.name === sel && 'sel' },
-    tdl('', null, h('b', null, srv(r.label)), r.name === sel && [' ', h('span.badge.amber', null, T.inUse)], h('div.small.muted.mono', null, r.name)),
-    tdl('', T.result, h('span', { class: r.ok ? 'ok' : missing(r) ? 'off' : 'bad' }, r.ok ? T.works : missing(r) ? T.unavailable : T.encFailed)), tdl('', T.time, r.ok ? r.ms + ' ms' : ''), tdl('.small.muted', T.details, srv(r.error) || ''))), '.a-stack');
-  const tbl = h('div', null, table(d.encoders || [], d.encoder_selected.name));
-  const btn = h('button.btn', { onclick: async () => { btn.disabled = true; btn.textContent = T.hwTesting; try { const r = await POST('/api/admin/hwtest'); put(tbl, table(r.results, r.selected.name)); toast(T.selectedEnc + ': ' + r.selected.label); } finally { btn.disabled = false; btn.textContent = T.hwTest; } } }, T.hwTest);
-  const encOpts = [['auto', T.encAuto], ...(d.encoders || []).filter(e => e.ok && (e.codec || 'h264') === 'h264').map(e => [e.name, srv(e.label)])];
-  const codecOpts = [['auto', T.codecAuto], ['h264', T.codecH264]];
-  put(body, aHead(T.aTranscode, T.aLedeTranscode),
-    aSplit(T.encSetting, T.encSettingHint + ' ' + T.codecSettingHint,
-      h('dl.side-info.a-facts', null, h('dt', null, T.selectedEnc), h('dd', null, srv(d.encoder_selected.label)), h('dt', null, T.tonemap), h('dd', null, d.tonemap ? T.yes : T.no)),
-      settingsForm(s.values, s.env, [['encoder', T.encSetting, 'select', encOpts], ['video_codec', T.codecSetting, 'select', codecOpts]], () => adminTranscode(body))),
-    await segmentsPanel(s),
-    await trickplayPanel(s),
-    aSec(T.encTest, T.encTestHint, btn, tbl));
-}
-
-async function segmentsPanel(s) {
-  const st = await GET('/api/admin/segments').catch(() => null);
-  return aSplit(T.aSegments, T.segHint,
-    st && h('dl.side-info.a-facts', null,
-      h('dt', null, T.segBackend), h('dd', null, h('span', { class: st.available ? 'ok' : 'bad' }, srv(st.backend))),
-      st.stats && [h('dt', null, T.status), h('dd', null, T.segStats(st.stats.episodes, st.stats.analysed, st.stats.with_intro, st.stats.with_credits, st.stats.manual))],
-      h('dt', null, T.segQueue), h('dd', null, String(st.queue || 0)),
-      st.running && [h('dt', null, T.segRunning), h('dd', null, st.running)],
-      st.last_error && [h('dt', null, T.lastError), h('dd.bad.small', null, srv(st.last_error))]),
-    settingsForm(s.values, s.env, [['intro_detection', T.segDetection, 'toggle'], ['intro_window_min', T.segWindow, 'number']]));
-}
-
-async function trickplayPanel(s) {
-  const st = await GET('/api/admin/trickplay').catch(() => null);
-  return aSplit(T.aTrickplay, T.tpHint,
-    st && h('dl.side-info.a-facts', null,
-      h('dt', null, T.status), h('dd', null, T.tpStats(st.ready || 0, st.queue || 0)),
-      st.running ? [h('dt', null, T.segRunning), h('dd', null, T.tpWorking)] : null,
-      st.last_error && [h('dt', null, T.lastError), h('dd.bad.small', null, srv(st.last_error))]),
-    st && !st.available && h('p.note-off', null, T.tpNoFfmpeg),
-    settingsForm(s.values, s.env, [['trickplay', T.tpEnabled, 'toggle']]));
-}
-
-async function adminMeta(body) {
-  const [s, m] = await Promise.all([GET('/api/admin/settings'), GET('/api/admin/metadata')]);
-  const retry = h('input', { type: 'checkbox' });
-  const st = m.status;
-  let t;
-  put(body, aHead(T.aMeta, T.aLedeMeta),
-    aSplit('TMDB', T.metaHint,
-      settingsForm(s.values, s.env, [['tmdb_key', T.tmdbKey, 'password'], ['omdb_key', T.omdbKey, 'password', null, T.omdbKeyHint], ['metadata_lang', T.metaLang, 'select', [['hu-HU', T.langNames.hun], ['en-US', T.langNames.eng], ['de-DE', T.langNames.ger]], T.metaLangHint], ['watch_region', T.watchRegion, 'text', null, T.watchRegionHint]], () => setTimeout(() => adminMeta(body), 400))),
-    aSplit('OpenSubtitles', T.osHint,
-      settingsForm(s.values, s.env, [['opensubtitles_key', T.osKey, 'password', null, T.osKeyHint], ['opensubtitles_user', T.osUser, 'text', null, T.osUserHint], ['opensubtitles_pass', T.osPass, 'password']])),
-    aSplit(T.refreshMeta, T.refreshMetaHint,
-      h('label.check', null, retry, T.retryNoMatch),
-      h('div.a-form-foot', null, h('button.btn.primary', { disabled: !m.enabled, onclick: async () => { await POST('/api/admin/metadata/refresh', { retry_no_match: retry.checked }); adminMeta(body); } }, T.refreshMeta)),
-      !m.enabled && h('p.note-off', null, T.metaNeedsKey),
-      h('div.a-status', null, h('span.muted', null, T.metaStatus + ': '), st.running ? [T.metaRunning(st.done, st.total), st.relang ? ' · ' + T.metaRelang(st.relang) : '', st.translate ? ' · ' + T.metaTranslate(st.translate) : '', aBar(st.done, st.total)] : st.finished_at ? T.metaDone(st.matched, st.no_match) : '–',
-        st.last_error ? h('div.bad.small', null, srv(st.last_error)) : null)));
-  if (st.running) { t = setTimeout(() => adminMeta(body), 2000); onCleanup(() => clearTimeout(t)); }
-}
-
 async function adminConnect(body) {
   const c = await GET('/api/admin/connect');
   const card = (title, url, sub) => h('div.conn-card', null, qrImg(url),
@@ -4881,7 +5183,7 @@ async function adminConnect(body) {
     aSec(T.aRemote, T.aRemoteHint, null, remoteGuides()));
 }
 
-// how to reach the server from outside: Tailscale, Cloudflare Tunnel, a reverse proxy (Admin → Connect and the wizard)
+// how to reach the server from outside: Tailscale, Cloudflare Tunnel, a reverse proxy (Admin → Settings → Connect and the wizard)
 function remoteGuides() {
   const opt = (title, ...kids) => h('details.a-opt', null, h('summary', null, title), h('div.a-opt-b', null, ...kids));
   return h('div.a-opts', null,
@@ -4908,7 +5210,7 @@ async function adminReports(body) {
     h('p', null, h('strong', null, p.sender_name), p.sender_login && h('span.muted', null, ' (' + p.sender_login + ')'), ': ', p.text),
     h('p.muted.small', null, [T.aReportBy(p.reporter_name), p.reason, T.aReportRoom(p.room), ago(Date.now() / 1000 - Date.parse(p.created_at) / 1000)].filter(Boolean).join(' · '))),
     h('span.row-gap', null,
-      p.sender_user > 0 && h('a.btn.ghost', { href: '#/admin/users' }, T.aUsers + ' →'),
+      p.sender_user > 0 && h('a.btn.ghost', { href: '#/admin/people', onclick: () => { state.adminUser = p.sender_user; } }, T.aUsers + ' →'),
       h('button.btn', { onclick: async () => { await api('DELETE', '/api/admin/party-reports/' + p.id); toast(T.aReportClosed); adminReports(body); } }, T.aReportClose)));
   put(body, aHead(T.aReports, T.aLedeReports),
     r.reports.length ? h('div.a-list', null, h('p.a-count', null, T.aReportsN(r.reports.length)), r.reports.map(row)) : emptyNote(T.aNoReports));
@@ -5109,40 +5411,160 @@ async function uploadLogo(variant, file) {
   return data;
 }
 
-function lookPanel(values, env, rerender) {
-  const b = state.branding || {};
+// ------------------------------------------------------------------ settings
+// Groups on the left, the chosen one on the right; the search also finds what lives on the other pages.
+const SET_GROUPS = () => [['general', T.setGeneral, T.adSumGeneral], ['access', T.adAccess, T.adSumAccess], ['look', T.aLook, T.adSumLook], ['languages', T.aLangs, T.adSumLangs],
+  ['connect', T.aConnect, T.adSumConnect], ['import', T.aImport, T.adSumImport], ['system', T.adSystem, T.adSumSystem]];
+// what the search finds: [words, name, address]
+const setIndex = () => [
+  ['general', T.serverName], ['general', T.publicUrl], ['general', T.scanInterval],
+  ['access', T.qcEnabled], ['access', T.discEnabled], ['access', T.pushEnabled], ['access', T.pushRelayUrl], ['access', T.jfCompat],
+  ['look', T.accent], ['look', T.adLogo], ['languages', T.aLangs, T.langExport + ' ' + T.langImport], ['connect', T.aConnect, 'QR ' + T.aAddresses], ['connect', T.aRemote, 'Tailscale Cloudflare proxy'],
+  ['import', 'Jellyfin'], ['import', 'Sonarr, Radarr, Prowlarr'], ['system', T.adUpdate, 'beta ' + T.updChannel], ['system', T.backupTitle, T.backup], ['system', T.wizReopenTitle],
+].map(([g, name, more]) => ({ name, words: name + ' ' + (more || ''), href: '#/admin/settings/' + g, group: g })).concat([
+  ['library', T.aLibs, T.libPath + ' ' + T.scan], ['library/data', T.tmdbKey, 'TMDB'], ['library/data', T.omdbKey, 'OMDb IMDb Rotten'], ['library/data', T.osKey, 'OpenSubtitles ' + T.osUser], ['library/data', T.metaLang], ['library/data', T.watchRegion], ['library/data', T.refreshMeta],
+  ['library/data', T.segDetection, T.aSegments], ['library/data', T.tpEnabled, T.aTrickplay], ['playback/encoder', T.encSetting, 'encoder NVENC VA-API Quick Sync ' + T.aTranscode], ['playback/encoder', T.codecSetting, 'HEVC AV1 H.264'], ['playback/encoder', T.hwTest],
+  ['people', T.aUsers, T.resetPw + ' ' + T.isAdmin], ['people/invites', T.aInvites], ['people/devices', T.aDevices], ['people/reports', T.aReports],
+  ['acquire/sources', T.acqIndexers, 'Torznab Jackett Prowlarr FlareSolverr'], ['acquire/sources', T.acqClients, ACQ_CLIENT_KINDS.map(k => k[1]).join(' ')], ['acquire/sources', T.acqProfile, T.profiles], ['acquire/sources', T.reqSettings, T.reqQuota],
+].map(([p, name, more]) => ({ name, words: name + ' ' + (more || ''), href: '#/admin/' + p, page: p.split('/')[0] })));
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+async function adminSettings(body, sub) {
+  const groups = SET_GROUPS(), cur = (groups.find(g => g[0] === sub) || groups[0])[0], pageName = Object.fromEntries(ADMIN_PAGES());
+  const s = await GET('/api/admin/settings');
+  state.branding = await GET('/api/branding').catch(() => state.branding);
+  const q = h('input', { type: 'search', placeholder: T.adFindPh, 'aria-label': T.adFind, autocomplete: 'off' });
+  const nav = h('nav.a-setnav', { 'aria-label': T.aSettings }, groups.map(([k, l, sum]) => h('a' + (k === cur ? '.on' : ''), { href: '#/admin/settings/' + k, 'aria-current': k === cur && 'page' }, h('b', null, l), h('span.a-sub', null, sum))));
+  const found = h('div.a-found', { role: 'status', hidden: true });
+  const index = setIndex().map(e => ({ ...e, words: plain(e.words) }));
+  q.addEventListener('input', () => {
+    const w = plain(q.value).split(/\s+/).filter(Boolean);
+    nav.hidden = w.length > 0; found.hidden = !w.length;
+    if (!w.length) return;
+    const hits = index.filter(e => w.every(x => e.words.includes(x))), here = hits.filter(e => e.group), other = hits.filter(e => e.page);
+    const row = (e, where) => h('a', { href: e.href, onclick: () => { if (location.hash === e.href) route(); } }, h('b', null, e.name), h('span.a-sub', null, where));
+    put(found, here.map(e => row(e, groups.find(g => g[0] === e.group)[1])), other.length > 0 && h('h3', null, T.adElsewhere), other.map(e => row(e, T.adOpensIn(pageName[e.page]))), !hits.length && h('p.a-quiet', null, T.adNothing));
+  });
+  const pane = h('div.a-pane');
+  put(body, h('div.a-set', null, h('div.a-set-side', null, h('h1', null, T.aSettings), searchField(q, 'a-find'), nav, found), pane));
+  const on = nav.querySelector('.on');
+  if (nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
+  if (matchMedia('(max-width: 860px)').matches && sub) pane.scrollIntoView();
+  aLevel = 'h2'; // the pages shown in the pane are parts of this one
+  await { general: setGeneral, access: setAccess, look: setLook, languages: adminLangs, connect: adminConnect, import: adminImport, system: setSystem }[cur](pane, s);
+}
+
+// How the sign-in looks on a TV, following the fields as they are typed in.
+function tvPreview(s) {
+  const name = h('b', null, s.values.server_name || T.appName), brand = h('span.a-tv-brand', null, state.branding && state.branding.logo_dark ? h('img', { src: state.branding.logo_dark + '?v=' + Date.now(), alt: '' }) : T.appName);
+  const how = h('span');
+  const code = on => put(how, on ? [h('span.a-sub', null, T.adTvCode), h('span.a-tv-code', null, '4F7 K2D')] : [h('span.a-tv-in', null, T.username), h('span.a-tv-in', null, T.password)]);
+  code(s.values.quickconnect_enabled !== '0');
+  const back = h('div.a-tv-art');
+  GET('/api/items?kind=movie&sort=added&order=desc&limit=1', { quiet: true }).then(r => { if (r.items && r.items[0]) put(back, aArt(r.items[0])); }).catch(() => {});
+  return { el: h('figure.a-tv', null, h('div.a-tv-screen', { 'aria-hidden': 'true' }, back, h('div.a-tv-b', null, brand, name, how)), h('figcaption.a-sub', null, T.adTvHint)),
+    name: v => { name.textContent = v || T.appName; }, code };
+}
+
+async function setGeneral(pane, s) {
+  const tv = tvPreview(s);
+  put(pane, aHead(T.setGeneral), tv.el, h('div.a-form', null, aText(s, 'server_name', T.serverName, { oninput: v => { tv.name(v); state.status = null; } }),
+    aText(s, 'public_url', T.publicUrl, { type: 'url', hint: T.adUrlHint, attrs: { placeholder: 'https://' + T.exampleHost } }), aText(s, 'scan_interval_min', T.scanInterval, { type: 'number', hint: T.setScanningHint, attrs: { min: 0, max: 10080 } })));
+}
+async function setAccess(pane, s) {
+  const tv = tvPreview(s);
+  put(pane, aHead(T.adAccess), tv.el, aToggle(s, 'quickconnect_enabled', T.qcEnabled, T.adQcSub, () => { state.status = null; tv.code(s.values.quickconnect_enabled !== '0'); }),
+    aToggle(s, 'discovery_enabled', T.discEnabled, T.adDiscSub), aToggle(s, 'push_enabled', T.pushEnabled, T.adPushSub),
+    aToggle(s, 'jellyfin_compat', T.jfCompat, T.setJellyfinHint + ' ' + (s.jellyfin_compat_addr ? T.jfCompatPort(s.jellyfin_compat_addr) : T.jfCompatNoEnv)),
+    h('div.a-form', null, aText(s, 'push_relay_url', T.pushRelayUrl, { type: 'url', hint: T.pushRelayHint })));
+}
+async function setLook(pane, s) {
+  const again = async () => { state.branding = await GET('/api/branding').catch(() => state.branding); applyBranding(); if (pane.isConnected) setLook(pane, await GET('/api/admin/settings')); };
+  const tv = tvPreview(s), b = state.branding || {}, locked = s.env.brand_accent, cur = (s.values.brand_accent || '#f0b44c').toLowerCase();
+  const save = v => aSave({ brand_accent: v }, T.adSaved(T.accent), again).catch(() => {});
+  const own = h('input', { type: 'color', value: cur, disabled: !!locked, 'aria-label': T.adOwnColor, oninput: () => setAccent(own.value), onchange: () => save(own.value) });
+  const colors = [['', '#f0b44c'], ['#e07a5f', '#e07a5f'], ['#8fc27a', '#8fc27a'], ['#6fb1c9', '#6fb1c9'], ['#b79ae0', '#b79ae0'], ['#efe7da', '#efe7da']];
   const slot = (variant, label) => {
     const url = variant === 'dark' ? b.logo_dark : b.logo_light;
     const file = h('input.hidden', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml', onchange: async e => {
-      try { await uploadLogo(variant, e.target.files[0]); toast(T.saved); rerender(); } catch (err) { toast(err.message, true); }
+      if (!e.target.files[0]) return;
+      try { await uploadLogo(variant, e.target.files[0]); aSaid(T.adSaved(T.adLogo)); again(); } catch (err) { toast(err.message, true); }
     } });
     return h('div.logo-slot', null, h('span.small.muted', null, label),
       h('div.logo-preview.' + variant, null, url ? h('img', { src: url + '?v=' + Date.now(), alt: label }) : h('span.muted.small', null, T.noLogo)),
-      h('div.row-gap', null, h('button.btn', { onclick: () => file.click() }, T.uploadLogo), file,
-        url && h('button.btn.danger', { onclick: async () => { state.branding = await api('DELETE', '/api/admin/branding/logo?variant=' + variant); applyBranding(); rerender(); } }, T.removeLogo)));
+      h('div.row-gap', null, h('button.btn', { type: 'button', onclick: () => file.click() }, T.uploadLogo), file,
+        url && h('button.btn.danger', { type: 'button', onclick: async () => {
+          if (!await confirmBox(T.adLogoAsk, T.removeLogo)) return;
+          state.branding = await api('DELETE', '/api/admin/branding/logo?variant=' + variant); again();
+        } }, T.removeLogo)));
   };
-  const accent = h('input', { type: 'color', value: values.brand_accent || '#f0b44c', disabled: !!env.brand_accent, 'aria-label': T.accent });
-  return aSplit(T.aLook, T.logoHint,
-    h('div.logo-slots', null, slot('dark', T.logoDark), slot('light', T.logoLight)),
-    h('label.field.a-accent', null, h('span', null, T.accent), h('div.row-gap', null, accent,
-      h('button.btn', { disabled: !!env.brand_accent, onclick: async () => { await api('PATCH', '/api/admin/settings', { brand_accent: accent.value }); state.branding = await GET('/api/branding'); applyBranding(); toast(T.saved); } }, T.save),
-      h('button.btn.ghost', { disabled: !!env.brand_accent, onclick: async () => { await api('PATCH', '/api/admin/settings', { brand_accent: '' }); state.branding = await GET('/api/branding'); applyBranding(); rerender(); } }, T.defaultAccent)),
-      env.brand_accent && h('div.env-lock', null, T.envLocked(env.brand_accent))));
+  put(pane, aHead(T.aLook), tv.el, h('h3', null, T.accent), h('div.a-colors', { role: 'group', 'aria-label': T.accent }, colors.map(([v, c]) => {
+    const on = cur === c;
+    return h('button' + (on ? '.on' : ''), { type: 'button', disabled: !!locked, 'aria-pressed': String(on), 'aria-label': v ? c : T.defaultAccent, title: v ? c : T.defaultAccent, style: { background: c }, onclick: () => save(v) }, on && icon('check'));
+  }), own), locked && h('p.a-sub', null, T.envLocked(locked)),
+  h('h3', null, T.adLogo), h('p.a-sub', null, T.logoHint), h('div.logo-slots', null, slot('dark', T.logoDark), slot('light', T.logoLight)));
+}
+async function setSystem(pane) {
+  const part = aPart('div', ({ version, update, uptime, meta }) => [aH2('Kinora'), verLine(version, update, async btn => { btn.disabled = true; try { await POST('/api/admin/update-check'); } catch { /* the line says it */ } part.again(); again(); },
+    async btn => {
+      if (!await confirmBox(T.updConfirm(update.latest), T.updNow, h('p.muted', null, T.updConfirmBody))) return;
+      btn.disabled = true;
+      try { await POST('/api/admin/update-apply'); updWait = { target: update.latest, since: Date.now() }; } catch { /* api() already showed the error */ }
+      part.again(); again();
+    },
+    async (sel, channel) => { sel.disabled = true; try { await POST('/api/admin/update-channel', { channel }); await POST('/api/admin/update-check'); } catch { /* shown */ } part.again(); again(); }),
+  h('p.a-sub', null, T.adUp(uptime) + ' ' + meta)]);
+  put(pane, aHead(T.adSystem), part.el, h('div', null, aH2(T.backupTitle), h('p', null, T.adBackupSub), h('a.btn', { href: '/api/admin/backup', download: '' }, icon('dl'), T.backup)),
+    h('div', null, aH2(T.wizReopenTitle), h('p', null, T.wizReopenHint), h('a.btn', { href: '#/setup/' + WIZ[0] }, T.wizReopen)));
+  const again = await aPoll(5000, first => GET('/api/admin/dashboard', { quiet: !first }), d => { updateAnswered(d); part.show({ version: d.version, update: d.update, uptime: aUptime(d.uptime_sec), meta: `${d.os}, ${d.go}` }); });
 }
 
-async function adminSettings(body) {
-  const s = await GET('/api/admin/settings');
-  state.branding = await GET('/api/branding').catch(() => state.branding);
-  put(body, aHead(T.aSettings, T.aLedeSettings),
-    settingsForm(s.values, s.env, [{ h: T.setGeneral, hint: T.setGeneralHint }, ['server_name', T.serverName], ['public_url', T.publicUrl, 'url'],
-      { h: T.setScanning, hint: T.setScanningHint }, ['scan_interval_min', T.scanInterval, 'number'],
-      { h: T.setNetwork, hint: T.setNetworkHint }, ['quickconnect_enabled', T.qcEnabled, 'toggle'], ['discovery_enabled', T.discEnabled, 'toggle'],
-      ['push_enabled', T.pushEnabled, 'toggle'], ['push_relay_url', T.pushRelayUrl, 'url', null, T.pushRelayHint],
-      { h: T.setJellyfin, hint: T.setJellyfinHint },
-      ['jellyfin_compat', T.jfCompat, 'toggle', null, s.jellyfin_compat_addr ? T.jfCompatPort(s.jellyfin_compat_addr) : T.jfCompatNoEnv]], () => { state.status = null; }),
-    lookPanel(s.values, s.env, () => adminSettings(body)),
-    aSplit(T.wizReopenTitle, T.wizReopenHint, h('a.btn', { href: '#/setup/' + WIZ[0] }, T.wizReopen)),
-    aSplit(T.backupTitle, T.backupHint, h('a.btn', { href: '/api/admin/backup', download: '' }, icon('dl'), T.backup)));
+// ------------------------------------------------------------------ the pipeline: a title goes from the request to the library
+async function adminAcquire(body) {
+  const set = await GET('/api/admin/acquire/settings');
+  if (!set.enabled && !set.indexers.length && !set.clients.length) {
+    put(body, aHead(T.aGroupAcquire, T.acqModuleHint), emptyNote(T.adAcqOff, T.adAcqOffHint, h('a.btn.primary', { href: '#/admin/acquire/sources' }, T.aAcqSettings)));
+    return;
+  }
+  const head = aPart('header.a-head', n => [h('div.a-head-t', null, h('h1', null, n ? T.adOnWay(n) : T.adNoneOnWay), h('p.a-lede', null, T.adAcqLede)),
+    h('div.a-acts', null, h('a.btn.primary', { href: '#/discover', 'data-k': 'find' }, icon('search'), T.adFindTitle), h('a.btn', { href: '#/admin/acquire/requests', 'data-k': 'req' }, T.adAllReq), h('a.btn', { href: '#/admin/acquire/queue', 'data-k': 'q' }, T.adAllDl))]);
+  const full = r => r.title + (r.year ? ' (' + r.year + ')' : '');
+  const act = (label, cls, k, fn) => h('button.btn' + cls, { type: 'button', 'data-k': k, onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await fn(); } catch { /* api() showed why */ } finally { b.disabled = false; } } }, label);
+  const thumb = r => h('div.a-art.poster', null, r.poster ? h('img', { src: r.poster, alt: '', loading: 'lazy' }) : h('div.a-plate', null, icon(r.kind === 'series' || r.season >= 0 ? 'tv' : 'film')));
+  const card = (x, sub, state, more, acts) => h('article.a-ticket', null, thumb(x), h('div', null, h('h3', null, full(x)), h('span.a-sub', null, sub), state, more), acts && h('div.row-gap', null, acts));
+  const cols = {
+    ask: r => card(r, T.adAsked(r.user_name || '–', ago(Date.now() / 1000 - r.created_at)), null, r.kind === 'series' && h('span.a-sub', null, seasonsLabel(r.seasons)),
+      [act(T.reqApprove, '.primary', 'y' + r.id, async () => { await POST(`/api/admin/acquire/requests/${r.id}/approve`, {}); aSaid(T.reqApprovedToast(r.title)); again(); }), act(T.reqDeny, '.ghost', 'n' + r.id, () => denyRequest(r, () => { aSaid(T.adDenied(r.title)); again(); }))]),
+    seek: r => card(r, r.user_name || '', aHealth(r.status === 'failed' ? 'bad' : 'off', reqLabel(r.status)), h('span.a-sub', null, [srv(r.note), r.status === 'waiting' && r.next_try_at > 0 && T.adNextTry(aWhen(r.next_try_at))].filter(Boolean).join(' · ')),
+      [act(r.status === 'failed' ? T.retry : T.adTryNow, '', 't' + r.id, async () => { await POST(`/api/admin/acquire/requests/${r.id}/approve`, {}); aSaid(T.adRetried(r.title)); again(); }),
+        r.kind === 'movie' && set.libraries.length > 0 && act(T.isInteractiveShort, '.ghost', 'i' + r.id, () => movieInteractive(r.tmdb_id, full(r), r.library_id || 0, r.id))]),
+    load: g => card(g, [grabWhat(g), g.size > 0 && fmtBytes(g.size), g.quality].filter(Boolean).join(', '), g.status === 'failed' ? aHealth('bad', T.adStuck) : aHealth('ok', acqStateLabel(g.status)),
+      g.status === 'failed' ? h('span.a-sub', null, srv(g.error)) : h('div', null, h('div.bar', { role: 'progressbar', 'aria-label': full(g), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(g.progress * 100) }, h('i', { style: { width: g.progress * 100 + '%' } })),
+        h('span.a-sub', null, [num(g.progress * 100, 0) + '%', g.speed > 0 && fmtSpeed(g.speed), g.eta > 0 && T.adLeft(fmtRuntime(g.eta))].filter(Boolean).join(', '))),
+      [g.status === 'failed' && act(T.retry, '', 't' + g.id, async () => { await POST(`/api/admin/acquire/grabs/${g.id}/retry`); aSaid(T.adRetried(g.title)); again(); }),
+        act(T.acqRemove, '.ghost', 'x' + g.id, async () => { if (!await confirmBox(T.acqRemoveAsk(g.title), T.acqRemove)) return; await api('DELETE', `/api/admin/acquire/grabs/${g.id}?files=1&library=0`); aSaid(T.adRemoved(g.title)); again(); })]),
+    done: g => card(g, [grabWhat(g), g.quality, g.size > 0 && fmtBytes(g.size)].filter(Boolean).join(', '), aHealth('ok', ago(Date.now() / 1000 - (g.updated_at || g.created_at)))),
+  };
+  const lanes = aPart('section.a-lanes', data => [['ask', T.adColAsk], ['seek', T.adColSeek], ['load', T.adColLoad], ['done', T.adColDone]].map(([k, name]) =>
+    h('div.a-lane', null, h('div.a-lane-h', null, h('h2', null, name), h('span', null, data[k].length)), data[k].length ? data[k].slice(0, 8).map(cols[k]) : h('p.a-quiet', null, T.adLaneEmpty),
+      data[k].length > 8 && h('a.btn.ghost', { href: '#/admin/acquire/' + (k === 'ask' || k === 'seek' ? 'requests' : 'queue') }, T.adMoreN(data[k].length - 8)))));
+  const ixOn = set.indexers.filter(x => x.enabled), ixBad = ixOn.filter(x => x.last_error).length, clOn = set.clients.filter(c => c.enabled);
+  const tile = (k, title, big, sub, bad, btn) => h('div', null, h('span.a-sub', null, title), h('b.a-big', null, big), h('span' + (bad ? '.bad' : ''), null, sub), h('a.btn', { href: '#/admin/acquire/sources', onclick: () => { state.acqTab = k; } }, btn));
+  put(body, head.el, !set.enabled && h('p.a-warn', null, T.acqOffNote), lanes.el, h('section.a-block', null, aH2(T.adWorksWith), h('div.a-fig', null,
+    tile('sources', T.acqTabSources, T.adIndexersN(ixOn.length), ixBad ? T.acqOvBad(ixBad) : ixOn.length ? T.acqOvOk : T.acqOvNone, ixBad || !ixOn.length, T.adManageSources),
+    tile('clients', T.acqClients, clOn.map(c => c.name).join(', ') || '–', clOn.length ? clOn.map(c => (ACQ_CLIENT_KINDS.find(k => k[0] === c.kind) || [, c.kind])[1]).join(', ') : T.acqOvNone, !clOn.length, T.adManageClient),
+    tile('quality', T.acqTabQuality, T.adProfilesN(1 + (set.profiles || []).length), set.import_mode === 'copy' ? T.acqModeCopy : T.acqModeLink, false, T.profiles),
+    tile('requests', T.aAcqRequests, set.quota_week ? T.adQuota(set.quota_week) : T.adNoQuota, set.auto_approve === 'all' ? T.acqOvAutoAll : T.acqOvAutoAdmins, false, T.adRules))));
+  const again = await aPoll(5000, async first => {
+    const [reqs, queue] = await Promise.all([GET('/api/admin/acquire/requests', { quiet: !first }), GET('/api/admin/acquire/queue', { quiet: !first })]);
+    return { reqs, queue };
+  }, ({ reqs, queue }) => {
+    const posters = new Map(reqs.map(r => [r.id, r.poster])), pic = g => ({ ...g, poster: posters.get(g.request_id) });
+    const load = queue.filter(g => ['downloading', 'importing', 'failed'].includes(g.status)).map(pic);
+    const data = { ask: reqs.filter(r => r.status === 'pending'), seek: reqs.filter(r => ['approved', 'waiting', 'failed'].includes(r.status)), load, done: queue.filter(g => g.status === 'done').map(pic).sort((a, b) => (b.updated_at || b.created_at) - (a.updated_at || a.created_at)).slice(0, 8) };
+    head.show(data.ask.length + data.seek.length + data.load.length);
+    lanes.show(data);
+  });
 }
 
 // ===================================================================== admin: acquisition (Beszerzés)
@@ -5245,7 +5667,7 @@ async function adminAcqQueue(body) {
         isOpen && h('div.q-subs', null, x.grabs.map(sub)));
     };
     const tabs = [['active', T.qActive], ['failed', T.qFailed], ['done', T.qDone], ['all', T.qAll]];
-    put(body, aHead(T.aAcqQueue, T.aLedeAcqQueue, h('a.btn', { href: '#/admin/acqrequests' }, T.aAcqRequests)),
+    put(body, aHead(T.aAcqQueue, T.aLedeAcqQueue, h('a.btn', { href: '#/admin/acquire/requests' }, T.aAcqRequests)),
       st && acqStatsPanel(st),
       all.length ? [
         h('div.chips.q-tabs', { role: 'tablist' }, tabs.map(([k, l]) => h('button.chip' + (filter === k ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(filter === k), onclick: () => { filter = k; picked = true; paint(); } },
@@ -6093,7 +6515,7 @@ function acqOff(view, title) {
   const admin = state.me.user.is_admin;
   document.title = title + ' – ' + T.appName;
   shell(view).append(h('div.empty', { class: 'pt9' }, h('h1', null, title), h('p', null, admin ? T.acqOffAdmin : T.acqOffUser),
-    admin ? h('a.btn.primary', { href: '#/admin/acqsettings' }, T.aAcqSettings) : h('a.btn', { href: '#/home' }, T.home)));
+    admin ? h('a.btn.primary', { href: '#/admin/acquire/sources' }, T.aAcqSettings) : h('a.btn', { href: '#/home' }, T.home)));
   return true;
 }
 
@@ -6472,9 +6894,7 @@ async function adminAcqRequests(body) {
   };
   const decide = async (r, approve) => {
     if (approve) { await POST(`/api/admin/acquire/requests/${r.id}/approve`, {}); toast(T.reqApprovedToast(r.title)); return load(); }
-    const note = h('input', { type: 'text', placeholder: T.reqDenyNotePh });
-    modal(T.reqDenyAsk(r.title), field(T.reqDenyNote, note), close => [h('button.btn', { onclick: close }, T.cancel),
-      h('button.btn.danger', { onclick: async () => { await POST(`/api/admin/acquire/requests/${r.id}/deny`, { note: note.value }); close(); load(); } }, T.reqDeny)]);
+    denyRequest(r, load);
   };
   const remove = async r => {
     if (!await confirmBox(T.reqRemoveAsk(r.title), T.reqRemove)) return;
@@ -6494,7 +6914,7 @@ async function adminAcqRequests(body) {
       r.status === 'pending' && h('button.btn.small.primary', { onclick: () => decide(r, true) }, T.reqApprove),
       r.status === 'pending' && h('button.btn.small', { onclick: () => decide(r, false) }, T.reqDeny),
       ['waiting', 'failed', 'denied'].includes(r.status) && h('button.btn.small', { onclick: () => decide(r, true) }, T.retry),
-      r.status === 'downloading' && h('a.btn.small.ghost', { href: '#/admin/acqqueue' }, T.aAcqQueue),
+      r.status === 'downloading' && h('a.btn.small.ghost', { href: '#/admin/acquire/queue' }, T.aAcqQueue),
       canSearchMore(r) && h('button.btn.small.ghost', { title: T.isInteractive, onclick: () => movieInteractive(r.tmdb_id, fullTitle(r), r.library_id || 0, 0) }, icon('search'), T.isInteractiveShort),
       more.length > 0 && h('button.btn.small.ghost.icon-only', { 'aria-label': T.moreActions, title: T.moreActions, 'aria-haspopup': 'menu', onclick: e => popMenu(e.currentTarget, more) }, icon('more', true)));
   };
@@ -6516,7 +6936,7 @@ async function adminAcqRequests(body) {
     if (!picked) tab = count.pending ? 'pending' : count.active ? 'active' : count.problem ? 'problem' : 'all';
     const shown = list.filter(r => tab === 'all' || REQ_TAB[r.status] === tab);
     const tabs = [['pending', T.reqTabPending], ['active', T.qActive], ['problem', T.reqTabProblem], ['done', T.reqTabDone], ['all', T.qAll]];
-    put(body, aHead(T.aAcqRequests, T.aLedeAcqRequests, h('a.btn', { href: '#/admin/acqqueue' }, T.aAcqQueue)),
+    put(body, aHead(T.aAcqRequests, T.aLedeAcqRequests, h('a.btn', { href: '#/admin/acquire/queue' }, T.aAcqQueue)),
       list.length ? [
         h('div.chips.q-tabs', { role: 'tablist' }, tabs.map(([k, l]) => h('button.chip' + (tab === k ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; picked = true; paint(); } },
           l, h('span.n', null, ' ' + count[k])))),
@@ -6665,3 +7085,4 @@ function acqStatsPanel(st) {
       st.requesters.length > 0 && h('div', null, h('h3.small.muted', null, T.statRequesters), h('ol.small', null, st.requesters.map(x => h('li', null, x.name + ' · ' + T.statReqCount(x.count, x.done || 0))))),
       st.indexers.length > 0 && h('div', null, h('h3.small.muted', null, T.statIndexers), h('ol.small', null, st.indexers.map(x => h('li', null, x.name + ' · ' + T.statIdxCount(x.count, x.done || 0)))))));
 }
+

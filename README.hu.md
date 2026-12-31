@@ -108,11 +108,11 @@ Minden beállítás megadható környezeti változóval is. Ilyenkor az admin fe
 | `latest-amd` (és `vX.Y.Z-amd`, `edge-amd`) | ugyanez, plusz **AMD** Radeon VA-API (Mesa radeonsi) | ~225 MB / ~855 MB | Csak AMD GPU-hoz vagy AMD APU-hoz (Ryzen iGPU), ha hardveres kódolást akarsz. |
 
 Mindkettő amd64-re és arm64-re is elérhető (multi-arch manifest). Ha nem tudod, melyik kell, indítsd a `latest`-et, és nézd meg az
-**Admin → Átkódolás** oldalon az encoder-önteszt eredményét. Ha AMD géped van, és a VA-API ott „nem elérhető”, válts `latest-amd`-re.
+**Admin → Lejátszás** oldalon az encoder-önteszt eredményét. Ha AMD géped van, és a VA-API ott „nem elérhető”, válts `latest-amd`-re.
 
 ### Frissítés az adminfelületről
 
-Ha újabb kiadás jelenik meg, az **Admin → Irányítópult** jelzi, és minden telepítési módnál ott a **Frissítés most** gomb:
+Ha újabb kiadás jelenik meg, az **Admin → Áttekintés** jelzi, és minden telepítési módnál ott a **Frissítés most** gomb:
 
 - **Natív (Windows, Linux systemd, sima program Linuxon):** a szerver letölti a platformjához tartozó kiadásfájlt
   (`kinora-windows-amd64.zip`, `kinora-linux-amd64`, `kinora-linux-arm64`),
@@ -141,7 +141,7 @@ Minden frissítés eredménye az `update.log`-ban (a program mellett, Dockernél
   automatikusan belép abba a csoportba, amelyiké a `/dev/dri/*` eszköz (a render/video GID rendszerenként más), így a `group_add` sor el is hagyható.
 - **NVIDIA:** NVIDIA driver + [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/) kell, majd:
   `docker compose -f docker-compose.yml -f docker-compose.nvidia.yml up -d`
-- Az **Admin → Átkódolás** oldalon a Kinora minden encoderrel *ténylegesen* lekódol egy 1 másodperces tesztklipet, és megmutatja,
+- Az **Admin → Lejátszás** oldalon a Kinora minden encoderrel *ténylegesen* lekódol egy 1 másodperces tesztklipet, és megmutatja,
   melyik működik, mennyi idő alatt, és ha nem, mi a hibaüzenet. Az automatikus választás sorrendje: a beállított encoder, ha működik → az első működő
   hardveres encoder → szoftveres libx264. `KINORA_VIDEO_CODEC=auto` mellett ugyanannak a hardvernek a HEVC (vagy AV1) encodere megy helyette,
   ha a kliens jelzi a kodeket és az encoder átment a próbán; a HEVC/AV1 fMP4 HLS-szegmensekbe kerül.
@@ -252,7 +252,7 @@ Shows/
 - Kimarad: rejtett mappák, `@eaDir`, `#recycle`, `trailers`, `featurettes`, `behind the scenes`, valamint a 300 MB alatti `sample`/`-trailer` fájlok.
 - Helyi metaadat: Kodi/Jellyfin-kompatibilis NFO (`movie.nfo`, `<videó>.nfo`, `tvshow.nfo`). Képek: `poster`/`folder`/`cover`,
   `fanart`/`backdrop`/`background`, `<videó>-poster`, `<videó>-thumb`, `season01-poster.jpg`. Ha nincs kép, a Kinora a videó kb. 20%-ánál készít egy képkockát.
-- Online metaadat (opcionális): **Admin → Metaadatok**, TMDB kulccsal. A helyi NFO-t és a kézzel javított elemeket soha nem írja felül.
+- Online metaadat (opcionális): **Admin → Könyvtár**, TMDB kulccsal. A helyi NFO-t és a kézzel javított elemeket soha nem írja felül.
   Rossz találat esetén a részletes oldalon a „Találat javítása” gombbal választhatsz másikat.
 
 ## Távoli elérés
@@ -275,7 +275,7 @@ CF_TUNNEL_TOKEN=... KINORA_PUBLIC_URL=https://kinora.pelda.hu \
 Figyelem: a Cloudflare felhasználási feltételei korlátozhatják a nagy mennyiségű videóforgalmat a tunnelen.
 
 **Reverse proxy:** a watch party WebSocketet használ, ezért add tovább az `Upgrade` és `Connection` fejléceket. Caddy-vel ehhez elég ennyi:
-`reverse_proxy 127.0.0.1:8096`. Nginx-re kész példát találsz az **Admin → Csatlakozás** oldalon. A Kinora követi az `X-Forwarded-Proto`
+`reverse_proxy 127.0.0.1:8096`. Nginx-re kész példát találsz az **Admin → Beállítások → Csatlakozás** oldalon. A Kinora követi az `X-Forwarded-Proto`
 fejlécet: HTTPS mögött a session cookie `Secure` jelzést kap.
 
 ## Kliensappok és telepítés telefonra
@@ -286,7 +286,7 @@ fejlécet: HTTPS mögött a session cookie `Secure` jelzést kap.
 - **Belépés kóddal (Quick Connect):** a TV egy 6 jegyű kódot mutat; egy bejelentkezett eszközön (profil menü → **Eszköz csatlakoztatása**) jóváhagyod,
   és kiválasztod, melyik profillal lépjen be. A kód 5 percig él, egyszer használható; a próbálkozások IP-nként és felhasználónként korlátozottak.
 - **Eszközök:** a Fiók oldalon látszanak a bejelentkezett eszközeid (név, platform, appverzió, IP, utolsó aktivitás), egyenként vagy egyszerre kiléptethetők;
-  az admin az **Admin → Eszközök** oldalon mindet látja.
+  az admin az **Admin → Emberek → Eszközök** oldalon mindet látja.
 - **Szerverkeresés:** az appok UDP-broadcasttal (7359) vagy a helyi alhálózat pásztázásával találják meg a szervert. Dockerben a broadcast nem megy át
   a bridge hálózaton: ehhez `network_mode: host` kell (vagy a címet kézzel kell megadni).
 
@@ -376,7 +376,7 @@ web/static/        vanilla JS SPA (index.html, app.js, style.css, vendor/hls.js,
 
 A webkliens többnyelvű (magyar, angol, német). A szövegek a `web/static/i18n/<nyelv>.js` fájlokban vannak; a magyar az alap, a hiányzó kulcsok arra esnek vissza. A nyelvet a böngésző beállítása adja, és a profilmenüben, a fiókoldalon vagy a bejelentkezésnél át lehet váltani (a választás a böngészőben marad meg). A szerver magyar üzeneteit (hibák, ajánlássorok, lejátszási indokok, watch party üzenetek) a kliens a nyelvi fájlok `srv`/`srvRe` táblájával fordítja. Hiányzó angol kulcsoknál a nem magyar nyelvek először az angolra esnek vissza.
 
-**Nyelvek az adminban (Admin → Nyelvek):**
+**Nyelvek az adminban (Admin → Beállítások → Nyelvek):**
 - **Exportálás:** bármelyik nyelv letölthető JSON-fájlként, az összes kulccsal együtt. A le nem fordított kulcsok a tartalék nyelv szövegével szerepelnek benne.
 - **Importálás:** egy lefordított fájl visszatölthető. Ha a nyelv már létezik, a felület megerősítést kér a felülírás előtt.
 - **Új nyelv:** megadod a kódot (pl. `fr`, `pt-br`), a nevet és a locale-t (pl. `fr-FR`; ez dönti el a számok formátumát és a többes számot). Indulhat üresen, vagy egy meglévő nyelv másolatából.

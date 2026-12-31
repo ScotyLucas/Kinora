@@ -10,7 +10,7 @@ karbantartók látják.
 
 Írd le benne:
 
-- az érintett verziót (Admin → Vezérlőpult, vagy `kinora version`) és a telepítés módját (Docker, Linux, Windows, app);
+- az érintett verziót (Admin → Áttekintés, vagy `kinora version`) és a telepítés módját (Docker, Linux, Windows, app);
 - mit lehet elérni a hibával, és milyen feltételek kellenek hozzá (például bejelentkezett felhasználó, gyerekprofil,
   a helyi hálózat);
 - a lépéseket a reprodukáláshoz, és ha van, egy kis példát.
@@ -41,7 +41,7 @@ Please **do not** report security issues in a public issue. Use GitHub's private
 [Security → Report a vulnerability](https://github.com/ScotyLucas/Kinora/security/advisories/new); only the maintainers
 see it.
 
-Include the affected version (Admin → Dashboard, or `kinora version`) and how Kinora is installed; what the issue allows
+Include the affected version (Admin → Overview, or `kinora version`) and how Kinora is installed; what the issue allows
 and what it needs (a signed-in user, a kids profile, the local network…); and steps to reproduce, with a small example
 if you have one.
 

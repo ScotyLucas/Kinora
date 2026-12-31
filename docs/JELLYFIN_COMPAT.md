@@ -123,7 +123,7 @@ port: `8097`.
    profil (és PIN) → a Swiftfin belép, a választott profillal.
 3. Az Infuse-lista 1–9. pontja.
 4. Transcode: a Swiftfin natív lejátszójával (Beállítások → Videólejátszó: Native) egy HEVC/HDR film → átkódolva elindul,
-   tekerés működik; a Kinora Admin → Irányítópult oldalán a futó átkódolás látszik, a lejátszás leállítása után eltűnik.
+   tekerés működik; a Kinora Admin → Áttekintés oldalán a futó átkódolás látszik, a lejátszás leállítása után eltűnik.
 5. Intro átugrása: egy sorozatepizódnál, amelynél a Kinora talált introt, megjelenik az „Intro átugrása” gomb (ha a
    Swiftfin-verzió támogatja a Media Segments API-t).
 
@@ -206,7 +206,7 @@ családban mindenki ugyanazt a „Folytatás” listát látná, és a gyerekpro
   - `X-Emby-Token`, `X-MediaBrowser-Token`
   - `api_key` lekérdezési paraméter (a streameknél).
 - A token Kinora eszköz-session (`platform = "jellyfin"`, eszköznév a `Device` mezőből). Megjelenik az
-  Admin → Eszközök és a saját eszközlista oldalon, és onnan kiléptethető.
+  Admin → Emberek → Eszközök és a saját eszközlista oldalon, és onnan kiléptethető.
 - A belépés ugyanazt a rate limitet kapja, mint a Kinora saját belépése (IP-nként és peerenként).
 
 ## Végpontok (minimális készlet)

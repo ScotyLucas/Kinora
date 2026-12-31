@@ -1,6 +1,6 @@
 # Váltás Jellyfinről (import)
 
-**Admin → Rendszer → Importálás → Jellyfin.** A Kinora átveszi a Jellyfin felhasználóit és a megnézett állapotukat.
+**Admin → Beállítások → Importálás → Jellyfin.** A Kinora átveszi a Jellyfin felhasználóit és a megnézett állapotukat.
 A Jellyfin adatbázisához nem nyúl: a nyilvános HTTP API-n olvas, egy adminisztrátori API-kulccsal.
 
 ## Mi jön át
@@ -55,7 +55,7 @@ Az import többször is lefuttatható, semmit nem duplikál:
 
 # Váltás Sonarrról, Radarrról és Prowlarrról
 
-**Admin → Rendszer → Importálás → Sonarr / Radarr / Prowlarr.** A Kinora az alkalmazás nyilvános API-ján olvas,
+**Admin → Beállítások → Importálás → Sonarr / Radarr / Prowlarr.** A Kinora az alkalmazás nyilvános API-ján olvas,
 az API-kulccsal (az alkalmazásban: Beállítások → Általános), amelyet nem ment el. Előbb előnézet készül, ez
 semmit nem ír. Az importálás szakaszonként választható, és a háttérben fut, folyamatjelzővel.
 
@@ -85,7 +85,7 @@ Fontos tudnivalók:
 
 # Switching from Jellyfin (import)
 
-**Admin → System → Import → Jellyfin** reads Jellyfin's public API with an administrator API key (the key is not
+**Admin → Settings → Import → Jellyfin** reads Jellyfin's public API with an administrator API key (the key is not
 stored) and brings over users, watched state, play counts, last played dates, resume positions and favourites.
 Passwords, administrator rights, library access settings and playlists are not carried over. A preview comes first
 and writes nothing; new accounts get a one-time password link (14 days). Items are matched by file path (with
@@ -93,7 +93,7 @@ optional path mapping), then TMDB/IMDb id, episodes by series plus season and ep
 exact, unique title and year. Running the import again is safe: accounts are remembered and state is merged, never
 reset or duplicated.
 
-**Sonarr / Radarr / Prowlarr** (Admin → System → Import) brings over monitored series (as followed series),
+**Sonarr / Radarr / Prowlarr** (Admin → Settings → Import) brings over monitored series (as followed series),
 monitored films that are still missing (as approved requests), quality profiles (allowed resolutions, blocked
 low-quality sources, upgrade cutoff), Torznab/Newznab indexers, download clients and root folders (as libraries);
 from Prowlarr, its indexers through Prowlarr's own feeds. Sonarr and Radarr hide passwords and API keys in their API,

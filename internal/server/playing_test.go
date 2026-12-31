@@ -180,6 +180,18 @@ func TestPlayLog(t *testing.T) {
 	if len(tr.log) != 2 || tr.log[0].Mode != "direct" {
 		t.Fatalf("sweep: %+v", tr.log)
 	}
+	// stopped by an admin: in the log at once, and only once
+	tr.start(c, "", it, nil, "", "")
+	p = tr.list["d1/7"]
+	p.started = time.Now().Add(-time.Minute)
+	if _, ok := tr.stop(p.id); !ok || len(tr.log) != 3 || !tr.log[0].StoppedBy {
+		t.Fatalf("stop: %+v", tr.log)
+	}
+	p.stopped = time.Now().Add(-time.Hour)
+	tr.sweep(time.Now())
+	if len(tr.log) != 3 || len(tr.list) != 0 {
+		t.Fatalf("after the stop: %d in the log, %d running", len(tr.log), len(tr.list))
+	}
 	tr.forget(3)
 	if again := newPlayTracker(dir, nil); len(again.log) != 0 {
 		t.Fatal("a deleted account stays in the log")

@@ -61,6 +61,7 @@ type playback struct {
 	sent      int64
 	rate      rateWindow
 	stopped   time.Time
+	logged    bool // already in the log
 }
 
 // rateWindow measures bytes per second over the last half minute.
@@ -106,6 +107,7 @@ type playLogEntry struct {
 	Episode    *int    `json:"episode,omitempty"`
 	Mode       string  `json:"mode"`
 	VideoCopy  bool    `json:"video_copy"`
+	AudioCopy  bool    `json:"audio_copy"`
 	Stalls     *int    `json:"stalls"`
 	TempBusy   float64 `json:"temp_busy,omitempty"` // the temp disk's load at the worst stall
 	StoppedBy  bool    `json:"stopped,omitempty"`   // an admin stopped it
@@ -243,12 +245,18 @@ func (t *playTracker) progress(device string, item int64, r playReport) (stopped
 // finish moves a playback to the log. The caller holds the lock.
 func (t *playTracker) finish(k string, p *playback) {
 	delete(t.list, k)
-	if p.seen.Sub(p.started) < minLogSeconds*time.Second {
+	t.record(p)
+}
+
+// record writes the line of a playback in the log, once. The caller holds the lock.
+func (t *playTracker) record(p *playback) {
+	if p.logged || p.seen.Sub(p.started) < minLogSeconds*time.Second {
 		return
 	}
+	p.logged = true
 	e := playLogEntry{At: p.started.Unix(), End: p.seen.Unix(), UserID: p.userID, User: p.device.Username, Profile: p.profile, Device: p.device.Name,
 		Platform: p.device.Platform, ItemID: p.item.ID, Kind: p.item.Kind, Title: p.item.Title, Series: p.item.SeriesTitle, Season: p.item.SeasonNum,
-		Episode: p.item.EpisodeNum, Mode: p.mode, VideoCopy: p.decision != nil && p.decision.VideoCopy, Stalls: p.stalls, TempBusy: p.stallDisk,
+		Episode: p.item.EpisodeNum, Mode: p.mode, VideoCopy: p.decision != nil && p.decision.VideoCopy, AudioCopy: p.decision != nil && p.decision.AudioCopy, Stalls: p.stalls, TempBusy: p.stallDisk,
 		StoppedBy: !p.stopped.IsZero(), PositionAt: p.position}
 	t.log = append([]playLogEntry{e}, t.log...)
 	if len(t.log) > maxPlayLog {
@@ -324,6 +332,7 @@ func (t *playTracker) stop(id string) (session string, found bool) {
 	for _, p := range t.list {
 		if p.id == id && p.stopped.IsZero() {
 			p.stopped = time.Now()
+			t.record(p) // the admin sees it in the log at once; the entry itself stays to tell the player
 			return p.session, true
 		}
 	}

@@ -36,7 +36,7 @@ A szolgáltatás hardeningje: `NoNewPrivileges`, `ProtectSystem=strict` (minden 
 `ProtectHome=read-only`, `PrivateTmp`, kernelvédelmek, `Restart=always`. A `/opt/kinora/bin` azért írható, hogy az adminfelületről
 indított frissítés le tudja cserélni a programot. Napló: `journalctl -u kinora -f`.
 
-**Frissítés:** az **Admin → Irányítópult → Frissítés most** letölti a `kinora-linux-<arch>` kiadásfájlt, ellenőrzi, menti az
+**Frissítés:** az **Admin → Beállítások → Rendszer → Frissítés most** letölti a `kinora-linux-<arch>` kiadásfájlt, ellenőrzi, menti az
 adatbázist, lecseréli a programot és újraindul (a szolgáltatás közben fut tovább, ugyanazzal a folyamattal). Ha az új verzió nem
 indul el rendben, a régi magától visszaáll; az eredmény a `/opt/kinora/bin/update.log`-ban és az irányítópulton látszik. A
 telepítő újrafuttatása (`install.sh`) továbbra is frissít.
@@ -48,7 +48,7 @@ rendszerfelhasználóval fut; saját felhasználóhoz: `sudo systemctl edit kino
 
 ## Mappák hozzáadása és jogosultságok
 
-Az **Admin → Könyvtárak → Könyvtár hozzáadása → Tallózás** natív telepítésnél a gyökérből (`/`) indul, gyorsgombokkal
+Az **Admin → Könyvtár → Könyvtár hozzáadása → Tallózás** natív telepítésnél a gyökérből (`/`) indul, gyorsgombokkal
 (`/home`, `/mnt`, `/media`, `/srv` és a saját mappád). Az a mappa, amelybe a szolgáltatás nem léphet be, lakattal jelenik meg.
 
 Ha egy mappát nem tud olvasni, a Kinora nem ad hozzá csendben egy üres könyvtárat, hanem kimondja, mi a baj:

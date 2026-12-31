@@ -101,8 +101,8 @@ try {
   await page.waitForSelector('.hero h1, .rail, .empty-note');
 
   step('add a library on the admin page');
-  await page.goto(BASE + '/#/admin/libraries');
-  await page.waitForSelector('.admin-nav');
+  await page.goto(BASE + '/#/admin/library');
+  await page.waitForSelector('.top-admin .nav');
   await page.click('button:has-text("Könyvtár hozzáadása")');
   await page.waitForSelector('.modal');
   await page.locator('.modal input').nth(0).fill('Sorozatok');
@@ -129,7 +129,7 @@ try {
   rows.some(r => r.startsWith('Új:')) ? ok('rows: ' + rows.join(' | ')) : bad('home rows ' + rows);
 
   step('library browser + filters');
-  await page.click('nav >> text=Movies');
+  await page.click('nav >> text=Filmek');
   await page.waitForSelector('.grid .card');
   const before = await page.locator('.grid .card').count();
   await page.click('.chip:has-text("Sci-Fi")');
@@ -190,7 +190,7 @@ try {
       tl.dispatchEvent(new PointerEvent('pointerdown', opts)); tl.dispatchEvent(new PointerEvent('pointerup', opts));
     });
     await page.waitForTimeout(4000);
-    const t = await page.locator('.p-time').innerText();
+    const t = await page.locator('.p-time').first().innerText();
     const sec = t.split('/')[0].trim().split(':').reduce((a, b) => a * 60 + +b, 0);
     sec >= 30 ? ok(`seek outside transcoded range → new session, now at ${t}`) : bad('seek result ' + t + ' session ' + sess1);
   }
@@ -235,18 +235,18 @@ try {
   ok('smart collection saved');
 
   step('admin pages');
-  for (const [tab, name] of [['dash', '15-admin-dash'], ['transcode', '16-admin-transcode'], ['connect', '17-admin-connect'], ['invites', '18-admin-invites']]) {
+  for (const [tab, name] of [['dash', '15-admin-dash'], ['library', '15c-admin-library'], ['people', '15d-admin-people'], ['acquire', '15e-admin-acquire'], ['transcode', '16-admin-playback'], ['connect', '17-admin-connect'], ['invites', '18-admin-invites']]) {
     await page.goto(`${BASE}/#/admin/${tab}`);
-    await page.waitForSelector('.a-body:not([aria-busy]) .a-head');
+    await page.waitForSelector('.a-body:not([aria-busy]) :is(h1, h2)');
     if (tab === 'invites') { await page.click('text=Új meghívó'); await page.click('.modal button:has-text("Létrehozás")'); await page.waitForSelector('.qr img'); }
-    if (tab === 'transcode') { await page.click('text=Encoder-önteszt futtatása'); await page.waitForSelector('.a-tbl .ok'); }
+    if (tab === 'transcode') { await page.click('text=Encoder-önteszt futtatása'); await page.waitForSelector('.a-msg-in'); await page.waitForSelector('.a-enc'); }
     await page.waitForTimeout(400);
     await shot(page, name);
   }
   ok('admin pages render');
 
   step('branding: logo upload');
-  await page.goto(`${BASE}/#/admin/settings`);
+  await page.goto(`${BASE}/#/admin/settings/look`);
   await page.waitForSelector('.logo-slots');
   const logoPng = fs.readFileSync(new URL('../web/static/icons/icon-512.png', import.meta.url)); // a real PNG from the repo
   const fileInput = page.locator('.logo-slot input[type=file]').first();
@@ -257,7 +257,7 @@ try {
   await page.waitForSelector('header .logo.has-img img', { timeout: 10000 }).then(() => ok('top bar shows the server logo'), () => bad('logo not in top bar'));
   const fav = await page.evaluate(() => document.querySelector('link[rel="icon"]').getAttribute('href'));
   fav === '/api/branding/favicon.png' ? ok('favicon from branding') : bad('favicon: ' + fav);
-  await page.goto(`${BASE}/#/admin/settings`);
+  await page.goto(`${BASE}/#/admin/settings/look`);
   await page.waitForSelector('.logo-slots');
   await page.waitForTimeout(400);
   await shot(page, '15b-admin-branding');

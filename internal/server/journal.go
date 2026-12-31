@@ -67,7 +67,7 @@ func (s *Server) handleJournalRecapSeen(w http.ResponseWriter, r *http.Request, 
 // tmdbReady answers with an error when TMDB is not set up.
 func (s *Server) tmdbReady(w http.ResponseWriter) bool {
 	if s.Meta == nil || !s.Meta.Enabled() {
-		writeErr(w, http.StatusServiceUnavailable, "ehhez TMDB-kulcs kell (Admin → Metaadatok)")
+		writeErr(w, http.StatusServiceUnavailable, "ehhez TMDB-kulcs kell (Admin → Könyvtár)")
 		return false
 	}
 	return true

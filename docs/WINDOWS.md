@@ -49,7 +49,7 @@ Az ütemezett feladat naponta egyszer (04:00 és 04:30 között) SYSTEM-ként fu
 
 A frissítés naplója: `C:\Program Files\Kinora\update.log`. A szerver naplója: `C:\ProgramData\Kinora\kinora.log`.
 
-**Frissítés a webes felületről:** ha van újabb kiadás, az **Admin → Irányítópult** a verziószám alatt jelzi,
+**Frissítés a webes felületről:** ha van újabb kiadás, az **Admin → Áttekintés** a verziószám alatt jelzi,
 és megjelenik a **Frissítés most** gomb. Megerősítés után a szerver **saját maga** frissít, `update.ps1` nélkül:
 futás közben letölti a csomagot és ellenőrzi az SHA-256-ot, majd leáll, elmenti az adatbázist és a régi programfájlokat
 (`C:\Program Files\Kinora\update\backup`), a helyükre teszi az újakat, és a Windows szolgáltatáskezelője újraindítja.

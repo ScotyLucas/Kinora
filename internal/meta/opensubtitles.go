@@ -25,7 +25,7 @@ import (
 )
 
 // ErrSubsNotConfigured is returned when no OpenSubtitles API key is set.
-var ErrSubsNotConfigured = errors.New("a feliratkeresés nincs beállítva: adj meg egy OpenSubtitles API-kulcsot az Admin → Metaadatok oldalon")
+var ErrSubsNotConfigured = errors.New("a feliratkeresés nincs beállítva: adj meg egy OpenSubtitles API-kulcsot az Admin → Könyvtár oldalon")
 
 // OpenSubtitles talks to api.opensubtitles.com.
 type OpenSubtitles struct {

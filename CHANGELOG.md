@@ -5,6 +5,14 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 
 ## Kiadatlan / Unreleased
 
+- **Web, admin:** teljesen új admin felület hat oldalon (Áttekintés, Könyvtár, Emberek, Beszerzés, Lejátszás,
+  Beállítások), telefonon és tableten is. Látszik, ki mit néz most, milyen eszközön és hálózaton, akadozik-e, mit csinál
+  közben a szerver, és mennyire terheltek a lemezei; egy lejátszás innen le is állítható. A változtatások azonnal
+  mentődnek és visszavonhatók, a beállítások között keresni lehet. A korábbi címek (`#/admin/…`) továbbra is működnek.
+  / A completely new admin interface on six pages, for phones and tablets too. It shows who watches what, on which
+  device and network, whether it stalls, what the server does for it and how busy its disks are; a playback can be
+  stopped from here. Changes save at once and can be undone, and the settings are searchable. Old `#/admin/…` addresses
+  keep working.
 - **Lejátszás, felirat:** folytatás vagy beletekerés után a felirat nem jár előrébb a képnél, ha a szerver a képet
   átkódolás nélkül csomagolja át. A szerver frissítése a már telepített appokat is javítja. / Subtitles no longer run
   ahead of the picture after resuming or seeking in a remuxed title. Updating the server also fixes installed apps.

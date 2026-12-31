@@ -98,11 +98,11 @@ All settings can also be provided through environment variables. When set this w
 | `latest` (also `vX.Y.Z`, `edge`) | Software encoding, **Intel** VA-API/Quick Sync (amd64), **NVIDIA** NVENC | ~165 MB / ~615 MB | Most setups: Intel iGPU NAS or mini PC, NVIDIA GPU, Raspberry Pi, or no GPU. |
 | `latest-amd` (also `vX.Y.Z-amd`, `edge-amd`) | Same features, plus **AMD** Radeon VA-API (Mesa radeonsi) | ~225 MB / ~855 MB | AMD GPU or AMD APU (Ryzen iGPU) when you want hardware encoding. |
 
-Both images are available for amd64 and arm64 (multi-architecture manifests). If you are unsure which to use, start with `latest` and check the encoder self-test under **Admin → Transcoding**. If you have an AMD system and VA-API is reported as unavailable, switch to `latest-amd`.
+Both images are available for amd64 and arm64 (multi-architecture manifests). If you are unsure which to use, start with `latest` and check the encoder self-test under **Admin → Playback**. If you have an AMD system and VA-API is reported as unavailable, switch to `latest-amd`.
 
 ### Updating from the dashboard
 
-When a newer release is out, **Admin → Dashboard** shows it with an **Update now** button on every install type:
+When a newer release is out, **Admin → Overview** shows it with an **Update now** button on every install type:
 
 - **Native (Windows, Linux systemd, a plain binary on Linux):** the server downloads the release file for its platform (`kinora-windows-amd64.zip`, `kinora-linux-amd64`, `kinora-linux-arm64`), checks its SHA-256 and version, backs up the database, swaps itself and restarts. If the new version does not start properly, the previous one and the database are restored automatically. The program's folder must be writable by the server's user (the installers set this up).
 - **Docker:** mount the Docker socket (`- /var/run/docker.sock:/var/run/docker.sock` under `volumes`). The server pulls the release's image (`vX.Y.Z`, or `vX.Y.Z-amd`) and a short-lived helper container recreates the Kinora container with it, keeping its name, settings, volumes, devices and networks; if the new container does not become healthy, the old one is started again. The socket gives the container control over Docker (root-level access on the host), so only mount it if you are comfortable with that. The update check needs a release image (`vX.Y.Z` or `X.Y`); `latest` and `edge` follow the main branch and show no update. After a dashboard update, change the tag in your compose file too, or the next `docker compose up -d` brings the old image back.
@@ -116,7 +116,7 @@ The outcome of each update is in `update.log` (next to the program, or in the da
 - **Intel / AMD (VA-API, Quick Sync):** AMD GPUs require the `latest-amd` image. Uncomment `devices: ["/dev/dri:/dev/dri"]`. The entrypoint automatically joins the group that owns `/dev/dri/*` (the render/video GID varies by system), so the `group_add` line can be omitted.
 - **NVIDIA:** Install the NVIDIA driver and [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/), then run:
   `docker compose -f docker-compose.yml -f docker-compose.nvidia.yml up -d`
-- Under **Admin → Transcoding**, Kinora actually encodes a one-second test clip with each encoder and reports which ones work, how long they take, and any error message. Automatic selection order: configured encoder if it works → first working hardware encoder → software `libx264`. With `KINORA_VIDEO_CODEC=auto`, the same hardware's HEVC (or AV1) encoder is used instead when the client reports the codec and that encoder passed the self-test; HEVC/AV1 go in fMP4 HLS segments.
+- Under **Admin → Playback**, Kinora actually encodes a one-second test clip with each encoder and reports which ones work, how long they take, and any error message. Automatic selection order: configured encoder if it works → first working hardware encoder → software `libx264`. With `KINORA_VIDEO_CODEC=auto`, the same hardware's HEVC (or AV1) encoder is used instead when the client reports the codec and that encoder passed the self-test; HEVC/AV1 go in fMP4 HLS segments.
 
 ### NAS tips
 
@@ -217,7 +217,7 @@ Shows/
 - Recognized patterns: `S01E02`, `S01E01E02` (double episode), `1x05`, and season folder + `03 - Title`. Season folder names include `Season 01`, `S1`, `Staffel 2`, `Évad 2`, `2. évad`, and `Specials`/`Extras` (= season 0).
 - Skipped: hidden folders, `@eaDir`, `#recycle`, `trailers`, `featurettes`, `behind the scenes`, and `sample`/`-trailer` files under 300 MB.
 - Local metadata: Kodi/Jellyfin-compatible NFO files (`movie.nfo`, `<video>.nfo`, `tvshow.nfo`). Artwork names include `poster`/`folder`/`cover`, `fanart`/`backdrop`/`background`, `<video>-poster`, `<video>-thumb`, and `season01-poster.jpg`. If no artwork exists, Kinora captures a frame at about 20% of the video.
-- Optional online metadata: configure a TMDB key under **Admin → Metadata**. Local NFO data and manually corrected items are never overwritten. If a match is wrong, choose another with **Correct match** on the item page.
+- Optional online metadata: configure a TMDB key under **Admin → Library**. Local NFO data and manually corrected items are never overwritten. If a match is wrong, choose another with **Correct match** on the item page.
 
 ## Remote access
 
@@ -239,14 +239,14 @@ CF_TUNNEL_TOKEN=... KINORA_PUBLIC_URL=https://kinora.example.com \
 Note: Cloudflare's terms may restrict large volumes of video traffic through a tunnel.
 
 **Reverse proxy:** Watch parties use WebSockets, so forward the `Upgrade` and `Connection` headers. With Caddy, this is sufficient:
-`reverse_proxy 127.0.0.1:8096`. The **Admin → Connect** page includes an Nginx example. Kinora honors the `X-Forwarded-Proto` header, so session cookies receive the `Secure` flag behind HTTPS.
+`reverse_proxy 127.0.0.1:8096`. The **Admin → Settings → Connect** page includes an Nginx example. Kinora honors the `X-Forwarded-Proto` header, so session cookies receive the `Secure` flag behind HTTPS.
 
 ## Companion apps and phone installation
 
 - **Android (phone + Android TV), Samsung Tizen, LG webOS and iOS:** client projects are in `apps/`. See [`apps/README.md`](apps/README.md) for build and installation instructions, and [`docs/TESZTELES_MA.md`](docs/TESZTELES_MA.md) for a Windows-based, step-by-step test guide.
 - **iPhone, iPad, Mac and Apple TV:** one native app from the [App Store](https://apps.apple.com/us/app/kinora/id6835940722). Without the app, the web client also installs as a web app (PWA) from Safari using **Share → Add to Home Screen**; it runs full-screen with its own icon.
 - **Quick Connect:** a TV displays a six-digit code. Approve it on a signed-in device under the profile menu → **Connect device**, then choose a profile. The code is valid for five minutes and can be used once; attempts are rate-limited per IP and user.
-- **Devices:** the Account page lists signed-in devices (name, platform, app version, IP and last activity) and lets you sign them out individually or all at once. Admins can see all devices under **Admin → Devices**.
+- **Devices:** the Account page lists signed-in devices (name, platform, app version, IP and last activity) and lets you sign them out individually or all at once. Admins can see all devices under **Admin → People → Devices**.
 - **Server discovery:** apps use UDP broadcast on port 7359 or scan the local subnet. Docker bridge networking does not pass broadcasts; use `network_mode: host` or enter the address manually.
 
 Apps send the token returned by `POST /api/login` (or Quick Connect) in the `Authorization: Bearer <token>` header. CORS is allowed only for app origins (`capacitor://localhost`, `http(s)://localhost`, `null`) and token-authenticated requests, without `Access-Control-Allow-Credentials`.
@@ -330,7 +330,7 @@ web/static/        vanilla JS SPA (index.html, app.js, style.css, vendor/hls.js,
 
 The web client is multilingual (Hungarian, English, German). Strings live in `web/static/i18n/<lang>.js`; Hungarian is the base, and missing keys fall back to it. The language follows the browser setting and can be switched in the profile menu, on the account page or on the sign-in screen (the choice is kept in the browser). The server’s Hungarian messages (errors, home rows, playback reasons, watch-party messages) are translated in the client through the `srv`/`srvRe` tables of the language files. For keys missing in English, the other non-Hungarian languages fall back to English first.
 
-**Languages in the admin (Admin → Languages):**
+**Languages in the admin (Admin → Settings → Languages):**
 - **Export:** download any language as a JSON file with every key. Untranslated keys contain the fallback language's text.
 - **Import:** upload a translated file. If the language already exists, you're asked to confirm before it's overwritten.
 - **New language:** enter a code (e.g. `fr`, `pt-br`), a name and a locale (e.g. `fr-FR`; it sets number formats and plural rules). Start from scratch or from a copy of an existing language.
