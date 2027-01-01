@@ -700,6 +700,24 @@ UPDATE watch_events SET rating=r.stars FROM (SELECT u.profile_id, i.tmdb_id, MAX
     FROM user_data u JOIN items i ON i.id=u.item_id WHERE i.kind='movie' AND i.tmdb_id>0 AND u.stars IS NOT NULL
     GROUP BY u.profile_id, i.tmdb_id) r
   WHERE watch_events.rating=0 AND watch_events.kind='movie' AND r.profile_id=watch_events.profile_id AND r.tmdb_id=watch_events.tmdb_id;`,
+	// which streaming services carry the titles of the library (TMDB, for one country): one row per title asked
+	// about, also when nothing streams it, and one per service that does
+	`CREATE TABLE stream_checks(
+  kind TEXT NOT NULL CHECK(kind IN ('movie','series')),
+  tmdb_id INTEGER NOT NULL,
+  region TEXT NOT NULL,
+  checked_at INTEGER NOT NULL,
+  PRIMARY KEY(kind, tmdb_id)
+);
+CREATE TABLE title_streams(
+  kind TEXT NOT NULL CHECK(kind IN ('movie','series')),
+  tmdb_id INTEGER NOT NULL,
+  provider_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  logo TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY(kind, tmdb_id, provider_id)
+);
+CREATE INDEX title_streams_provider ON title_streams(provider_id);`,
 }
 
 // ErrNewerSchema: the database was written by a newer Kinora (after rolling back an update, for example).

@@ -353,7 +353,17 @@ func (s *Server) handleFacets(w http.ResponseWriter, r *http.Request, c *reqCtx)
 		s.internalErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"genres": genres, "tags": tags, "fields": store.Fields, "sorts": store.Sorts})
+	streaming, err := s.st.StreamFacet(c.Profile, lib)
+	if err != nil {
+		s.internalErr(w, r, err)
+		return
+	}
+	region := ""
+	if s.Meta != nil {
+		region = s.Meta.WatchRegion()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"genres": genres, "tags": tags, "streaming": streaming, "region": region,
+		"fields": store.Fields, "sorts": store.Sorts})
 }
 
 // ------------------------------------------------------------------ collections

@@ -53,6 +53,7 @@ var Fields = []FieldDesc{
 	{"library", "Könyvtár", "library", opsIs, nil},
 	{"genre", "Műfaj", "genre", opsIs, nil},
 	{"tag", "Címke", "tag", opsIs, nil},
+	{"streaming", "Streaming", "streaming", opsIs, nil},
 	{"collection", "Gyűjtemény", "collection", opsIs, nil},
 	{"title", "Cím", "text", opsText, nil},
 	{"year", "Év", "number", opsNum, nil},
@@ -167,6 +168,16 @@ func compileRule(r Rule, pid int64) (string, []any, error) {
 		return not("EXISTS(SELECT 1 FROM item_genres g WHERE g.item_id=i.id AND g.genre=?)"), []any{v}, nil
 	case "tag":
 		return not("EXISTS(SELECT 1 FROM item_tags t WHERE t.item_id=i.id AND t.tag=?)"), []any{v}, nil
+	case "streaming": // one or more TMDB service ids, comma-separated: on any of them
+		var ids []any
+		for _, p := range strings.Split(v, ",") {
+			n, err := strconv.ParseInt(strings.TrimSpace(p), 10, 64)
+			if err != nil || n <= 0 || len(ids) >= 30 {
+				return "", nil, fmt.Errorf("a(z) %s mező értéke szolgáltató legyen", fd.Label)
+			}
+			ids = append(ids, n)
+		}
+		return not("EXISTS(SELECT 1 FROM title_streams ts WHERE ts.kind=i.kind AND ts.tmdb_id=i.tmdb_id AND ts.provider_id IN (?" + strings.Repeat(",?", len(ids)-1) + "))"), ids, nil
 	case "collection":
 		return not("EXISTS(SELECT 1 FROM collection_items ci WHERE ci.item_id=i.id AND ci.collection_id=?)"), []any{v}, nil
 	case "title":

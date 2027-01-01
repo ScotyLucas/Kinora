@@ -1320,17 +1320,18 @@ async function viewLibrary(libId, q) {
   const f = await facets(libId);
   state.facets = f;
   const KEYS = ['year_from', 'year_to', 'runtime_min', 'runtime_max', 'min_rating', 'played', 'q'];
-  const sel = { genre: new Set(q.getAll('genre')), tag: new Set(q.getAll('tag')), favorite: q.get('favorite') === 'true', sort: q.get('sort') || 'title' };
+  const sel = { genre: new Set(q.getAll('genre')), tag: new Set(q.getAll('tag')), p: new Set((q.get('p') || '').split(',').filter(x => /^\d+$/.test(x))), favorite: q.get('favorite') === 'true', sort: q.get('sort') || 'title' };
   sel.order = q.get('order') || libSortDir(sel.sort);
   for (const k of KEYS) sel[k] = q.get(k) || '';
   // what the pills hold; the switch and the search are in view by themselves
-  const nFilters = () => sel.genre.size + sel.tag.size + (sel.year_from || sel.year_to ? 1 : 0) + (sel.runtime_min || sel.runtime_max ? 1 : 0) + (sel.min_rating ? 1 : 0) + (sel.favorite ? 1 : 0);
+  const nFilters = () => sel.p.size + sel.genre.size + sel.tag.size + (sel.year_from || sel.year_to ? 1 : 0) + (sel.runtime_min || sel.runtime_max ? 1 : 0) + (sel.min_rating ? 1 : 0) + (sel.favorite ? 1 : 0);
   const filtered = () => nFilters() > 0 || !!sel.played || !!sel.q;
 
   // ---- the address, and the same choice as rules (the query, and "save as smart collection")
   const url = () => {
     const p = new URLSearchParams();
     sel.genre.forEach(g => p.append('genre', g)); sel.tag.forEach(t => p.append('tag', t));
+    if (sel.p.size) p.set('p', [...sel.p].join(','));
     for (const k of KEYS) if (sel[k]) p.set(k, sel[k]);
     if (sel.favorite) p.set('favorite', 'true');
     if (sel.sort !== 'title' || sel.order !== 'asc') { p.set('sort', sel.sort); p.set('order', sel.order); }
@@ -1342,6 +1343,7 @@ async function viewLibrary(libId, q) {
     const add = (field, op, value) => rules.push({ field, op, value });
     sel.genre.forEach(g => add('genre', 'is', g));
     sel.tag.forEach(t => add('tag', 'is', t));
+    if (sel.p.size) add('streaming', 'is', [...sel.p].join(',')); // on any of them, as in Discover
     if (sel.year_from) add('year', 'gte', sel.year_from);
     if (sel.year_to) add('year', 'lte', sel.year_to);
     if (sel.runtime_min || sel.runtime_max) add('runtime', 'gte', sel.runtime_min || '1'); // a film of unknown length is not a short one
@@ -1360,6 +1362,11 @@ async function viewLibrary(libId, q) {
   const orderBtn = h('button.btn.ghost.icon', { type: 'button', onclick: () => { sel.order = sel.order === 'asc' ? 'desc' : 'asc'; changed(); } });
   const pills = h('div.disc-filters');
   const filtersBtn = h('button.btn.filters-toggle', { type: 'button', 'aria-expanded': 'false', onclick: () => filtersBtn.setAttribute('aria-expanded', String(pills.classList.toggle('open'))) });
+  // the same services as in Discover, those that carry something from here; one picked earlier stays
+  const provs = (f.streaming || []).filter(p => sel.p.has(String(p.id)) || BIG_PROVIDERS.some(b => isBigProvider(b, p)))
+    .map(p => ({ value: String(p.id), label: provName(p), logo: p.logo, count: p.count }));
+  const streams = facetPill(T.discServices, provs, sel.p, () => changed(),
+    h('p.disc-region', null, T.discRegion(isoName(f.region || 'US', 'region')), h('br'), T.discJustWatch));
   const genres = facetPill(T.genres, f.genres, sel.genre, () => changed());
   const tags = facetPill(T.tags, f.tags, sel.tag, () => changed());
   // a from–to pair behind one pill; a range that came in a link and is not on the list gets an entry of its own
@@ -1381,7 +1388,7 @@ async function viewLibrary(libId, q) {
     h('option', { value: '' }, T.discAnyRating), [...new Set(['6', '7', '8', sel.min_rating])].filter(Boolean).map(v => h('option', { value: v }, '★ ' + v + '+')));
   const fav = h('button.fchip', { type: 'button', onclick: () => { sel.favorite = !sel.favorite; changed(); } });
   const clearAll = () => {
-    sel.genre.clear(); sel.tag.clear(); sel.favorite = false;
+    sel.p.clear(); sel.genre.clear(); sel.tag.clear(); sel.favorite = false;
     for (const k of KEYS) sel[k] = '';
     input.value = '';
     changed();
@@ -1399,7 +1406,7 @@ async function viewLibrary(libId, q) {
     orderBtn.setAttribute('aria-label', l); orderBtn.title = l;
     orderBtn.hidden = sel.sort === 'random';
     put(orderBtn, icon(sel.order === 'asc' ? 'sortAsc' : 'sortDesc'));
-    [genres, tags].forEach(x => x.paint());
+    [streams, genres, tags].forEach(x => x.paint());
     yearSel._paint(); rtSel && rtSel._paint();
     rateSel.value = sel.min_rating; rateSel.classList.toggle('on', !!sel.min_rating);
     fav.setAttribute('aria-pressed', String(sel.favorite)); fav.classList.toggle('on', sel.favorite);
@@ -1407,9 +1414,9 @@ async function viewLibrary(libId, q) {
     clearBtn.style.display = filtered() ? '' : 'none';
     const n = nFilters();
     put(filtersBtn, icon('filter'), T.filters, n ? h('span.n', null, '· ' + n) : null);
-    // the chosen genres and tags by name, also with the filters folded on a phone; a tap removes one
+    // the chosen services, genres and tags by name, also with the filters folded on a phone; a tap removes one
     const chip = (set, x) => h('button.fchip.on.disc-tchip' + (set.size === 1 ? '.solo' : ''), { type: 'button', 'aria-label': T.discRemoveTag(x.name(x.v)), onclick: () => { set.delete(x.v); changed(); } }, h('span', null, x.name(x.v)), icon('x'));
-    put(activeRow, [...sel.genre].map(v => chip(sel.genre, { v, name: genres.name })), [...sel.tag].map(v => chip(sel.tag, { v, name: tags.name })));
+    put(activeRow, [...sel.p].map(v => chip(sel.p, { v, name: streams.name })), [...sel.genre].map(v => chip(sel.genre, { v, name: genres.name })), [...sel.tag].map(v => chip(sel.tag, { v, name: tags.name })));
     activeRow.hidden = !activeRow.children.length;
     activeRow.classList.toggle('solo', !activeRow.querySelector('.disc-tchip:not(.solo)')); // one alone is named by its pill, where that is in view
     saveBtn.hidden = !filtered() || !!state.me.profile.is_kids;
@@ -1454,7 +1461,7 @@ async function viewLibrary(libId, q) {
     h('div.disc-bar', null,
       searchField(input, 'disc-search'),
       h('div.disc-view', null, seenTabs, h('div.disc-view-r', null, filtersBtn, h('label.disc-sort', null, h('span', null, T.discSortBy), sortSel), orderBtn)),
-      add(pills, [f.genres.length > 0 && genres.el, f.tags.length > 0 && tags.el, yearSel, rtSel, rateSel, fav, clearBtn]),
+      add(pills, [(provs.length > 0 || sel.p.size > 0) && streams.el, f.genres.length > 0 && genres.el, f.tags.length > 0 && tags.el, yearSel, rtSel, rateSel, fav, clearBtn]),
       activeRow),
     h('div.lib-count', null, countEl, saveBtn),
     body, sentinel);
@@ -1486,24 +1493,25 @@ function dropPill(btn, box) {
   onCleanup(() => document.removeEventListener('mousedown', away));
   return root;
 }
-// Genres or tags of a library with their counts, any number of them at once; a long list can be searched.
-function facetPill(label, list, set, changed) {
+// Streaming services, genres or tags of a library with their counts, any number of them at once; a long list can be searched.
+function facetPill(label, list, set, changed, note) {
   const names = new Map(list.map(x => [x.value, x.label || x.value]));
   const name = v => names.get(v) || v;
   const btn = h('button.fchip.disc-sbtn', { type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false' });
   const rows = list.map(x => {
     const box = h('input', { type: 'checkbox', onchange: () => { box.checked ? set.add(x.value) : set.delete(x.value); changed(); } });
-    return { x, box, el: h('label.disc-sitem', null, box, h('span', null, name(x.value)), h('span.n', null, num(x.count, 0))) };
+    return { x, box, el: h('label.disc-sitem', null, box, x.logo && h('img', { src: x.logo, alt: '', loading: 'lazy' }), h('span', null, name(x.value)), h('span.n', null, num(x.count, 0))) };
   });
   const find = list.length > 15 && h('input.facet-find', { type: 'search', placeholder: T.facetFind, 'aria-label': T.facetFind, autocomplete: 'off', oninput: () => {
     const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     for (const r of rows) r.el.hidden = !plain(name(r.x.value)).includes(plain(find.value.trim()));
   } });
-  const el = dropPill(btn, h('div.menu-pop.disc-spop.facet-pop', { role: 'group', 'aria-label': label }, find, h('div.facet-list', null, rows.map(r => r.el))));
+  const el = dropPill(btn, h('div.menu-pop.disc-spop.facet-pop', { role: 'group', 'aria-label': label }, find, h('div.facet-list', null, rows.map(r => r.el)), note));
   const paint = () => {
     for (const r of rows) r.box.checked = set.has(r.x.value);
     btn.classList.toggle('on', set.size > 0);
-    put(btn, set.size === 1 ? name([...set][0]) : set.size ? label + ' · ' + set.size : label, icon('chevDown'));
+    const one = set.size === 1 && list.find(x => set.has(x.value));
+    put(btn, one && one.logo ? h('img', { src: one.logo, alt: '' }) : null, set.size === 1 ? name([...set][0]) : set.size ? label + ' · ' + set.size : label, icon('chevDown'));
   };
   return { el, name, paint };
 }
@@ -2162,6 +2170,11 @@ async function viewCollectionEdit(id, q) {
       case 'library': return h('select', null, libs.map(l => opt(l.id, l.name)));
       case 'genre': return h('select', null, f.genres.map(g => opt(g.value, g.label || g.value)));
       case 'tag': return h('select', null, f.tags.map(t => opt(t.value, t.value)));
+      case 'streaming': { // the library's filter can save several services as one rule
+        const list = (f.streaming || []).map(p => [String(p.id), provName(p)]), cur = String(v ?? '');
+        if (cur && !list.some(([id]) => id === cur)) list.push([cur, cur.split(',').map(id => (list.find(([x]) => x === id) || [0, id])[1]).join(', ')]);
+        return h('select', null, list.map(([id, n]) => opt(id, n)));
+      }
       case 'collection': return h('select', null, allCols.filter(x => x.id !== id).map(x => opt(x.id, x.name)));
       case 'bool': return h('select', null, opt('true', T.yes), opt('false', T.no));
       case 'number': case 'days': return h('input', { type: 'number', value: v ?? '' });
@@ -6665,6 +6678,7 @@ const DISC_YEARS = () => {
 const BIG_PROVIDERS = [[/^netflix$/i, 'Netflix'], [/^(hbo )?max$/i, 'HBO Max'], [/^disney\s*(\+|plus)$/i, 'Disney+'], [/^amazon prime video$|^prime video$/i, 'Prime Video'],
   [/^apple tv\s*(\+|plus)$/i, 'Apple TV+', 350], [/^sky\s*showtime$/i, 'SkyShowtime'], [/^rtl\s*(\+|plus)$/i, 'RTL+']];
 const isBigProvider = ([re, , id], p) => re.test(p.name) || (id != null && p.id === id);
+const provName = p => BIG_PROVIDERS.find(b => isBigProvider(b, p))?.[1] || p.name;
 const DISC_LANGS = ['hu', 'en', 'fr', 'de', 'es', 'it', 'da', 'sv', 'ko', 'ja'];
 const DISC_COUNTRIES = ['HU', 'US', 'GB', 'FR', 'DE', 'ES', 'IT', 'DK', 'SE', 'NO', 'PL', 'TR', 'IN', 'KR', 'JP', 'CN', 'CA', 'AU', 'BR', 'MX'];
 // runtime presets (minutes, 0 = open): films by length, series by episode length
@@ -6774,7 +6788,6 @@ async function viewDiscover(q) {
     put(genreSel, h('option', { value: '' }, T.discAnyGenre), gs.map(g => h('option', { value: g.id, selected: f.g === String(g.id) }, g.name)));
     genreSel.style.display = gs.length ? '' : 'none';
   };
-  const provName = p => BIG_PROVIDERS.find(b => isBigProvider(b, p))?.[1] || p.name;
   const paintProv = () => {
     provMenu.style.display = bigProvs.length ? '' : 'none';
     const sel = bigProvs.filter(p => f.p.has(String(p.id)));

@@ -205,6 +205,7 @@ func run(ctx context.Context, cfg server.Config, log *slog.Logger) error {
 	if v := os.Getenv("KINORA_OMDB_API"); v != "" { // an OMDb proxy or mirror (also used by tests)
 		fetcher.OmdbURL = v
 	}
+	safe.Go(ctx, log, "streaming-services", fetcher.RunStreams)
 	var rejoin atomic.Bool // one joining rescan at a time, never a loop
 	sc.OnScanned = func(libID int64) {
 		if !fetcher.Enabled() {

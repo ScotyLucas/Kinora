@@ -45,6 +45,8 @@ type Fetcher struct {
 	noImdb map[int64]bool         // TMDB movies without an IMDb id (asked once per process)
 	cache  map[string]cached      // streaming services and genres (discover.go)
 	scores map[string]scoresEntry // ratings, budget and gross (scores.go)
+
+	streamKick chan struct{} // look for titles whose streaming services are due (streams.go)
 }
 
 // Status is the progress of a refresh.
@@ -65,7 +67,7 @@ type Status struct {
 // New creates a fetcher writing artwork below imgDir.
 func New(st *store.Store, imgDir string, log *slog.Logger) *Fetcher {
 	return &Fetcher{st: st, imgDir: imgDir, log: log, hc: &http.Client{Timeout: 20 * time.Second},
-		BaseURL: "https://api.themoviedb.org/3", ImageURL: "https://image.tmdb.org/t/p/", Delay: 120 * time.Millisecond}
+		BaseURL: "https://api.themoviedb.org/3", ImageURL: "https://image.tmdb.org/t/p/", Delay: 120 * time.Millisecond, streamKick: make(chan struct{}, 1)}
 }
 
 // Status returns a snapshot.
@@ -355,6 +357,7 @@ func (f *Fetcher) Refresh(ctx context.Context, retryNoMatch bool) error {
 		f.status.Running = false
 		f.status.FinishedAt = time.Now().Unix()
 		f.mu.Unlock()
+		f.KickStreams() // the newly matched titles
 	}()
 	for pass := 0; pass < 4; pass++ {
 		if err := f.refresh(ctx, retryNoMatch && pass == 0); err != nil {
@@ -497,6 +500,7 @@ func (f *Fetcher) Match(ctx context.Context, itemID, tmdbID int64) error {
 			f.log.Warn("tmdb translation", "title", t.title, "lang", lang, "err", err)
 		}
 	}
+	f.KickStreams()
 	return f.st.FinishScan(t.libID)
 }
 

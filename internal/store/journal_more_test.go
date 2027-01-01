@@ -191,6 +191,7 @@ func TestTitleStarsReachJournal(t *testing.T) {
 	// the upgrade brings over the stars given before the fix, also to a viewing with no library item
 	s.DB.Exec(`UPDATE watch_events SET rating=0`)
 	s.DB.Exec(`UPDATE watch_events SET item_id=NULL WHERE source='manual'`)
+	s.DB.Exec(`DROP TABLE stream_checks; DROP TABLE title_streams`) // made by a later step, which runs again
 	s.DB.Exec(`UPDATE schema_version SET version=?`, starsToJournal)
 	if err := s.migrate(); err != nil {
 		t.Fatal(err)

@@ -393,6 +393,9 @@ func (s *Server) handleSettingsUndo(w http.ResponseWriter, r *http.Request, c *r
 }
 
 func (s *Server) metaLangChanged(oldLang string) {
+	if s.Meta != nil {
+		s.Meta.KickStreams() // the key or the country may be new; nothing is asked when no title is due
+	}
 	if s.st.Setting("metadata_lang") != oldLang && s.Meta.Enabled() {
 		// re-fetch matched titles in the new language; a refresh already running picks it up when it ends
 		go func() {

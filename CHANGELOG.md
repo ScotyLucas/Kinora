@@ -26,6 +26,11 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
   leghosszabb jön elöl. / The library filters look and work like those on Discover: search on top, a watched switch and
   the sort under it, then the filters in one row. New: filter by length, searchable genre and tag lists, posters across
   the full width. A sort starts with the best, newest or longest.
+- **Web, Streaming szűrő a könyvtárban:** látszik, mi van fent a saját filmjeid és sorozataid közül a Netflixen, az HBO
+  Maxon és a többi szolgáltatónál. A szerver a TMDB-ről (JustWatch) kérdezi le, hetente frissíti, és okos gyűjtemény
+  szabálya is lehet. Az adatbázis bővül. / A streaming filter for your own films and series: what Netflix, HBO Max and
+  the others carry. The server asks TMDB (JustWatch) and refreshes it weekly; it also works as a smart collection rule.
+  The database gets new tables.
 - **Web, gyűjtemények:** az okos gyűjtemény szerkesztője nem marad üres, ha már vannak szabályai. / The smart collection
   editor no longer stays empty when the collection already has rules.
 - **Lejátszás, felirat:** folytatás vagy beletekerés után a felirat nem jár előrébb a képnél, ha a szerver a képet
