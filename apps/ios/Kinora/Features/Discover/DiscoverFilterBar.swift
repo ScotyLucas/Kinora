@@ -134,10 +134,10 @@ struct DiscoverFilterBar: View {
     private var yearMenu: some View {
         Menu {
             Picker(L("Év"), selection: $filter.years) {
-                ForEach(DiscoverFilter.Years.all, id: \.self) { Text(Self.label($0)).tag($0) }
+                ForEach(DiscoverFilter.Years.all, id: \.self) { Text($0.label).tag($0) }
             }
         } label: {
-            FilterChip(text: Self.label(filter.years), on: filter.years != .any)
+            FilterChip(text: filter.years.label, on: filter.years != .any)
         }
         .chipMenu()
     }
@@ -179,9 +179,7 @@ struct DiscoverFilterBar: View {
     }
 
     private func label(_ r: DiscoverFilter.Runtime) -> String {
-        let x = r.range(series: series)
-        let text = x.min == 0 ? L("{0} percig", x.max) : x.max == 0 ? L("{0} perc fölött", x.min) : L("{0}–{1} perc", x.min, x.max)
-        return series ? L("Epizód") + ": " + text : text
+        (series ? L("Epizód") + ": " : "") + r.label(series: series)
     }
 
     private var votesMenu: some View {
@@ -269,16 +267,6 @@ struct DiscoverFilterBar: View {
         }
     }
 
-    static func label(_ y: DiscoverFilter.Years) -> String {
-        switch y {
-        case .any: L("Bármikor")
-        case .thisYear: L("Idei")
-        case .recent: L("Az elmúlt 3 év")
-        case .decade(let d): "\(d)–\(d + 9)"
-        case .older: L("1980 előtt")
-        }
-    }
-
     static func language(_ code: String) -> String {
         Language.shared.locale.localizedString(forLanguageCode: code)?.capitalized(with: Language.shared.locale) ?? code.uppercased()
     }
@@ -323,7 +311,7 @@ struct FilterChip: View {
     }
 }
 
-private extension View {
+extension View {
     /// A menu drawn as its chip alone (no system button chrome, also on the Mac).
     func chipMenu() -> some View {
         menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()

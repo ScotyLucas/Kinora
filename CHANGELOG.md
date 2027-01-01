@@ -5,6 +5,12 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 
 ## Kiadatlan / Unreleased
 
+- **iPhone, iPad, Mac, Apple TV:** a könyvtárak ugyanúgy szűrhetők, mint a weben: streaming-szolgáltató, műfaj, címke,
+  év, hossz (filmeknél), értékelés, kedvencek, és hogy láttad-e már. A filmek hossz szerint is rendezhetők, és a sorrend
+  megfordítható. iPhone-on a szűrők egy lapon vannak, iPaden és Macen gombsorban, Apple TV-n a jobb szélen nyíló panelen.
+  / Libraries can be narrowed as on the web: by streaming service, genre, tag, year, length (films), rating, favourites
+  and whether you have seen them. Films also sort by length, and any order can be turned around. The filters are on a
+  sheet on iPhone, in a row of buttons on iPad and Mac, and on a panel at the right edge on Apple TV.
 - **Web, admin:** teljesen új admin felület hat oldalon (Áttekintés, Könyvtár, Emberek, Beszerzés, Lejátszás,
   Beállítások), telefonon és tableten is. Látszik, ki mit néz most, milyen eszközön és hálózaton, akadozik-e, mit csinál
   közben a szerver, és mennyire terheltek a lemezei; egy lejátszás innen le is állítható. A változtatások azonnal

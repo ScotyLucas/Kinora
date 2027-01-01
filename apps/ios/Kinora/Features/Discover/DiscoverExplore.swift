@@ -84,12 +84,14 @@ private struct SectionTitle: View {
 /// Chips that wrap onto the next line.
 struct WrapLayout: Layout {
     var spacing: CGFloat = 8
+    /// Between the rows; the same as `spacing` when not given.
+    var lineSpacing: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = rows(width: proposal.width ?? .infinity, subviews)
         let h = rows.map { $0.map { subviews[$0].sizeThatFits(.unspecified).height }.max() ?? 0 }
         let w = rows.map { r in r.map { subviews[$0].sizeThatFits(.unspecified).width }.reduce(0, +) + spacing * CGFloat(max(r.count - 1, 0)) }
-        return CGSize(width: proposal.width ?? (w.max() ?? 0), height: h.reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0)))
+        return CGSize(width: proposal.width ?? (w.max() ?? 0), height: h.reduce(0, +) + (lineSpacing ?? spacing) * CGFloat(max(rows.count - 1, 0)))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -102,7 +104,7 @@ struct WrapLayout: Layout {
                 subviews[i].place(at: CGPoint(x: x, y: y + (h - s.height) / 2), proposal: ProposedViewSize(s))
                 x += s.width + spacing
             }
-            y += h + spacing
+            y += h + (lineSpacing ?? spacing)
         }
     }
 

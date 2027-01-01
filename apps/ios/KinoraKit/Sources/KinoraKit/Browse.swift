@@ -202,7 +202,7 @@ extension String {
 }
 
 public enum ItemSort: String, CaseIterable, Sendable, Identifiable {
-    case title, added, year, communityRating = "community_rating"
+    case title, added, year, communityRating = "community_rating", runtime
     public var id: String { rawValue }
     public var label: String {
         switch self {
@@ -210,8 +210,11 @@ public enum ItemSort: String, CaseIterable, Sendable, Identifiable {
         case .added: L("Hozzáadva")
         case .year: L("Év")
         case .communityRating: L("Értékelés")
+        case .runtime: L("Hossz")
         }
     }
+    /// The orders a library offers: series have no length.
+    public static func all(for library: Library) -> [ItemSort] { library.kind == "shows" ? allCases.filter { $0 != .runtime } : allCases }
     /// Natural direction: A→Z for titles, newest/best first otherwise.
     public var order: String { self == .title ? "asc" : "desc" }
 }
