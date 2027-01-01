@@ -29,6 +29,11 @@ func TestDownloadByStreamToken(t *testing.T) {
 		Status  string `json:"status"`
 		Error   string `json:"error"`
 		FileURL string `json:"file_url"`
+		Item    struct {
+			ID    int64  `json:"id"`
+			Kind  string `json:"kind"`
+			Title string `json:"title"`
+		} `json:"item"`
 	}
 	var done jobRow
 	for deadline := time.Now().Add(90 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
@@ -45,6 +50,10 @@ func TestDownloadByStreamToken(t *testing.T) {
 	}
 	if done.Status != "done" || !strings.Contains(done.FileURL, "st=") {
 		t.Fatalf("finished job: %+v", done)
+	}
+	// the Downloads page names the title instead of the file
+	if done.Item.ID != big || done.Item.Kind != "movie" || done.Item.Title != "Big Test Movie" {
+		t.Fatalf("the job's title: %+v", done.Item)
 	}
 
 	anon := &client{t: t, base: c.base, hc: http.DefaultClient}

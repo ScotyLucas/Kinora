@@ -13,6 +13,15 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
   device and network, whether it stalls, what the server does for it and how busy its disks are; a playback can be
   stopped from here. Changes save at once and can be undone, and the settings are searchable. Old `#/admin/…` addresses
   keep working.
+- **Web, Letöltések:** poszteres lista a fájlnevek táblázata helyett; külön a készülő és a letölthető, látszik, meddig
+  érhető el egy fájl, és a hibás letöltés egy gombbal újraindítható. Telefonon a gombok is mindig látszanak. / Downloads
+  is a list with posters instead of a table of file names: what is in progress and what is ready, how long a file is kept,
+  and a button to retry a failed one. The buttons stay in view on a phone.
+- **Web, Fiók:** kéthasábos oldal, fent a profillal; a beállítások és a bejelentkezett eszközök egymás mellett, a
+  jelszócsere külön ablakban. / Account has two columns, settings beside the signed-in devices; the password is changed
+  in a dialog.
+- **Web, gyűjtemények:** az okos gyűjtemény szerkesztője nem marad üres, ha már vannak szabályai. / The smart collection
+  editor no longer stays empty when the collection already has rules.
 - **Lejátszás, felirat:** folytatás vagy beletekerés után a felirat nem jár előrébb a képnél, ha a szerver a képet
   átkódolás nélkül csomagolja át. A szerver frissítése a már telepített appokat is javítja. / Subtitles no longer run
   ahead of the picture after resuming or seeking in a remuxed title. Updating the server also fixes installed apps.

@@ -233,6 +233,8 @@ try {
   await page.click('button:has-text("Mentés")');
   await page.waitForSelector('.page-head h1:has-text("Sci-Fi esték")');
   ok('smart collection saved');
+  await page.click('.page-head a.btn:has-text("Szerkesztés")');
+  await page.waitForSelector('.rule-row', { timeout: 5000 }).then(() => ok('a saved smart collection opens for editing'), () => bad('the editor of a saved smart collection is empty'));
 
   step('admin pages');
   for (const [tab, name] of [['dash', '15-admin-dash'], ['library', '15c-admin-library'], ['people', '15d-admin-people'], ['acquire', '15e-admin-acquire'], ['transcode', '16-admin-playback'], ['connect', '17-admin-connect'], ['invites', '18-admin-invites']]) {

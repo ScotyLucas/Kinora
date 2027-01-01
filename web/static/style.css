@@ -596,6 +596,51 @@ main { padding: 0 var(--gutter) var(--s8); }
   .ep { grid-template-columns: var(--col-xs) minmax(0, 1fr) auto; gap: var(--s3); } /* the watched button stays beside the text, not on a row of its own */
 }
 
+/* ============================================================ downloads: a poster, what it is, how far it is */
+.dl-sec { margin-bottom: var(--s7); }
+.dl-sec h2 { font-size: var(--f4); padding-bottom: var(--s3); border-bottom: var(--hair) solid var(--rule); }
+.dl-list { list-style: none; margin: 0; padding: 0; }
+.dl-row { display: grid; grid-template-columns: var(--s8) minmax(0, 1fr) minmax(0, var(--col-side)) minmax(var(--col-s), auto); gap: var(--s4); align-items: center; padding: var(--s3) 0; border-bottom: var(--hair) solid var(--rule); }
+.dl-art .art { position: relative; container-type: inline-size; aspect-ratio: 2 / 3; border-radius: var(--r2); overflow: hidden; background: var(--g2); border: var(--hair) solid var(--rule); }
+.dl-art .art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.dl-art .art .ph { font-size: 0; } /* too small to read, and the title stands beside it */
+.dl-what { min-width: 0; display: grid; }
+.dl-title { color: var(--t0); font-weight: 700; font-size: var(--f2); overflow-wrap: anywhere; }
+.dl-title:hover { color: var(--amber); }
+.dl-facts, .dl-say { font-variant-numeric: tabular-nums; }
+.dl-state { min-width: 0; color: var(--t2); font-size: var(--f1); overflow-wrap: anywhere; }
+.dl-state.bad { color: var(--danger); }
+.dl-acts { display: flex; gap: var(--s2); flex-wrap: wrap; justify-content: flex-end; }
+.dl-hint { margin-top: var(--s3); max-width: var(--measure); }
+@media (max-width: 860px) { /* state and button go under the title, always in view */
+  .dl-row { grid-template-columns: var(--s8) minmax(0, 1fr); gap: var(--s2) var(--s4); align-items: start; }
+  .dl-art { grid-row: 1 / span 3; }
+  .dl-state, .dl-acts { grid-column: 2; }
+  .dl-acts { justify-content: flex-start; }
+  .dl-acts:empty { display: none; }
+}
+
+/* ============================================================ account */
+.acc-head { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; margin: var(--s6) 0; }
+.acc-face { width: var(--s8); aspect-ratio: 1; border-radius: var(--r2); display: grid; place-items: center; font-family: var(--display); font-size: var(--f5); font-weight: 800; color: var(--g0); }
+.acc-who { flex: 1; min-width: 0; }
+.acc-who h1 { font-size: var(--f6); overflow-wrap: anywhere; }
+.acc-who p { margin: var(--s1) 0 0; }
+.acc-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s8); align-items: start; }
+.acc-sec { margin-bottom: var(--s6); }
+.acc-sec h2 { font-size: var(--f4); min-height: var(--hit); margin: 0; display: flex; align-items: center; }
+.acc-sec-h { padding-bottom: var(--s3); display: flex; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); flex-wrap: wrap; }
+.acc-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3) var(--s5); padding: var(--s4) 0; border-top: var(--hair) solid var(--rule); }
+.acc-row > div { flex: 1; min-width: 0; }
+.acc-row b { color: var(--t0); }
+.acc-row p { margin: var(--s1) 0 0; max-width: var(--measure-s); }
+.acc-row > .btn, .acc-row > .lang-switch, .acc-row > input { flex: none; margin: 0; }
+label.acc-row { cursor: pointer; }
+.acc-sec .device { border-top: var(--hair) solid var(--rule); border-bottom: 0; }
+.acc-out { margin-top: var(--s3); }
+@media (max-width: 860px) { .acc-cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .acc-who { flex-basis: calc(100% - var(--s9)); } } /* the button goes under the name */
+
 /* ============================================================ booth register: rules, not panels */
 .panel { padding: var(--s5) 0; border-top: var(--hair) solid var(--rule); }
 .panel:first-child { border-top: 0; padding-top: 0; }

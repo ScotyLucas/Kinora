@@ -345,7 +345,21 @@ func (s *Server) handleDownloadCreate(w http.ResponseWriter, r *http.Request, c 
 // for download managers that do not share the client's session (the Android app's).
 type downloadJob struct {
 	media.Job
-	FileURL string `json:"file_url,omitempty"`
+	FileURL string        `json:"file_url,omitempty"`
+	Item    *downloadItem `json:"item,omitempty"`
+}
+
+// downloadItem is what the Downloads page shows of the title: its poster, and the series and number of an episode.
+type downloadItem struct {
+	ID          int64  `json:"id"`
+	Kind        string `json:"kind"`
+	Title       string `json:"title"`
+	Year        *int   `json:"year,omitempty"`
+	SeriesTitle string `json:"series_title,omitempty"`
+	SeasonNum   *int   `json:"season_num,omitempty"`
+	EpisodeNum  *int   `json:"episode_num,omitempty"`
+	HasPoster   bool   `json:"has_poster"`
+	UpdatedAt   int64  `json:"updated_at"`
 }
 
 func (s *Server) handleDownloads(w http.ResponseWriter, r *http.Request, c *reqCtx) {
@@ -355,6 +369,10 @@ func (s *Server) handleDownloads(w http.ResponseWriter, r *http.Request, c *reqC
 			continue
 		}
 		dj := downloadJob{Job: j}
+		if it, err := s.st.Item(j.ItemID, c.Profile); err == nil && it != nil {
+			dj.Item = &downloadItem{ID: it.ID, Kind: it.Kind, Title: it.Title, Year: it.Year, SeriesTitle: it.SeriesTitle,
+				SeasonNum: it.SeasonNum, EpisodeNum: it.EpisodeNum, HasPoster: it.HasPoster, UpdatedAt: it.UpdatedAt}
+		}
 		if j.Status == "done" {
 			dj.FileURL = withStreamToken("/api/downloads/"+j.Key+"/file", s.mintStreamToken(c, j.ItemID))
 		}

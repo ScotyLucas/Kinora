@@ -1924,26 +1924,49 @@ async function deviceSync() {
   deviceHandOff();
 }
 
-// the Downloads page: what this profile has on the phone
-function deviceSection(onChange) {
+// how far a file on its way to the phone is: what to say, and the part done (null: nothing to measure);
+// jobs: the server's list, for a file it is still preparing
+function deviceProgress(x, jobs) {
+  if (x.state === 'done') return [T.dlOnDevice, null];
+  if (x.state === 'downloading') return [T.dlTransferring(Math.round((x.progress || 0) * 100)), x.progress || 0];
+  if (x.state !== 'preparing') return [T.dlDeviceFailed, null];
+  const job = jobs.find(j => j.key === x.key && j.status === 'running');
+  return [T.dlPreparing, job ? job.progress : null];
+}
+// the Downloads page: what this profile has on the phone (list: its entries)
+function deviceSection(list, jobs, onChange) {
   if (!DEV) return null;
   const pid = state.me.profile.id;
-  const list = (devCall(() => DEV.list()) || []).filter(x => (x.profiles || []).includes(pid));
-  const label = x => [x.meta && x.meta.series, x.meta && x.meta.episode, x.title].filter(Boolean).join(' · ');
-  const stateText = x => x.state === 'done' ? T.dlOnDevice : x.state === 'downloading' ? T.dlTransferring(Math.round((x.progress || 0) * 100))
-    : x.state === 'preparing' ? T.dlPreparing : T.dlDeviceFailed;
-  return h('section', { class: 'mt4' }, h('h2', null, T.dlDeviceTitle),
-    list.length ? h('div.scroll-x', null, h('table.tbl', null, h('tbody', null, list.map(x => h('tr', null,
-      h('td', null, h('a', { href: '#/item/' + x.id }, label(x))), h('td', null, x.quality || ''),
-      h('td', { class: x.state === 'failed' ? 'bad' : x.state === 'done' ? 'ok' : '' }, stateText(x)),
-      h('td', null, h('div.row-gap', null,
-        x.state === 'failed' && h('button.btn', { onclick: async () => {
-          const it = (await GET('/api/items/' + x.id)).item;
-          const job = await POST(`/api/items/${x.id}/download`, { quality: x.quality || '720p' });
-          await deviceWant(it, job, x.quality || '720p'); onChange();
-        } }, T.retry),
-        h('button.btn.ghost', { onclick: () => { devCall(() => DEV.remove(x.id, pid)); onChange(); } }, T.delete)))))))) : h('p.muted', null, T.dlDeviceEmpty),
-    h('p.muted.small', null, T.dlDeviceHint));
+  return h('section.dl-sec', null, h('h2', null, T.dlDeviceTitle),
+    list.length ? h('ul.dl-list', null, list.map(x => {
+      const [text, part] = deviceProgress(x, jobs);
+      return dlRow({ key: 'dev' + x.id, id: x.id, title: x.title, over: [x.meta && x.meta.series, x.meta && x.meta.episode], facts: [x.quality === 'original' ? T.original : x.quality],
+        state: text, bad: x.state === 'failed', part, acts: [
+          x.state === 'failed' && h('button.btn', { onclick: async () => {
+            const it = (await GET('/api/items/' + x.id)).item;
+            const job = await POST(`/api/items/${x.id}/download`, { quality: x.quality || '720p' });
+            await deviceWant(it, job, x.quality || '720p'); onChange();
+          } }, T.retry),
+          h('button.btn.ghost', { onclick: () => { devCall(() => DEV.remove(x.id, pid)); onChange(); } }, T.delete)] });
+    })) : h('p.muted', null, T.dlDeviceEmpty),
+    h('p.muted.small.dl-hint', null, T.dlDeviceHint));
+}
+
+// one download: poster, what it is, how far it is, what can be done with it
+function dlRow({ key, id, item, title, over = [], facts = [], state, bad, part, acts = [] }) {
+  const href = '#/item/' + id;
+  const pct = part == null ? null : Math.round(part * 100);
+  const el = h('li.dl-row', null,
+    h('a.dl-art', { href, tabindex: -1, 'aria-hidden': 'true' }, artImg(item || { id, title }, 'poster', '')),
+    h('div.dl-what', null,
+      over.some(Boolean) && h('span.muted.small', null, over.filter(Boolean).join(' · ')),
+      h('a.dl-title', { href }, title),
+      h('span.muted.small.dl-facts', null, facts.filter(Boolean).join(' · '))),
+    h('div.dl-state' + (bad ? '.bad' : ''), null, h('span.dl-say', null, state),
+      pct != null && h('div.bar', { role: 'progressbar', 'aria-label': title, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, h('i', { style: { width: pct + '%' } }))),
+    h('div.dl-acts', null, acts));
+  el._key = key;
+  return el;
 }
 
 async function fixMatchDialog(it) {
@@ -2069,7 +2092,6 @@ async function viewCollectionEdit(id, q) {
     row._get = () => ({ field: fsel.value, op: osel.value, value: row.children[2].value });
     return row;
   };
-  for (const r of rs.rules || []) rows.append(ruleRow(r));
   const collect = () => ({ match: match.value, rules: [...rows.children].map(r => r._get()), sort: sort.value, order: order.value, limit: +limit.value || 0 });
   const preview = debounce(async () => {
     try {
@@ -2078,6 +2100,7 @@ async function viewCollectionEdit(id, q) {
       put(previewGrid, ...r.items.map(it => card(it, 'poster')));
     } catch (e) { previewHead.textContent = e.message; put(previewGrid); }
   }, 300);
+  for (const r of rs.rules || []) rows.append(ruleRow(r)); // after preview is defined: every row calls it
   for (const el of [match, sort, order, limit]) { el.onchange = preview; el.oninput = preview; }
   main.append(h('div.page-head', null, h('h1', null, id ? c.name : T.newSmart)),
     h('div.panel', null,
@@ -2131,26 +2154,60 @@ async function dlWatch(force) {
   if (jobs.some(j => j.status === 'queued' || j.status === 'running')) dlTimer = setTimeout(() => dlWatch(true), 5000);
 }
 
+// Two lists: what the server is still making (and what failed), and the files that are ready. In the phone app
+// the device's own list comes first, and a file on its way there is not listed twice.
+const DL_KEEP_DAYS = 7; // media.DownloadRetention
 async function viewDownloads() {
   const main = shell('downloads');
   main.append(h('div.page-head', null, h('div', null, h('h1', null, T.downloads), h('span.muted', null, T.dlKept))));
-  const box = h('div');
+  const box = h('div.dl');
   main.append(box);
-  let timer, dead = false;
+  let timer, dead = false, drawn = null;
+  const say = j => j.status === 'running' ? `${T.dlStatus.running} · ${Math.round(j.progress * 100)}%`
+    : j.status === 'error' ? T.dlStatus.error + (j.error ? ': ' + srv(j.error) : '') : T.dlStatus[j.status];
+  const row = j => {
+    const it = j.item, ep = it && it.kind === 'episode';
+    const left = j.status === 'done' && j.done_at ? Math.max(0, Math.ceil(DL_KEEP_DAYS - (Date.now() / 1000 - j.done_at) / 86400)) : null;
+    return dlRow({ key: j.key, id: j.item_id, item: it, title: it ? it.title : j.title || j.file_name,
+      over: ep ? [it.series_title, it.season_num != null && it.episode_num != null ? T.ep(it.season_num, it.episode_num) : ''] : [],
+      facts: [!ep && it && it.year, j.quality, j.size > 0 && fmtBytes(j.size)],
+      state: left == null ? say(j) : T.dlDaysLeft(left), bad: j.status === 'error', part: j.status === 'running' ? j.progress : null,
+      acts: [
+        j.status === 'done' && !DEV && h('a.btn', { href: `/api/downloads/${j.key}/file`, download: j.file_name }, icon('dl'), T.saveFile),
+        j.status === 'error' && !DEV && h('button.btn', { onclick: async e => {
+          const b = e.currentTarget; b.disabled = true;
+          try { await POST(`/api/items/${j.item_id}/download`, { quality: j.quality, audio_idx: j.audio_idx >= 0 ? j.audio_idx : undefined }); dlWatch(true); again(); }
+          catch { b.disabled = false; /* POST has shown the error */ }
+        } }, T.retry)] });
+  };
+  const list = (title, jobs) => jobs.length > 0 && h('section.dl-sec', null, h('h2', null, title), h('ul.dl-list', null, jobs.map(row)));
+  const again = () => { clearTimeout(timer); return render(); };
   const render = async () => {
     const r = await GET('/api/downloads');
     if (dead) return; // left while the request was out: start no new timer
+    clearTimeout(timer);
     if (!DEV) dlUpdate(r.jobs, true);
-    const dev = deviceSection(() => { clearTimeout(timer); render(); });
-    if (DEV && (devCall(() => DEV.list()) || []).some(x => x.state === 'preparing' || x.state === 'downloading')) { clearTimeout(timer); timer = setTimeout(render, 2000); }
-    if (!r.jobs.length) { put(box, emptyNote(T.dlNone, T.dlEmpty, h('a.btn', { href: '#/home' }, T.home)), dev); return; }
-    put(box, h('div.scroll-x', null, h('table.tbl', null, h('thead', null, h('tr', null, h('th', null, T.title), h('th', null, T.quality), h('th', null, T.status), h('th', null, ''))),
-      h('tbody', null, r.jobs.map(j => h('tr', null,
-        h('td', null, h('a', { href: '#/item/' + j.item_id }, j.file_name)),
-        h('td', null, j.quality),
-        h('td', { class: 'td-progress' }, j.status === 'running' ? h('div', null, h('div.bar', null, h('i', { style: { width: Math.round(j.progress * 100) + '%' } })), h('span.small.muted', null, Math.round(j.progress * 100) + '%')) : h('span' + (j.status === 'error' ? '.bad' : ''), { title: srv(j.error) || '' }, T.dlStatus[j.status] + (j.error ? ': ' + srv(j.error) : '')), j.size ? h('div.small.muted', null, fmtBytes(j.size)) : null),
-        h('td', null, j.status === 'done' && !DEV && h('a.btn.primary', { href: `/api/downloads/${j.key}/file`, download: j.file_name }, icon('dl'), T.saveFile))))))), dev);
-    if (r.jobs.some(j => j.status === 'running' || j.status === 'queued')) { clearTimeout(timer); timer = setTimeout(render, 2000); }
+    const onDev = DEV ? (devCall(() => DEV.list()) || []).filter(x => (x.profiles || []).includes(state.me.profile.id)) : [];
+    const jobs = r.jobs.filter(j => !onDev.some(x => x.key === j.key));
+    // only a percentage moved: write it into the rows, so posters don't blink and the focus stays
+    const now = new Map([...onDev.map(x => ['dev' + x.id, x.state, ...deviceProgress(x, r.jobs)]),
+      ...jobs.map(j => [j.key, j.status, say(j), j.status === 'running' ? j.progress : null])].map(x => [x[0], x]));
+    const shape = JSON.stringify([...now.values()].map(([key, st, , part]) => [key, st, part != null]));
+    if (shape === drawn) {
+      for (const el of box.querySelectorAll('.dl-row')) {
+        const [, , text, part] = now.get(el._key), bar = el.querySelector('.bar');
+        if (!bar) continue;
+        const pct = Math.round(part * 100);
+        bar.setAttribute('aria-valuenow', pct); bar.firstChild.style.width = pct + '%';
+        el.querySelector('.dl-say').textContent = text;
+      }
+    } else {
+      drawn = shape;
+      put(box, deviceSection(onDev, r.jobs, again),
+        list(T.dlMaking, jobs.filter(j => j.status !== 'done')), list(T.dlReadyHead, jobs.filter(j => j.status === 'done')),
+        !jobs.length && !DEV && emptyNote(T.dlNone, T.dlEmpty, h('a.btn', { href: '#/home' }, T.home)));
+    }
+    if (r.jobs.some(j => j.status === 'running' || j.status === 'queued') || onDev.some(x => x.state === 'preparing' || x.state === 'downloading')) timer = setTimeout(render, 2000);
   };
   onCleanup(() => { dead = true; clearTimeout(timer); });
   await render();
@@ -3044,28 +3101,46 @@ function jAbandoned(items) {
 }
 
 // ===================================================================== account
+// Who is signed in at the top, then two columns: what can be set here, and the devices. Everything saves at once;
+// only the password has a form, in a dialog.
 async function viewAccount() {
   const main = shell('account');
-  const cur = h('input', { type: 'password', autocomplete: 'current-password' });
+  const me = state.me, p = me.profile, free = !p.is_kids && !me.profile_locked;
+  main.append(
+    h('header.acc-head', null,
+      h('div.acc-face', { style: { background: p.color }, 'aria-hidden': 'true' }, p.name.slice(0, 1).toUpperCase()),
+      h('div.acc-who', null, h('h1', null, p.name), h('p.muted', null, `${T.account}: ${me.user.username} · ${me.server_name}`)),
+      free && h('a.btn', { href: '#/profiles/edit' }, icon('pencil'), T.editProfiles)),
+    h('div.acc-cols', null,
+      h('div', null,
+        h('section.acc-sec', null, h('h2', null, T.accSettings),
+          accRow(T.language, T.accLangHint, langSwitch(false)),
+          snowRow(),
+          accRow(T.password, null, h('button.btn', { type: 'button', onclick: passwordDialog }, T.changePw))),
+        pushPanel()),
+      devicesPanel()),
+    h('p.muted.small.acc-ver', null, `${T.version} ${me.version}`));
+}
+
+// a setting: its name and what it does on the left, the control on the right
+function accRow(title, hint, control, tag = 'div') {
+  return h(tag + '.acc-row', null, h('div', null, h('b', null, title), hint && h('p.muted.small', null, hint)), control);
+}
+
+function passwordDialog() {
+  const cur = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   const nw = h('input', { type: 'password', autocomplete: 'new-password', required: true });
   const nw2 = h('input', { type: 'password', autocomplete: 'new-password', required: true });
-  cur.required = true;
   // a form: Enter saves, password managers offer to update the saved password, the button can't be pressed twice
-  const pwForm = h('form.panel', { class: 'narrow', onsubmit: async e => {
+  const save = h('button.btn.primary', { type: 'submit' }, T.save);
+  const m = modal(T.changePw, h('form', { onsubmit: async e => {
     e.preventDefault();
     if (nw.value !== nw2.value) { toast(T.pwMismatch, true); return nw2.focus(); }
-    const btn = pwForm.querySelector('button[type=submit]'); btn.disabled = true;
-    try { await POST('/api/me/password', { current: cur.value, new: nw.value }); cur.value = nw.value = nw2.value = ''; toast(T.saved); }
-    catch { /* POST has shown the error */ } finally { btn.disabled = false; }
-  } }, h('h2', null, T.changePw), field(T.currentPw, cur), field(T.newPw, nw), field(T.password2, nw2),
-    h('button.btn.primary', { type: 'submit' }, T.save));
-  main.append(h('div.page-head', null, h('h1', null, T.account)),
-    pwForm,
-    h('div.panel', { class: 'narrow' }, h('h2', null, T.language), langSwitch(false)),
-    pushPanel(),
-    snowPanel(),
-    devicesPanel(),
-    h('p.muted', null, `${state.me.user.username} · ${state.me.server_name} · ${T.version} ${state.me.version}`));
+    save.disabled = true;
+    try { await POST('/api/me/password', { current: cur.value, new: nw.value }); m.close(); toast(T.saved); }
+    catch { /* POST has shown the error */ } finally { save.disabled = false; }
+  } }, field(T.currentPw, cur), field(T.newPw, nw), field(T.password2, nw2),
+    h('div.foot', null, h('button.btn', { type: 'button', onclick: () => m.close() }, T.cancel), save)));
 }
 
 // the Napló's yearly goal: films watched this year against the profile's goal, with the pace it needs;
@@ -3108,7 +3183,7 @@ function goalBlock(films) {
 // background (no Google push service); which kinds come is chosen here, as in the iOS app
 function pushPanel() {
   if (!APP?.pushAvailable) return h('span');
-  const box = h('div.panel', { class: 'narrow' });
+  const box = h('section.acc-sec');
   const load = async () => {
     const r = await GET('/api/push/android', { quiet: true }).catch(() => null);
     if (!r || !r.enabled) { box.remove(); return; }
@@ -3134,14 +3209,13 @@ function pushPanel() {
 }
 
 // the current profile's snowfall switch; saved on the server, so it follows the profile to every device
-function snowPanel() {
+function snowRow() {
   const p = state.me.profile;
-  const box = h('input', { type: 'checkbox', checked: p.snow === true, disabled: p.is_kids || state.me.profile_locked, onchange: async e => {
+  return accRow(T.snow, T.snowHint, h('input.switch', { type: 'checkbox', checked: p.snow === true, disabled: p.is_kids || state.me.profile_locked, onchange: async e => {
     const on = e.target.checked;
     try { await api('PATCH', '/api/profiles/' + p.id, { snow: on }); p.snow = on; snow(); toast(T.saved); }
     catch { e.target.checked = !on; }
-  } });
-  return h('div.panel', { class: 'narrow' }, h('h2', null, T.appearance), h('label.check', null, box, T.snow), h('p.hint', null, T.snowHint));
+  } }), 'label');
 }
 
 function deviceRow(d, onChange, showUser) {
@@ -3153,12 +3227,15 @@ function deviceRow(d, onChange, showUser) {
 }
 
 function devicesPanel() {
-  const box = h('div.panel', { class: 'narrow' });
+  const box = h('section.acc-sec');
+  const canAdd = !state.me.profile.is_kids && !state.me.profile_locked;
   const load = async () => {
     const r = await GET('/api/devices');
-    put(box, h('h2', null, T.myDevices), r.devices.map(d => deviceRow(d, load)),
-      r.devices.length > 1 && h('button.btn', { onclick: async () => {
-        if (!await confirmBox(T.signOutOthersQ(r.devices.length - 1), T.signOutDevice)) return;
+    const list = [...r.devices].sort((a, b) => (b.current ? 1 : 0) - (a.current ? 1 : 0)); // this one first, the rest as they came
+    put(box, h('div.acc-sec-h', null, h('h2', null, T.myDevices), canAdd && h('a.btn', { href: '#/quickconnect' }, icon('plus'), T.connectDevice)),
+      list.map(d => deviceRow(d, load)),
+      list.length > 1 && h('button.btn.danger.acc-out', { onclick: async () => {
+        if (!await confirmBox(T.signOutOthersQ(list.length - 1), T.signOutDevice)) return;
         const x = await api('DELETE', '/api/devices'); toast(T.signedOutN(x.removed)); load();
       } }, T.signOutOthers));
   };
