@@ -844,8 +844,6 @@
   "sort": "Sort",
   "asc": "Ascending",
   "desc": "Descending",
-  "yearFrom": "From year",
-  "yearTo": "To year",
   "minRating": "Min. rating",
   "watched": "Watched",
   "unwatched": "Unwatched",
@@ -1464,9 +1462,9 @@
     "one": "{0} title"
   },
   "year": "Year",
-  "egRating": "e.g. 7",
   "order": "Order",
   "filterTitle": "Filter by title…",
+  "facetFind": "Search the list…",
   "myRating": "My rating",
   "starsN": {
     "other": "{0} stars",

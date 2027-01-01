@@ -183,7 +183,7 @@ document.addEventListener('keydown', e => {
   if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
   const t = e.target;
   if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-  const f = document.querySelector('.toolbar .search-field input') || document.querySelector('.search-box input');
+  const f = document.querySelector('.toolbar .search-field input, .disc-bar .search-field input') || document.querySelector('.search-box input');
   if (f && f.offsetParent) { e.preventDefault(); f.focus(); }
 });
 function toast(msg, err) {
@@ -1309,108 +1309,203 @@ async function viewSearch(q) {
 // ===================================================================== library browser
 async function facets(lib) { return GET('/api/facets' + (lib ? '?library=' + lib : '')); }
 
+// The library has the same bar as Discover: search on top, one switch and the sort under it, then the filters as
+// pills. Everything applies at once and is kept in the address.
+const LIB_SORT_DIR = { title: 'asc' }; // the way a sort is usually wanted: names from A, all else newest / best / longest first
+const libSortDir = sort => LIB_SORT_DIR[sort] || 'desc';
 async function viewLibrary(libId, q) {
   const main = shell('lib' + libId);
   const libs = state.libs || (state.libs = await GET('/api/libraries'));
   const lib = libs.find(l => l.id === libId);
   const f = await facets(libId);
   state.facets = f;
-  const sel = { genre: new Set(q.getAll('genre')), tag: new Set(q.getAll('tag')), year_from: q.get('year_from') || '', year_to: q.get('year_to') || '', min_rating: q.get('min_rating') || '',
-    played: q.get('played') || '', favorite: q.get('favorite') === 'true', sort: q.get('sort') || 'title', order: q.get('order') || (q.get('sort') === 'added' ? 'desc' : 'asc'), q: q.get('q') || '' };
-  const grid = h('div.grid');
-  const countEl = h('span.muted');
+  const KEYS = ['year_from', 'year_to', 'runtime_min', 'runtime_max', 'min_rating', 'played', 'q'];
+  const sel = { genre: new Set(q.getAll('genre')), tag: new Set(q.getAll('tag')), favorite: q.get('favorite') === 'true', sort: q.get('sort') || 'title' };
+  sel.order = q.get('order') || libSortDir(sel.sort);
+  for (const k of KEYS) sel[k] = q.get(k) || '';
+  // what the pills hold; the switch and the search are in view by themselves
+  const nFilters = () => sel.genre.size + sel.tag.size + (sel.year_from || sel.year_to ? 1 : 0) + (sel.runtime_min || sel.runtime_max ? 1 : 0) + (sel.min_rating ? 1 : 0) + (sel.favorite ? 1 : 0);
+  const filtered = () => nFilters() > 0 || !!sel.played || !!sel.q;
+
+  // ---- the address, and the same choice as rules (the query, and "save as smart collection")
+  const url = () => {
+    const p = new URLSearchParams();
+    sel.genre.forEach(g => p.append('genre', g)); sel.tag.forEach(t => p.append('tag', t));
+    for (const k of KEYS) if (sel[k]) p.set(k, sel[k]);
+    if (sel.favorite) p.set('favorite', 'true');
+    if (sel.sort !== 'title' || sel.order !== 'asc') { p.set('sort', sel.sort); p.set('order', sel.order); }
+    const s = String(p);
+    return '#/library/' + libId + (s ? '?' + s : '');
+  };
+  const ruleSet = () => {
+    const rules = [{ field: 'library', op: 'is', value: String(libId) }];
+    const add = (field, op, value) => rules.push({ field, op, value });
+    sel.genre.forEach(g => add('genre', 'is', g));
+    sel.tag.forEach(t => add('tag', 'is', t));
+    if (sel.year_from) add('year', 'gte', sel.year_from);
+    if (sel.year_to) add('year', 'lte', sel.year_to);
+    if (sel.runtime_min || sel.runtime_max) add('runtime', 'gte', sel.runtime_min || '1'); // a film of unknown length is not a short one
+    if (sel.runtime_max) add('runtime', 'lte', sel.runtime_max);
+    if (sel.min_rating) add('community_rating', 'gte', sel.min_rating);
+    if (sel.played) add('played', 'is', sel.played === 'true');
+    if (sel.favorite) add('favorite', 'is', true);
+    if (sel.q) add('title', 'contains', sel.q);
+    return { match: 'all', rules, sort: sel.sort, order: sel.order };
+  };
+
+  // ---- the bar
+  const input = h('input', { type: 'search', placeholder: T.filterTitle, 'aria-label': T.filterTitle, value: sel.q });
+  const seenTabs = h('div.seg', { role: 'group', 'aria-label': T.watched });
+  const sortSel = h('select', { 'aria-label': T.sort }, f.sorts.map(s => h('option', { value: s.value, selected: s.value === sel.sort }, lbl(T.sortLabels, s.value, s.label))));
+  const orderBtn = h('button.btn.ghost.icon', { type: 'button', onclick: () => { sel.order = sel.order === 'asc' ? 'desc' : 'asc'; changed(); } });
+  const pills = h('div.disc-filters');
+  const filtersBtn = h('button.btn.filters-toggle', { type: 'button', 'aria-expanded': 'false', onclick: () => filtersBtn.setAttribute('aria-expanded', String(pills.classList.toggle('open'))) });
+  const genres = facetPill(T.genres, f.genres, sel.genre, () => changed());
+  const tags = facetPill(T.tags, f.tags, sel.tag, () => changed());
+  // a from–to pair behind one pill; a range that came in a link and is not on the list gets an entry of its own
+  const rangeSel = (label, list, lo, hi, name) => {
+    const val = (a, b) => (a || '') + '-' + (b || '');
+    const el = h('select', { 'aria-label': label, onchange: () => { [sel[lo], sel[hi]] = el.value.split('-'); changed(); } }, list.map(([v, l]) => h('option', { value: v }, l)));
+    el._paint = () => {
+      const v = val(sel[lo], sel[hi]);
+      if (![...el.options].some(o => o.value === v)) el.append(h('option', { value: v }, name(sel[lo], sel[hi])));
+      el.value = v; el.classList.toggle('on', v !== '-');
+    };
+    return el;
+  };
+  const yearSel = rangeSel(T.year, DISC_YEARS().map(([, l, a, b]) => [(a || '') + '-' + (b || ''), l]), 'year_from', 'year_to', (a, b) => a + '–' + b);
+  // the length of a series is its episodes', which the library does not sum up
+  const rtSel = lib && lib.kind === 'shows' ? null
+    : rangeSel(T.discRuntime, [['-', T.discAnyRuntime], ...DISC_RUNTIMES('movie').map(r => [(r[1] || '') + '-' + (r[2] || ''), runtimeLabel(r)])], 'runtime_min', 'runtime_max', (a, b) => runtimeLabel(['', +a, +b]));
+  const rateSel = h('select', { 'aria-label': T.minRating, onchange: () => { sel.min_rating = rateSel.value; changed(); } },
+    h('option', { value: '' }, T.discAnyRating), [...new Set(['6', '7', '8', sel.min_rating])].filter(Boolean).map(v => h('option', { value: v }, '★ ' + v + '+')));
+  const fav = h('button.fchip', { type: 'button', onclick: () => { sel.favorite = !sel.favorite; changed(); } });
+  const clearAll = () => {
+    sel.genre.clear(); sel.tag.clear(); sel.favorite = false;
+    for (const k of KEYS) sel[k] = '';
+    input.value = '';
+    changed();
+  };
+  const clearBtn = h('button.disc-clear', { type: 'button', onclick: clearAll }, icon('x'), T.clear);
+  const activeRow = h('div.disc-active', { 'aria-label': T.discActiveTags });
+  const paintBar = () => {
+    put(seenTabs, [['', T.any], ['false', T.unwatched], ['true', T.watched]].map(([v, l]) =>
+      h('button' + (sel.played === v ? '.on' : ''), { type: 'button', 'aria-pressed': String(sel.played === v), onclick: () => {
+        if (sel.played === v) return;
+        sel.played = v; changed();
+        seenTabs.querySelector('.on').focus();
+      } }, l)));
+    const l = T.order + ': ' + (sel.order === 'asc' ? T.asc : T.desc);
+    orderBtn.setAttribute('aria-label', l); orderBtn.title = l;
+    orderBtn.hidden = sel.sort === 'random';
+    put(orderBtn, icon(sel.order === 'asc' ? 'sortAsc' : 'sortDesc'));
+    [genres, tags].forEach(x => x.paint());
+    yearSel._paint(); rtSel && rtSel._paint();
+    rateSel.value = sel.min_rating; rateSel.classList.toggle('on', !!sel.min_rating);
+    fav.setAttribute('aria-pressed', String(sel.favorite)); fav.classList.toggle('on', sel.favorite);
+    put(fav, sel.favorite ? icon('check') : null, T.onlyFav);
+    clearBtn.style.display = filtered() ? '' : 'none';
+    const n = nFilters();
+    put(filtersBtn, icon('filter'), T.filters, n ? h('span.n', null, '· ' + n) : null);
+    // the chosen genres and tags by name, also with the filters folded on a phone; a tap removes one
+    const chip = (set, x) => h('button.fchip.on.disc-tchip' + (set.size === 1 ? '.solo' : ''), { type: 'button', 'aria-label': T.discRemoveTag(x.name(x.v)), onclick: () => { set.delete(x.v); changed(); } }, h('span', null, x.name(x.v)), icon('x'));
+    put(activeRow, [...sel.genre].map(v => chip(sel.genre, { v, name: genres.name })), [...sel.tag].map(v => chip(sel.tag, { v, name: tags.name })));
+    activeRow.hidden = !activeRow.children.length;
+    activeRow.classList.toggle('solo', !activeRow.querySelector('.disc-tchip:not(.solo)')); // one alone is named by its pill, where that is in view
+    saveBtn.hidden = !filtered() || !!state.me.profile.is_kids;
+  };
+  sortSel.addEventListener('change', () => { sel.sort = sortSel.value; sel.order = libSortDir(sel.sort); changed(); });
+  input.addEventListener('input', debounce(() => { if (sel.q === input.value.trim()) return; sel.q = input.value.trim(); changed(); }, 350));
+
+  // ---- results
+  const countEl = h('span.muted', { 'aria-live': 'polite' });
+  const saveBtn = h('button.btn.small.ghost', { type: 'button', onclick: () => {
+    sessionStorage.setItem('kinora-draft-rules', JSON.stringify(ruleSet()));
+    go('#/collections/new?smart=1');
+  } }, icon('plus'), T.saveSmart);
+  const grid = h('div.grid'), body = h('div', null, grid);
   const sentinel = h('div', { class: 'sentinel' });
   let offset = 0, total = 0, loading = false, gen = 0;
   let first = Math.min(500, Math.max(60, state.back?.loaded || 0)); // coming back: as many as were loaded, in one go
   state.loaded = () => offset;
-
-  const params = () => {
-    const p = new URLSearchParams({ library: libId, sort: sel.sort, order: sel.order });
-    sel.genre.forEach(g => p.append('genre', g)); sel.tag.forEach(t => p.append('tag', t));
-    for (const k of ['year_from', 'year_to', 'min_rating', 'played', 'q']) if (sel[k]) p.set(k, sel[k]);
-    if (sel.favorite) p.set('favorite', 'true');
-    return p;
-  };
   const load = async reset => {
-    if (loading && !reset) return;
-    if (reset) { offset = 0; put(grid); gen++; }
-    const my = gen;
-    if (!reset && offset >= total) return;
+    if (!reset && (loading || offset >= total)) return;
+    const my = reset ? ++gen : gen;
     loading = true;
-    const p = params(); p.set('offset', offset); p.set('limit', first); first = 60;
+    const p = new URLSearchParams({ rules: JSON.stringify(ruleSet()), offset: reset ? 0 : offset, limit: first }); first = 60;
     try {
       const r = await GET('/api/items?' + p);
       if (my !== gen) return;
-      total = r.total; offset += r.items.length;
+      total = r.total; offset = (reset ? 0 : offset) + r.items.length;
       countEl.textContent = T.titlesN(total);
+      if (reset) put(grid); // the old list stays until the new one is here
       grid.append(...r.items.map(it => card(it, 'poster')));
-      if (!total) grid.append(h('p.empty', null, lib && lib.count === 0 ? T.libEmpty : T.noResults));
-    } finally { loading = false; }
+      put(body, total ? grid : lib && lib.count === 0 ? h('p.empty', null, T.libEmpty)
+        : emptyNote(T.noResults, null, h('button.btn', { type: 'button', onclick: clearAll }, T.clear)));
+    } finally { if (my === gen) loading = false; }
   };
-  const refresh = () => {
-    const p = params(); p.delete('library');
-    history.replaceState(history.state, '', '#/library/' + libId + '?' + p);
-    paintFiltersBtn();
+  function changed() {
+    history.replaceState(history.state, '', url());
+    paintBar();
     load(true);
-  };
-  const chipList = (list, set) => h('div.chips', null, list.slice(0, 60).map(x => {
-    const c = h('button.chip' + (set.has(x.value) ? '.on' : ''), { type: 'button', 'aria-pressed': set.has(x.value) ? 'true' : 'false', onclick: () => {
-      set.has(x.value) ? set.delete(x.value) : set.add(x.value);
-      c.classList.toggle('on'); c.setAttribute('aria-pressed', set.has(x.value)); refresh();
-    } }, x.label || x.value, h('span.n', null, x.count));
-    return c;
-  }));
-  const inp = (key, ph, type = 'number') => { const i = h('input', { type, placeholder: ph, value: sel[key], 'aria-label': ph }); i.addEventListener('input', debounce(() => { sel[key] = i.value.trim(); refresh(); }, 350)); return i; };
-  const playedSel = h('select', { 'aria-label': T.watched, onchange: e => { sel.played = e.target.value; refresh(); } },
-    [['', T.any], ['false', T.unwatched], ['true', T.watched]].map(([v, l]) => h('option', { value: v, selected: sel.played === v }, l)));
-  const fav = h('input', { type: 'checkbox', checked: sel.favorite, onchange: e => { sel.favorite = e.target.checked; refresh(); } });
-  const filters = h('aside.filters', { 'aria-label': T.filters },
-    f.genres.length > 0 && [h('h2', null, T.genres), chipList(f.genres, sel.genre)],
-    f.tags.length > 0 && [h('h2', null, T.tags), chipList(f.tags, sel.tag)],
-    h('h2', null, T.year), h('div.grid2', null, inp('year_from', T.yearFrom), inp('year_to', T.yearTo)),
-    h('h2', null, T.minRating), inp('min_rating', T.egRating),
-    h('h2', null, T.watched), playedSel,
-    h('label.check', { class: 'mt3' }, fav, T.onlyFav),
-    h('div', { class: 'stack mt4' },
-      h('a.btn.ghost', { href: '#/library/' + libId }, T.clear),
-      !state.me.profile.is_kids && h('button.btn', { onclick: saveAsSmart }, T.saveSmart)));
-  const sortSel = h('select', { 'aria-label': T.sort, onchange: e => { sel.sort = e.target.value; refresh(); } }, f.sorts.map(s => h('option', { value: s.value, selected: s.value === sel.sort }, lbl(T.sortLabels, s.value, s.label))));
-  const orderBtn = h('button.btn.icon', { type: 'button', onclick: () => { sel.order = sel.order === 'asc' ? 'desc' : 'asc'; paintOrder(); refresh(); } });
-  const paintOrder = () => {
-    const l = T.order + ': ' + (sel.order === 'asc' ? T.asc : T.desc);
-    orderBtn.setAttribute('aria-label', l); orderBtn.title = l;
-    put(orderBtn, icon(sel.order === 'asc' ? 'sortAsc' : 'sortDesc'));
-  };
-  paintOrder();
-  const qInput = inp('q', T.filterTitle, 'search');
-  const filtersBtn = h('button.btn.filters-toggle', { type: 'button', 'aria-expanded': 'false', onclick: () => filtersBtn.setAttribute('aria-expanded', String(filters.classList.toggle('open'))) });
-  const paintFiltersBtn = () => {
-    const n = sel.genre.size + sel.tag.size + ['year_from', 'year_to', 'min_rating', 'played'].filter(k => sel[k]).length + (sel.favorite ? 1 : 0);
-    put(filtersBtn, icon('filter'), T.filters, n ? h('span.n', null, '· ' + n) : null);
-  };
-  paintFiltersBtn();
-  main.append(h('div.page-head', null, h('div', null, h('h1', null, lib ? lib.name : ''), countEl)),
-    h('div.browse', null, filters, h('div', null,
-      h('div.toolbar', null, filtersBtn, searchField(qInput), h('div.sort-ctl', null, sortSel, orderBtn)),
-      grid, sentinel)));
+  }
+
+  main.append(h('div.page-head', null, h('h1', null, lib ? lib.name : '')),
+    h('div.disc-bar', null,
+      searchField(input, 'disc-search'),
+      h('div.disc-view', null, seenTabs, h('div.disc-view-r', null, filtersBtn, h('label.disc-sort', null, h('span', null, T.discSortBy), sortSel), orderBtn)),
+      add(pills, [f.genres.length > 0 && genres.el, f.tags.length > 0 && tags.el, yearSel, rtSel, rateSel, fav, clearBtn]),
+      activeRow),
+    h('div.lib-count', null, countEl, saveBtn),
+    body, sentinel);
   const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) load(false); }, { rootMargin: '600px' });
   io.observe(sentinel);
   onCleanup(() => io.disconnect());
+  paintBar();
   await load(true);
+}
 
-  function saveAsSmart() {
-    const rules = [{ field: 'library', op: 'is', value: String(libId) }];
-    sel.genre.forEach(g => rules.push({ field: 'genre', op: 'is', value: g }));
-    sel.tag.forEach(t => rules.push({ field: 'tag', op: 'is', value: t }));
-    if (sel.year_from) rules.push({ field: 'year', op: 'gte', value: sel.year_from });
-    if (sel.year_to) rules.push({ field: 'year', op: 'lte', value: sel.year_to });
-    if (sel.min_rating) rules.push({ field: 'community_rating', op: 'gte', value: sel.min_rating });
-    if (sel.played) rules.push({ field: 'played', op: 'is', value: sel.played === 'true' });
-    if (sel.favorite) rules.push({ field: 'favorite', op: 'is', value: true });
-    if (sel.q) rules.push({ field: 'title', op: 'contains', value: sel.q });
-    sessionStorage.setItem('kinora-draft-rules', JSON.stringify({ match: 'all', rules, sort: sel.sort, order: sel.order }));
-    go('#/collections/new?smart=1');
-  }
+// A filter pill that opens a list of checkboxes (the box is filled by the caller). The list is closed by a click
+// outside, Escape, or Back on a remote, which hides any open .menu-pop.
+function dropPill(btn, box) {
+  const root = h('div.menu.disc-stream', null, btn, box);
+  const away = e => { if (!root.contains(e.target)) setOpen(false); };
+  const setOpen = open => {
+    box.classList.toggle('hidden', !open); btn.setAttribute('aria-expanded', String(open));
+    document[open ? 'addEventListener' : 'removeEventListener']('mousedown', away);
+    box.style.left = '';
+    if (open) { // near the right edge: shifted left to stay on the screen
+      const over = box.getBoundingClientRect().right + tok('--s4') - document.documentElement.clientWidth;
+      if (over > 0) box.style.left = -over + 'px';
+    }
+  };
+  box.classList.add('hidden');
+  btn.addEventListener('click', () => setOpen(box.classList.contains('hidden')));
+  root.addEventListener('keydown', e => { if (e.key === 'Escape' && !box.classList.contains('hidden')) { setOpen(false); btn.focus(); } });
+  root.addEventListener('focusout', e => { if (e.relatedTarget && !root.contains(e.relatedTarget)) setOpen(false); });
+  onCleanup(() => document.removeEventListener('mousedown', away));
+  return root;
+}
+// Genres or tags of a library with their counts, any number of them at once; a long list can be searched.
+function facetPill(label, list, set, changed) {
+  const names = new Map(list.map(x => [x.value, x.label || x.value]));
+  const name = v => names.get(v) || v;
+  const btn = h('button.fchip.disc-sbtn', { type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false' });
+  const rows = list.map(x => {
+    const box = h('input', { type: 'checkbox', onchange: () => { box.checked ? set.add(x.value) : set.delete(x.value); changed(); } });
+    return { x, box, el: h('label.disc-sitem', null, box, h('span', null, name(x.value)), h('span.n', null, num(x.count, 0))) };
+  });
+  const find = list.length > 15 && h('input.facet-find', { type: 'search', placeholder: T.facetFind, 'aria-label': T.facetFind, autocomplete: 'off', oninput: () => {
+    const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    for (const r of rows) r.el.hidden = !plain(name(r.x.value)).includes(plain(find.value.trim()));
+  } });
+  const el = dropPill(btn, h('div.menu-pop.disc-spop.facet-pop', { role: 'group', 'aria-label': label }, find, h('div.facet-list', null, rows.map(r => r.el))));
+  const paint = () => {
+    for (const r of rows) r.box.checked = set.has(r.x.value);
+    btn.classList.toggle('on', set.size > 0);
+    put(btn, set.size === 1 ? name([...set][0]) : set.size ? label + ' · ' + set.size : label, icon('chevDown'));
+  };
+  return { el, name, paint };
 }
 
 // ===================================================================== item detail
@@ -6646,22 +6741,14 @@ async function viewDiscover(q) {
     DISC_STATUS.map(([k]) => h('option', { value: k, selected: f.st === k }, T['discSt_' + k])));
   // keywords and studios by name: one field, the matches in a list under it
   const tagInput = h('input', { type: 'search', placeholder: T.discTagPh, 'aria-label': T.discTagPh, autocomplete: 'off', 'aria-expanded': 'false', 'aria-controls': 'disc-tpop' });
-  const tagPop = h('div.menu-pop.disc-tpop', { id: 'disc-tpop', hidden: true });
+  const tagPop = h('div.menu-pop.disc-tpop.hidden', { id: 'disc-tpop' });
   const tagBox = h('div.menu.disc-tagsearch', null, h('span.disc-tagico', { 'aria-hidden': 'true' }, icon('tag')), tagInput, tagPop);
   const activeRow = h('div.disc-active', { 'aria-label': T.discActiveTags });
   const fresh = h('button.fchip', { type: 'button', 'aria-pressed': String(f.fresh) });
   const clearBtn = h('button.disc-clear', { type: 'button' }, icon('x'), T.clear);
-  const provBox = h('div.menu-pop.disc-spop', { role: 'group', 'aria-label': T.discServices, hidden: true });
+  const provBox = h('div.menu-pop.disc-spop', { role: 'group', 'aria-label': T.discServices });
   const provBtn = h('button.fchip.disc-sbtn', { type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false' });
-  const provClose = e => { if (!provMenu.contains(e.target)) setProvOpen(false); };
-  const setProvOpen = open => {
-    provBox.hidden = !open; provBtn.setAttribute('aria-expanded', String(open));
-    document[open ? 'addEventListener' : 'removeEventListener']('mousedown', provClose);
-  };
-  provBtn.addEventListener('click', () => setProvOpen(provBox.hidden));
-  provBox.addEventListener('keydown', e => { if (e.key === 'Escape') { setProvOpen(false); provBtn.focus(); } });
-  onCleanup(() => document.removeEventListener('mousedown', provClose));
-  const provMenu = h('div.menu.disc-stream', null, provBtn, provBox);
+  const provMenu = dropPill(provBtn, provBox);
   const moreFilters = h('div.disc-filters');
   const filtersBtn = h('button.btn.filters-toggle', { type: 'button', 'aria-expanded': 'false', onclick: () => filtersBtn.setAttribute('aria-expanded', String(moreFilters.classList.toggle('open'))) });
   const body = h('div', { 'aria-live': 'polite' });
@@ -6744,7 +6831,7 @@ async function viewDiscover(q) {
     if (!tags[k].includes(id)) tags[k] = [...tags[k], id];
     tagInput.value = ''; setTagOpen(false); changed();
   };
-  const setTagOpen = open => { tagPop.hidden = !open; tagInput.setAttribute('aria-expanded', String(open)); };
+  const setTagOpen = open => { tagPop.classList.toggle('hidden', !open); tagInput.setAttribute('aria-expanded', String(open)); };
   const tagClose = e => { if (!tagBox.contains(e.target)) setTagOpen(false); };
   document.addEventListener('mousedown', tagClose);
   onCleanup(() => document.removeEventListener('mousedown', tagClose));
@@ -6766,7 +6853,7 @@ async function viewDiscover(q) {
   }, 300);
   tagInput.addEventListener('input', searchTags);
   tagInput.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown' && !tagPop.hidden) { e.preventDefault(); tagPop.querySelector('button')?.focus(); }
+    if (e.key === 'ArrowDown' && !tagPop.classList.contains('hidden')) { e.preventDefault(); tagPop.querySelector('button')?.focus(); }
     if (e.key === 'Escape') setTagOpen(false);
   });
   tagPop.addEventListener('keydown', e => {

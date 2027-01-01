@@ -262,12 +262,6 @@ input[type=search]::-webkit-search-cancel-button, input[type=search]::-webkit-se
 .search-field .sf-clear svg { width: var(--i-s); height: var(--i-s); }
 .search-field input:not(:placeholder-shown) ~ .sf-clear { display: grid; }
 @media (pointer: coarse) { .search-field kbd { display: none; } }
-/* sort: field + direction as one control */
-.sort-ctl { display: flex; flex: none; }
-.sort-ctl select { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.sort-ctl .btn { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: calc(-1 * var(--hair)); color: var(--t1); }
-.sort-ctl .btn:hover { color: var(--t0); }
-.sort-ctl select:focus { position: relative; z-index: 1; }
 input[type=checkbox], input[type=radio] {
   appearance: none; -webkit-appearance: none; width: var(--mark); height: var(--mark); margin: 0; flex: none; cursor: pointer;
   border: var(--frame) solid var(--rule-hi); border-radius: var(--r1); background: var(--g1); display: inline-grid; place-items: center;
@@ -344,7 +338,7 @@ input[type=file]::file-selector-button:hover { background: var(--g3); }
 .nav .nav-drop.on { color: var(--t0); border-color: var(--amber); }
 .nav .nav-drop svg { width: 1em; height: 1em; }
 .search-box { width: min(300px, 34vw); }
-body:has(.toolbar .search-field) .search-box kbd { display: none; }
+body:has(:is(.toolbar, .disc-bar) .search-field) .search-box kbd { display: none; }
 .top:not(.solid) .search-box { background: rgb(var(--scrim) / .6); }
 .avatar {
   width: var(--hit); height: var(--hit); border-radius: var(--r2); display: grid; place-items: center; flex: none;
@@ -481,24 +475,22 @@ main { padding: 0 var(--gutter) var(--s8); }
 .empty h1, .empty h2 { margin-bottom: var(--s2); }
 
 /* ============================================================ library browser */
-.browse { display: grid; grid-template-columns: var(--col-side) 1fr; gap: var(--s7); align-items: start; }
-.filters { position: sticky; top: calc(var(--top-h, calc(var(--hit) + var(--s4))) + var(--s2)); max-height: calc(100vh - var(--top-h, calc(var(--hit) + var(--s4))) - var(--s4)); overflow-y: auto; padding-right: var(--s2); }
-.filters h2 { font-family: var(--display); font-size: var(--f3); font-weight: 600; color: var(--t2); margin: var(--s5) 0 var(--s1); padding-bottom: var(--s1); border-bottom: var(--hair) solid var(--rule); letter-spacing: .03em; }
-.filters h2:first-child { margin-top: 0; }
-.filters .btn { width: 100%; white-space: normal; text-align: center; padding-top: var(--s2); padding-bottom: var(--s2); }
+/* the bar is Discover's (.disc-bar); under it the number of titles and "save as smart collection" */
+.lib-count { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: var(--hit); margin-bottom: var(--s2); }
+@media (min-width: 861px) { .disc-active.solo, .disc-active .disc-tchip.solo { display: none; } }
+.disc-bar > .disc-active { margin: 0; }
+.facet-find { width: 100%; margin-bottom: var(--s1); }
+.facet-list { max-height: min(24rem, 50vh); overflow-y: auto; }
+.facet-pop .disc-sitem { font-weight: 400; }
+.facet-pop .disc-sitem .n { margin-left: auto; color: var(--t2); font-size: var(--f0); font-variant-numeric: tabular-nums; }
 .chips { display: flex; flex-wrap: wrap; gap: var(--s2); padding-top: var(--s2); }
 .toolbar { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; margin-bottom: var(--s4); }
 .toolbar select { width: auto; }
 .toolbar .search-field { flex: 1; min-width: var(--field-min); }
 .filters-toggle { display: none; }
 @media (max-width: 860px) {
-  .browse { grid-template-columns: 1fr; gap: var(--s5); }
-  .filters { position: static; max-height: none; display: none; }
-  .filters.open { display: block; }
   .filters-toggle { display: inline-flex; }
   .toolbar .search-field { order: -1; flex-basis: 100%; }
-  .filters .grid2 { grid-template-columns: 1fr 1fr; }
-  .toolbar .sort-ctl { margin-left: auto; }
 }
 
 /* ============================================================ detail */
@@ -1499,7 +1491,6 @@ p.bad, span.bad, div.bad { color: var(--danger); }
 .disc-sbtn[aria-expanded=true] svg { transform: rotate(180deg); }
 .disc-sbtn.on svg { color: var(--amber); }
 .disc-spop { left: 0; right: auto; min-width: 240px; }
-.disc-spop[hidden] { display: none; }
 .disc-sitem { display: flex; align-items: center; gap: var(--s3); min-height: var(--hit); padding: 0 var(--s3); border-radius: var(--r1); color: var(--t0); font-weight: 700; cursor: pointer; }
 .disc-sitem:hover { background: var(--g3); }
 .disc-sitem img, .disc-snologo { width: 28px; height: 28px; border-radius: var(--r1); flex: none; background: var(--g3); }

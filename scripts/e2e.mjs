@@ -132,7 +132,8 @@ try {
   await page.click('nav >> text=Filmek');
   await page.waitForSelector('.grid .card');
   const before = await page.locator('.grid .card').count();
-  await page.click('.chip:has-text("Sci-Fi")');
+  await page.click('.disc-filters .fchip:has-text("Műfajok")');
+  await page.click('.facet-pop:visible .disc-sitem:has-text("Sci-Fi")');
   await page.waitForTimeout(700);
   const after = await page.locator('.grid .card').count();
   before === 3 && after === 2 ? ok(`genre filter 3 → ${after}`) : bad(`filter ${before} → ${after}`);

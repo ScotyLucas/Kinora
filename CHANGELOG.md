@@ -20,6 +20,12 @@ A kiadások részletes jegyzete: [docs/releases/](docs/releases/). Ez a fájl a 
 - **Web, Fiók:** kéthasábos oldal, fent a profillal; a beállítások és a bejelentkezett eszközök egymás mellett, a
   jelszócsere külön ablakban. / Account has two columns, settings beside the signed-in devices; the password is changed
   in a dialog.
+- **Web, Filmek és Sorozatok:** a könyvtár szűrője ugyanolyan, mint a Felfedezésé: felül a kereső, alatta a Mind / Nem
+  nézett / Megnézve kapcsoló és a rendezés, aztán a szűrők egy sorban. Új a hossz szerinti szűrés, a műfajok és címkék
+  listájában keresni lehet, a poszterek a teljes szélességet kapják. Rendezéskor a legjobb, a legújabb vagy a
+  leghosszabb jön elöl. / The library filters look and work like those on Discover: search on top, a watched switch and
+  the sort under it, then the filters in one row. New: filter by length, searchable genre and tag lists, posters across
+  the full width. A sort starts with the best, newest or longest.
 - **Web, gyűjtemények:** az okos gyűjtemény szerkesztője nem marad üres, ha már vannak szabályai. / The smart collection
   editor no longer stays empty when the collection already has rules.
 - **Lejátszás, felirat:** folytatás vagy beletekerés után a felirat nem jár előrébb a képnél, ha a szerver a képet
